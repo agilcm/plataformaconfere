@@ -9,17 +9,18 @@ export interface Avancado {
   prazo: string;
   srp: string;
   esfera: string;
+  tipo: string; // '' | 'compra' (o órgão compra produtos) | 'servico'
   excluir: string;
   raio: number;
   base: string; // código IBGE da cidade de onde se mede a distância
 }
 
 export const BASE_PADRAO = '3104601'; // Astolfo Dutra, sede da Ágil CM
-export const AVANCADO_VAZIO: Avancado = { modalidades: [], valor: '', prazo: '', srp: '', esfera: '', excluir: '', raio: 0, base: BASE_PADRAO };
+export const AVANCADO_VAZIO: Avancado = { modalidades: [], valor: '', prazo: '', srp: '', esfera: '', tipo: '', excluir: '', raio: 0, base: BASE_PADRAO };
 
 /** Quantos filtros avançados estão ligados (para o número no botão) */
 export const contarAvancado = (a: Avancado) =>
-  (a.modalidades.length ? 1 : 0) + [a.valor, a.prazo, a.srp, a.esfera, a.excluir.trim()].filter(Boolean).length + (a.raio ? 1 : 0);
+  (a.modalidades.length ? 1 : 0) + [a.valor, a.prazo, a.srp, a.esfera, a.tipo, a.excluir.trim()].filter(Boolean).length + (a.raio ? 1 : 0);
 
 const chip = (on: boolean) =>
   `px-3.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${

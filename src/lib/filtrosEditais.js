@@ -99,9 +99,31 @@ export const termosExcluir = (s) =>
     .map((t) => norm(t).trim())
     .filter((t) => t.length >= 3);
 
+// ---------------------------------------------------------------- compra ou serviço
+// A lista de editais do PNCP não diz se é compra de produto ou serviço (isso só vem nos itens de cada edital), então o
+// tipo é deduzido pelo objeto (sem acento): vale o que aparece primeiro ("Aquisição de veículos para manutenção" é
+// compra; "Contratação de empresa para execução de obra, com fornecimento de material" é serviço). Objeto só com o
+// nome do produto ("Ar condicionado") é compra. Leilão (o órgão vendendo) não é nenhum dos dois.
+const PISTAS_SERVICO =
+  /prestac(ao|oes) de servic|servicos?\b|fornecimento de servic|contratacao d[eo] (empresas?|pessoas? (juridica|fisica)s?|clinicas?|profission\w*|instituic\w*)( especializadas?)?( de engenharia)? (para|em|de|na|no|do|da) (?!(o |a )?(futura e eventual )?(fornecimento|aquisic))|contratacao de (?!empresa|pessoa|clinica|profission|instituic)|execucao d[ae]|\bobras?\b|reforma|construcao|ampliacao|pavimentac|recapeamento|manutencao|revisao|locacao|consultoria|assessoria|transporte (escolar|de)|coleta d|limpeza urbana|terceirizac|elaboracao de projeto|organizacao de evento|credenciamento/;
+const PISTAS_COMPRA =
+  /aquisic|\bcompra|fornecimento(?! de servic)|\bmateria(l|is)\b|generos aliment|medicamento|equipamento|mobiliario|veiculo|combustive|uniforme|\bkits?\b|merenda|insumo|\bpecas\b|\bpneus\b/;
+
+/** 'compra' (o órgão compra produtos), 'servico' ou '' (leilão) pelo objeto do edital */
+export function tipoDoEdital(e) {
+  const t = norm(`${e.objeto || e.titulo || ''}`);
+  const c = t.search(PISTAS_COMPRA);
+  const sv = t.search(PISTAS_SERVICO);
+  const leilao = t.search(/\bleil(ao|oes)\b|alienacao de bens/);
+  if (leilao >= 0 && (sv < 0 || leilao < sv)) return '';
+  if (sv < 0) return 'compra';
+  if (c < 0) return 'servico';
+  return c < sv ? 'compra' : 'servico';
+}
+
 /**
  * @param {any[]} lista  editais (formato mapItem)
- * @param {{ modalidades?: string[], valor?: string, prazo?: string, srp?: string, esfera?: string, excluir?: string,
+ * @param {{ modalidades?: string[], valor?: string, prazo?: string, srp?: string, esfera?: string, tipo?: string, excluir?: string,
  *           raio?: number, base?: string }} f
  * @param {{ coords?: Record<string, number[]>, porNome?: Map<string, string>, agora?: Date }} [ctx]
  */
@@ -124,6 +146,7 @@ export function filtrarAvancado(lista, f, ctx = {}) {
     if (f.srp === 'sim' && !e.srp) return false;
     if (f.srp === 'nao' && e.srp) return false;
     if (f.esfera && e.esfera && e.esfera !== f.esfera) return false;
+    if (f.tipo && tipoDoEdital(e) !== f.tipo) return false;
     if (fora.length) {
       const texto = norm(`${e.objeto} ${e.titulo}`);
       if (fora.some((t) => texto.includes(t))) return false;

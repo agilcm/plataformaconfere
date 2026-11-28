@@ -579,7 +579,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                   className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-300 text-base focus:outline-none focus:border-[#0478CA] focus:ring-2 focus:ring-[#0478CA]/20"
                 />
               </label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 lg:flex lg:flex-wrap lg:gap-4 shrink-0">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 lg:flex lg:flex-wrap lg:gap-4 lg:basis-full min-w-0">
                 {!agil && (
                   <button
                     type="button"
@@ -707,6 +707,34 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                     Mais filtros{contarAvancado(avanc) ? ` (${contarAvancado(avanc)})` : ''}
                   </button>
                 }
+                <div
+                  role="group"
+                  aria-label="Compra ou serviço"
+                  className="col-span-2 sm:col-span-1 shrink-0 grid grid-cols-3 p-1 rounded-xl bg-[#F4F7FB] border-2 border-slate-200"
+                >
+                  {(
+                    [
+                      ['', 'Tudo'],
+                      ['compra', 'Compras'],
+                      ['servico', 'Serviços'],
+                    ] as const
+                  ).map(([id, nome]) => (
+                    <button
+                      key={id || 'tudo'}
+                      type="button"
+                      aria-pressed={(avanc.tipo || '') === id}
+                      title={
+                        id === 'compra' ? 'O órgão público comprando produtos' : id === 'servico' ? 'Contratação de serviços e obras' : 'Compras e serviços'
+                      }
+                      onClick={() => setAvanc((a) => ({ ...a, tipo: id }))}
+                      className={`px-3 py-2 rounded-lg text-base font-bold cursor-pointer whitespace-nowrap ${
+                        (avanc.tipo || '') === id ? 'bg-[#0F2053] text-white' : 'text-slate-700 hover:text-[#0369B3]'
+                      }`}
+                    >
+                      {nome}
+                    </button>
+                  ))}
+                </div>
                 {/* na aba AGIL CNAE fica só a Super Sugestão */}
                 {!agil && (
                   <button
