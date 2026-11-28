@@ -207,4 +207,9 @@ test('AGIL CNAE › Segmento: editais do segmento; produto não vale para obra',
   assert.deepEqual(filtrarPorSegmento(lista, 'uniformes').map((e) => e.objeto), ['Aquisição de uniformes escolares']);
   assert.equal(filtrarPorSegmento(lista, 'pavimentacao').length, 1);
   assert.equal(filtrarPorSegmento(lista, 'pavimentacao')[0].cnaes[0], 'pavimentacao');
+  // vários segmentos marcados: soma os editais de cada um
+  const { filtrarPorSegmentos } = await import('../src/lib/agilCnae.js');
+  assert.equal(filtrarPorSegmentos(lista, ['uniformes', 'pavimentacao']).length, 2);
+  assert.equal(filtrarPorSegmentos(lista, 'uniformes|pavimentacao').length, 2);
+  assert.equal(filtrarPorSegmentos(lista, []).length, 0);
 });

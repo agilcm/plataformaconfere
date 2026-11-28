@@ -3,7 +3,7 @@ import { Container, Icon, WhatsAppIcon } from '../components/ui.tsx';
 import { formatBRL, whatsappLink } from '../data/servicesData.ts';
 import { MICRORREGIOES, normalizeName } from '../data/zonaDaMata.js';
 import { AGIL_CNAES } from '../data/agilCnaes.js';
-import { filtrarPorCnaes, filtrarPorRegras, filtrarPorSegmento } from '../lib/agilCnae.js';
+import { filtrarPorCnaes, filtrarPorRegras, filtrarPorSegmentos } from '../lib/agilCnae.js';
 import { buscarCnae, CATALOGO_POR_ID, regrasDoCatalogo } from '../lib/catalogoCnae.js';
 import { contarLocais, fetchItensCompra, fetchPage, filterEditais, sortByUpdate } from '../lib/pncp.js';
 import { descartarListas, listaDe, listaPronta, preCarregar } from '../lib/listasEditais.ts';
@@ -123,7 +123,28 @@ declare global {
 export default function EditaisTab({ agil = false }: { agil?: boolean }) {
   // as duas abas começam na Zona da Mata: a lista é lida uma vez só e serve às duas (e à Super Sugestão)
   const [regiao, setRegiao] = useState<Regiao>('zona-da-mata');
-  const [segmento, setSegmento] = useState(''); // AGIL CNAE: '' = CNAEs da Ágil; senão, o id do segmento
+  // AGIL CNAE: nenhum marcado = CNAEs da Ágil; senão, os segmentos marcados (vários de uma vez)
+  const [segmentos, setSegmentos] = useState<string[]>([]);
+  const segmento = segmentos.join('|');
+  const [painelSeg, setPainelSeg] = useState(false);
+  const caixaSeg = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!painelSeg) return;
+    const fora = (e: MouseEvent) => {
+      if (caixaSeg.current && !caixaSeg.current.contains(e.target as Node)) setPainelSeg(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setPainelSeg(false);
+    document.addEventListener('mousedown', fora);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', fora);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [painelSeg]);
+  const marcarSegmento = (id: string) => {
+    setSegmentos((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]));
+    setPainelCnaes(false);
+  };
   const [micro, setMicro] = useState('');
   const [busca, setBusca] = useState('');
   const [q, setQ] = useState('');
@@ -199,10 +220,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
   const usaGeo = avanc.raio > 0 || ordem === 'distancia';
   const extrasAtivos = contarAvancado(avanc) > 0 || ordem !== 'recentes';
   const extrasKey = extrasAtivos ? JSON.stringify({ ...avanc, base: usaGeo ? avanc.base : '', ordem, geo: usaGeo && !!geo }) : '';
-  const kmAte = useCallback(
-    (e: Edital) => (geo ? distanciaKm(geo.coords[avanc.base], geo.coords[ibgeDe(e, geo.porNome)]) : null),
-    [geo, avanc.base],
-  );
+  const kmAte = useCallback((e: Edital) => (geo ? distanciaKm(geo.coords[avanc.base], geo.coords[ibgeDe(e, geo.porNome)]) : null), [geo, avanc.base]);
   // Lista completa da região (modo direto), compartilhada entre as abas (lib/listasEditais.ts).
   // Brasil não tem lista completa: são dezenas de milhares de editais.
   const listaDaRegiao = async (reg: Regiao, onProgress: (loaded: number, total: number) => void): Promise<Edital[]> =>
@@ -260,11 +278,11 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
   const filtroBase = useCallback(
     (list: Edital[], opts: { regiao: Regiao; micro: string; q: string; fontes?: string; locais?: string }): Edital[] => {
       const f = filterEditais(list, opts);
-      if (agil && segmento) return filtrarPorSegmento(f, segmento);
+      if (agil && segmento) return filtrarPorSegmentos(f, segmentos);
       if (agil) return filtrarPorCnaes(f, { cnaes: cnaesKey });
       return livresKey ? filtrarPorRegras(f, regrasDoCatalogo(livresKey)) : f;
     },
-    [agil, cnaesKey, livresKey, segmento],
+    [agil, cnaesKey, livresKey, segmento, segmentos],
   );
   const aplicar = useCallback(
     (list: Edital[], opts: { regiao: Regiao; micro: string; q: string; fontes?: string; locais?: string }): Edital[] => {
@@ -280,64 +298,67 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
     [extrasKey, geo],
   );
 
-  const carregar = useCallback(async (pag: number): Promise<Resultado & { fonte: Fonte }> => {
-    const key = `${agil ? `agil:${segmento ? `seg-${segmento}` : cnaesKey}` : `editais:${livresKey}`}:${extrasKey}:${regiao}:${micro}:${q}:${locaisKey}:${pag}`;
-    // 1) Função do servidor (site publicado na Vercel)
-    const p: Record<string, string> = { regiao, pagina: String(pag), tamanho: String(PAGE_SIZE) };
-    if (micro) p.micro = micro;
-    if (q) p.q = q;
-    if (locaisKey) p.locais = locaisKey;
-    if (agil) p.cnae = 'agil';
-    if (agil && cnaesKey) p.cnaes = cnaesKey;
-    if (livresKey) Object.assign(p, { cnae: 'lista', cnaes: livresKey });
-    // a função do servidor não conhece segmento nem Brasil: nesses casos vai direto ao PNCP
-    const viaApi = segmento || regiao === 'brasil' || extrasAtivos ? null : await callApi<Resultado>('editais', p);
-    if (viaApi) {
-      saveLocal(key, viaApi);
-      return { ...viaApi, fonte: 'servidor' };
-    }
-    // 2) Direto no PNCP pelo navegador
-    try {
-      if (regiao === 'brasil') {
-        // Brasil: página a página (o PNCP tem dezenas de milhares de editais abertos); a busca vai para o PNCP
-        const r = await fetchPage({ pagina: pag, tamanho: PAGE_SIZE, q, uf: '' });
-        const f = aplicar(r.items as Edital[], { regiao, micro: '', q: '', locais: locaisKey });
-        const out = { items: extrasAtivos ? ordenar(f) : sortByUpdate(f), total: r.total, atualizadoEm: new Date().toISOString() };
+  const carregar = useCallback(
+    async (pag: number): Promise<Resultado & { fonte: Fonte }> => {
+      const key = `${agil ? `agil:${segmento ? `seg-${segmento}` : cnaesKey}` : `editais:${livresKey}`}:${extrasKey}:${regiao}:${micro}:${q}:${locaisKey}:${pag}`;
+      // 1) Função do servidor (site publicado na Vercel)
+      const p: Record<string, string> = { regiao, pagina: String(pag), tamanho: String(PAGE_SIZE) };
+      if (micro) p.micro = micro;
+      if (q) p.q = q;
+      if (locaisKey) p.locais = locaisKey;
+      if (agil) p.cnae = 'agil';
+      if (agil && cnaesKey) p.cnaes = cnaesKey;
+      if (livresKey) Object.assign(p, { cnae: 'lista', cnaes: livresKey });
+      // a função do servidor não conhece segmento nem Brasil: nesses casos vai direto ao PNCP
+      const viaApi = segmento || regiao === 'brasil' || extrasAtivos ? null : await callApi<Resultado>('editais', p);
+      if (viaApi) {
+        saveLocal(key, viaApi);
+        return { ...viaApi, fonte: 'servidor' };
+      }
+      // 2) Direto no PNCP pelo navegador
+      try {
+        if (regiao === 'brasil') {
+          // Brasil: página a página (o PNCP tem dezenas de milhares de editais abertos); a busca vai para o PNCP
+          const r = await fetchPage({ pagina: pag, tamanho: PAGE_SIZE, q, uf: '' });
+          const f = aplicar(r.items as Edital[], { regiao, micro: '', q: '', locais: locaisKey });
+          const out = { items: extrasAtivos ? ordenar(f) : sortByUpdate(f), total: r.total, atualizadoEm: new Date().toISOString() };
+          saveLocal(key, out);
+          return { ...out, fonte: 'direto' };
+        }
+        if (regiao === 'mg' && !micro && !q && !locaisKey && !agil && !livresKey && !extrasAtivos) {
+          const r = await fetchPage({ pagina: pag, tamanho: PAGE_SIZE });
+          const out = { items: sortByUpdate(r.items), total: r.total, atualizadoEm: new Date().toISOString() };
+          saveLocal(key, out);
+          return { ...out, fonte: 'direto' };
+        }
+        const l = await listaDe(regiao === 'zona-da-mata' ? 'zm' : 'mg', (loaded, t) => setProgresso({ loaded, total: t }));
+        setProgresso(null);
+        const f = ordenar(aplicar(l.items as Edital[], { regiao, micro, q, locais: locaisKey }));
+        const out = {
+          items: f.slice((pag - 1) * PAGE_SIZE, pag * PAGE_SIZE),
+          total: f.length,
+          atualizadoEm: new Date(l.at).toISOString(),
+          incompleto: l.incompleto,
+          resumo: pag > 1 ? undefined : resumoEditais(f),
+        };
         saveLocal(key, out);
         return { ...out, fonte: 'direto' };
+      } catch {
+        setProgresso(null);
       }
-      if (regiao === 'mg' && !micro && !q && !locaisKey && !agil && !livresKey && !extrasAtivos) {
-        const r = await fetchPage({ pagina: pag, tamanho: PAGE_SIZE });
-        const out = { items: sortByUpdate(r.items), total: r.total, atualizadoEm: new Date().toISOString() };
-        saveLocal(key, out);
-        return { ...out, fonte: 'direto' };
+      // 3) Última consulta salva neste aparelho
+      const salvo = loadLocal<Resultado>(key);
+      if (salvo) return { ...salvo.value, atualizadoEm: new Date(salvo.at).toISOString(), fonte: 'salvo' };
+      // 4) Amostra embutida (apenas na visualização de demonstração)
+      const sample = typeof window !== 'undefined' ? window.__PNCP_SAMPLE__ : undefined;
+      if (sample) {
+        const f = sortByUpdate(aplicar(sample.items, { regiao, micro, q, locais: locaisKey }));
+        return { items: f.slice((pag - 1) * PAGE_SIZE, pag * PAGE_SIZE), total: f.length, atualizadoEm: sample.capturadoEm, fonte: 'amostra' };
       }
-      const l = await listaDe(regiao === 'zona-da-mata' ? 'zm' : 'mg', (loaded, t) => setProgresso({ loaded, total: t }));
-      setProgresso(null);
-      const f = ordenar(aplicar(l.items as Edital[], { regiao, micro, q, locais: locaisKey }));
-      const out = {
-        items: f.slice((pag - 1) * PAGE_SIZE, pag * PAGE_SIZE),
-        total: f.length,
-        atualizadoEm: new Date(l.at).toISOString(),
-        incompleto: l.incompleto,
-        resumo: pag > 1 ? undefined : resumoEditais(f),
-      };
-      saveLocal(key, out);
-      return { ...out, fonte: 'direto' };
-    } catch {
-      setProgresso(null);
-    }
-    // 3) Última consulta salva neste aparelho
-    const salvo = loadLocal<Resultado>(key);
-    if (salvo) return { ...salvo.value, atualizadoEm: new Date(salvo.at).toISOString(), fonte: 'salvo' };
-    // 4) Amostra embutida (apenas na visualização de demonstração)
-    const sample = typeof window !== 'undefined' ? window.__PNCP_SAMPLE__ : undefined;
-    if (sample) {
-      const f = sortByUpdate(aplicar(sample.items, { regiao, micro, q, locais: locaisKey }));
-      return { items: f.slice((pag - 1) * PAGE_SIZE, pag * PAGE_SIZE), total: f.length, atualizadoEm: sample.capturadoEm, fonte: 'amostra' };
-    }
-    throw new Error('sem conexão');
-  }, [regiao, micro, q, locaisKey, agil, cnaesKey, livresKey, segmento, aplicar, ordenar, extrasKey, extrasAtivos]);
+      throw new Error('sem conexão');
+    },
+    [regiao, micro, q, locaisKey, agil, cnaesKey, livresKey, segmento, aplicar, ordenar, extrasKey, extrasAtivos],
+  );
 
   useEffect(() => {
     const id = ++reqId.current;
@@ -362,7 +383,11 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                 : '',
         );
       })
-      .catch(() => id === reqId.current && setErro('O PNCP está fora do ar ou muito lento neste momento. Isso acontece com frequência e costuma voltar em poucos minutos.'))
+      .catch(
+        () =>
+          id === reqId.current &&
+          setErro('O PNCP está fora do ar ou muito lento neste momento. Isso acontece com frequência e costuma voltar em poucos minutos.'),
+      )
       .finally(() => id === reqId.current && setLoading(false));
   }, [carregar, pagina, tentativa]);
 
@@ -428,7 +453,16 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
       if (!tudo && regiao === 'brasil') return items;
       const reg = tudo ? 'mg' : regiao;
       return filtrar(
-        await listaDaRegiao(reg, onProgress || ((loaded, t) => setExportando({ etapa: reg === 'zona-da-mata' ? 'Lendo os editais da Zona da Mata' : 'Lendo os editais de Minas Gerais', feito: loaded, total: t }))),
+        await listaDaRegiao(
+          reg,
+          onProgress ||
+            ((loaded, t) =>
+              setExportando({
+                etapa: reg === 'zona-da-mata' ? 'Lendo os editais da Zona da Mata' : 'Lendo os editais de Minas Gerais',
+                feito: loaded,
+                total: t,
+              })),
+        ),
       );
     } catch {
       const sample = typeof window !== 'undefined' ? window.__PNCP_SAMPLE__ : undefined;
@@ -501,51 +535,51 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
 
   return (
     <>
-        {/* Filtros + lista */}
-        <section id="editais" aria-label="Lista de editais" className="bg-[#F4F7FB] py-10 sm:py-14 min-h-[60vh]">
-          <Container>
-            <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
-              <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-3 lg:gap-4">
-                <div role="group" aria-label="Região" className={`grid ${agil ? 'grid-cols-2' : 'grid-cols-3'} p-1 rounded-xl bg-slate-100 shrink-0`}>
-                  {(agil
-                    ? ([
-                        ['zona-da-mata', 'Zona da Mata mineira'],
-                        ['mg', 'Minas Gerais'],
-                      ] as const)
-                    : ([
-                        ['zona-da-mata', 'Zona da Mata'],
-                        ['mg', 'Minas Gerais'],
-                        ['brasil', 'Brasil'],
-                      ] as const)
-                  ).map(([v, label]) => (
-                    <button
-                      key={v}
-                      type="button"
-                      aria-pressed={regiao === v}
-                      onClick={() => {
-                        setRegiao(v);
-                        if (v !== 'zona-da-mata') setMicro('');
-                      }}
-                      className={`px-4 py-2.5 rounded-lg text-[15px] font-bold transition-colors cursor-pointer ${
-                        regiao === v ? 'bg-[#0478CA] text-white shadow-sm' : 'text-slate-700 hover:text-[#0F2053]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <label className="relative flex-1 min-w-0 lg:min-w-[20rem]">
-                  <span className="sr-only">Buscar editais</span>
-                  <Icon name="search" className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                  <input
-                    type="search"
-                    value={busca}
-                    onChange={(e) => setBusca(e.target.value)}
-                    placeholder="Buscar por objeto, órgão ou cidade (ex.: merenda, limpeza, Ubá)"
-                    className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-300 text-base focus:outline-none focus:border-[#0478CA] focus:ring-2 focus:ring-[#0478CA]/20"
-                  />
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 lg:flex lg:flex-wrap lg:gap-4 shrink-0">
+      {/* Filtros + lista */}
+      <section id="editais" aria-label="Lista de editais" className="bg-[#F4F7FB] py-10 sm:py-14 min-h-[60vh]">
+        <Container>
+          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-3 lg:gap-4">
+              <div role="group" aria-label="Região" className={`grid ${agil ? 'grid-cols-2' : 'grid-cols-3'} p-1 rounded-xl bg-slate-100 shrink-0`}>
+                {(agil
+                  ? ([
+                      ['zona-da-mata', 'Zona da Mata mineira'],
+                      ['mg', 'Minas Gerais'],
+                    ] as const)
+                  : ([
+                      ['zona-da-mata', 'Zona da Mata'],
+                      ['mg', 'Minas Gerais'],
+                      ['brasil', 'Brasil'],
+                    ] as const)
+                ).map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={regiao === v}
+                    onClick={() => {
+                      setRegiao(v);
+                      if (v !== 'zona-da-mata') setMicro('');
+                    }}
+                    className={`px-4 py-2.5 rounded-lg text-[15px] font-bold transition-colors cursor-pointer ${
+                      regiao === v ? 'bg-[#0478CA] text-white shadow-sm' : 'text-slate-700 hover:text-[#0F2053]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <label className="relative flex-1 min-w-0 lg:min-w-[20rem]">
+                <span className="sr-only">Buscar editais</span>
+                <Icon name="search" className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+                <input
+                  type="search"
+                  value={busca}
+                  onChange={(e) => setBusca(e.target.value)}
+                  placeholder="Buscar por objeto, órgão ou cidade (ex.: merenda, limpeza, Ubá)"
+                  className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-300 text-base focus:outline-none focus:border-[#0478CA] focus:ring-2 focus:ring-[#0478CA]/20"
+                />
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 lg:flex lg:flex-wrap lg:gap-4 shrink-0">
                 {!agil && (
                   <button
                     type="button"
@@ -561,24 +595,75 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                   </button>
                 )}
                 {agil && (
-                  <label className="col-span-2 sm:col-span-1 shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border-2 border-slate-300 focus-within:border-[#0478CA]">
-                    <span className="text-sm font-bold text-slate-600">Segmento</span>
-                    <select
-                      value={segmento}
-                      onChange={(e) => {
-                        setSegmento(e.target.value);
-                        setPainelCnaes(false);
-                      }}
-                      className={`w-full sm:w-44 py-1.5 bg-transparent text-base font-bold focus:outline-none cursor-pointer truncate ${segmento ? 'text-[#0369B3]' : 'text-slate-700'}`}
+                  <div ref={caixaSeg} className="col-span-2 sm:col-span-1 shrink-0 relative">
+                    <button
+                      type="button"
+                      aria-expanded={painelSeg}
+                      aria-controls="filtro-segmentos"
+                      onClick={() => setPainelSeg((v) => !v)}
+                      className={`w-full inline-flex items-center gap-2 px-3 py-3 rounded-xl border-2 text-left cursor-pointer ${
+                        painelSeg || segmentos.length ? 'border-[#0478CA] bg-[#0478CA]/5' : 'border-slate-300 hover:border-[#0478CA]'
+                      }`}
                     >
-                      <option value="">CNAEs da Ágil CM</option>
-                      {SEGMENTOS.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.nome}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      <span className="text-sm font-bold text-slate-600">Segmento</span>
+                      <span className={`flex-1 sm:w-44 truncate text-base font-bold ${segmentos.length ? 'text-[#0369B3]' : 'text-slate-700'}`}>
+                        {segmentos.length === 0
+                          ? 'CNAEs da Ágil CM'
+                          : segmentos.length === 1
+                            ? SEGMENTO_POR_ID.get(segmentos[0])?.nome
+                            : `${segmentos.length} segmentos`}
+                      </span>
+                      <svg
+                        aria-hidden="true"
+                        className={`w-4 h-4 transition-transform ${painelSeg ? 'rotate-180' : ''}`}
+                        viewBox="0 0 20 20"
+                        fill="currentColor"
+                      >
+                        <path d="M5.3 7.3a1 1 0 011.4 0L10 10.6l3.3-3.3a1 1 0 111.4 1.4l-4 4a1 1 0 01-1.4 0l-4-4a1 1 0 010-1.4z" />
+                      </svg>
+                    </button>
+                    {painelSeg && (
+                      <div
+                        id="filtro-segmentos"
+                        role="group"
+                        aria-label="Segmentos: marque um ou mais"
+                        className="absolute z-30 left-0 mt-1 w-72 max-h-96 overflow-y-auto p-2 rounded-xl bg-white border-2 border-slate-200 shadow-xl"
+                      >
+                        <p className="px-2 pt-1 pb-2 text-sm text-slate-600">Marque um ou mais segmentos.</p>
+                        {SEGMENTOS.map((sg) => (
+                          <label
+                            key={sg.id}
+                            className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#F4F7FB] cursor-pointer text-base text-slate-800"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={segmentos.includes(sg.id)}
+                              onChange={() => marcarSegmento(sg.id)}
+                              className="w-5 h-5 accent-[#0F2053]"
+                            />
+                            {sg.nome}
+                          </label>
+                        ))}
+                        <div className="flex gap-2 p-2 border-t border-slate-200 mt-1">
+                          <button
+                            type="button"
+                            onClick={() => setSegmentos([])}
+                            disabled={!segmentos.length}
+                            className="flex-1 px-3 py-2 rounded-lg border-2 border-slate-300 text-sm font-bold text-slate-700 cursor-pointer disabled:opacity-50"
+                          >
+                            Limpar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPainelSeg(false)}
+                            className="flex-1 px-3 py-2 rounded-lg bg-[#0F2053] text-white text-sm font-bold cursor-pointer"
+                          >
+                            Pronto
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
                 {agil && !segmento && (
                   <button
@@ -587,7 +672,9 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                     aria-controls="filtro-cnaes"
                     onClick={() => setPainelCnaes((v) => !v)}
                     className={`shrink-0 inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-3 rounded-xl text-base font-bold border-2 transition-colors cursor-pointer ${
-                      painelCnaes || cnaesSel.length ? 'border-[#0478CA] text-[#0369B3] bg-[#0478CA]/5' : 'border-slate-300 text-slate-700 hover:border-[#0478CA]'
+                      painelCnaes || cnaesSel.length
+                        ? 'border-[#0478CA] text-[#0369B3] bg-[#0478CA]/5'
+                        : 'border-slate-300 text-slate-700 hover:border-[#0478CA]'
                     }`}
                   >
                     <Icon name="building" className="w-5 h-5" />
@@ -606,8 +693,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                   <Icon name="gavel" className="w-5 h-5" />
                   Local do pregão{locais.length ? ` (${locais.length})` : ''}
                 </button>
-                {(
-
+                {
                   <button
                     type="button"
                     aria-expanded={painelMais}
@@ -620,7 +706,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                     <Icon name="filter" className="w-5 h-5" />
                     Mais filtros{contarAvancado(avanc) ? ` (${contarAvancado(avanc)})` : ''}
                   </button>
-                )}
+                }
                 {/* na aba AGIL CNAE fica só a Super Sugestão */}
                 {!agil && (
                   <button
@@ -656,421 +742,198 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                     Super Sugestão
                   </button>
                 )}
-                </div>
               </div>
-
-              {regiao === 'zona-da-mata' && (
-                <div className="mt-4 pt-4 border-t border-slate-100">
-                  <p className="text-sm font-semibold text-slate-600 mb-2">Por aqui por perto · microrregião ou cidade</p>
-                  <div role="group" aria-label="Microrregião ou cidade" className="flex flex-wrap gap-2">
-                    {['', ...PERTO].map((m) => (
-                      <button
-                        key={m || 'todas'}
-                        type="button"
-                        aria-pressed={micro === m}
-                        onClick={() => setMicro(m)}
-                        className={`px-3.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${
-                          micro === m ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0478CA]'
-                        }`}
-                      >
-                        {m ? rotuloPerto(m) : 'Toda a Zona da Mata'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {painelMais && (
-                <FiltrosAvancados
-                  valor={avanc}
-                  onChange={setAvanc}
-                  ordem={ordem}
-                  onOrdem={setOrdem}
-                  cidades={geo?.cidades ?? null}
-                  contagemModalidade={contagemModalidade}
-                />
-              )}
-
-              {agil && !segmento && painelCnaes && (
-                <div id="filtro-cnaes" className="mt-4 pt-4 border-t border-slate-100">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
-                    <p className="text-sm font-semibold text-slate-600">
-                      CNAEs da Ágil CM {cnaesSel.length ? '' : '(nenhum marcado = todos)'}
-                    </p>
-                    {cnaesSel.length > 0 && (
-                      <button type="button" onClick={() => setCnaesSel([])} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
-                        Limpar ({cnaesSel.length})
-                      </button>
-                    )}
-                  </div>
-                  <div role="group" aria-label="CNAEs" className="flex flex-wrap gap-2">
-                    {AGIL_CNAES.map((c) => {
-                      const on = cnaesSel.includes(c.codigo);
-                      return (
-                        <button
-                          key={c.codigo}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() => alternarCnae(c.codigo)}
-                          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-semibold border text-left transition-colors cursor-pointer ${
-                            on ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0478CA]'
-                          }`}
-                        >
-                          <span aria-hidden="true" className={`w-4 h-4 shrink-0 rounded border flex items-center justify-center text-[11px] ${on ? 'bg-white text-[#0F2053] border-white' : 'border-slate-400'}`}>
-                            {on ? '✓' : ''}
-                          </span>
-                          <span className="tabular-nums whitespace-nowrap">{c.codigo}</span>
-                          <span className={on ? 'text-white/85' : 'text-slate-500'}>
-                            {c.descricao}
-                            {c.principal ? ' (principal)' : ''}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {!agil && painelCnaes && (
-                <div id="filtro-cnae-livre" className="mt-4 pt-4 border-t border-slate-100">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
-                    <p className="text-sm font-semibold text-slate-600">
-                      CNAE · mostra os editais cujo objeto tem relação com os CNAEs escolhidos {livres.length ? '' : '(nenhum = todos os editais)'}
-                    </p>
-                    {livres.length > 0 && (
-                      <button type="button" onClick={() => setLivres([])} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
-                        Limpar ({livres.length})
-                      </button>
-                    )}
-                  </div>
-                  {livres.length > 0 && (
-                    <div className="mb-3 flex flex-wrap gap-2">
-                      {livres.map((id) => {
-                        const c = CATALOGO_POR_ID.get(id)!;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => setLivres((l) => l.filter((x) => x !== id))}
-                            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-semibold bg-[#0F2053] text-white cursor-pointer"
-                            title="Remover"
-                          >
-                            <span className="tabular-nums">{c.rotulo.length > 24 ? `${c.rotulo.slice(0, 22)}…` : c.rotulo}</span>
-                            <span className="text-white/80">{c.descricao}</span>
-                            <span aria-hidden="true">×</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <label className="relative block">
-                    <span className="sr-only">Buscar CNAE</span>
-                    <Icon name="search" className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-                    <input
-                      type="search"
-                      value={buscaCnae}
-                      onChange={(e) => setBuscaCnae(e.target.value)}
-                      placeholder="Digite o código (ex.: 4761-0/03) ou a atividade (ex.: papelaria, limpeza)"
-                      className="w-full pl-11 pr-4 py-2.5 rounded-xl border border-slate-300 text-base focus:outline-none focus:border-[#0478CA] focus:ring-2 focus:ring-[#0478CA]/20"
-                    />
-                  </label>
-                  <ul className="mt-2 max-h-72 overflow-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
-                    {buscarCnae(buscaCnae, 40).map((c) => {
-                      const on = livres.includes(c.id);
-                      return (
-                        <li key={c.id}>
-                          <button
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => setLivres((l) => (l.includes(c.id) ? l.filter((x) => x !== c.id) : [...l, c.id]))}
-                            className={`w-full text-left px-3.5 py-2.5 flex items-start gap-3 cursor-pointer ${on ? 'bg-[#0478CA]/10' : 'hover:bg-slate-50'}`}
-                          >
-                            <span aria-hidden="true" className={`mt-0.5 w-4 h-4 shrink-0 rounded border flex items-center justify-center text-[11px] ${on ? 'bg-[#0F2053] text-white border-[#0F2053]' : 'border-slate-400'}`}>
-                              {on ? '✓' : ''}
-                            </span>
-                            <span className="min-w-0">
-                              <span className="block text-[15px] font-semibold text-slate-800">{c.descricao}</span>
-                              <span className="block text-sm text-slate-500 tabular-nums">
-                                CNAE {c.rotulo}
-                                {c.agil ? ' · da Ágil CM' : ''}
-                              </span>
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                    {!buscarCnae(buscaCnae, 1).length && (
-                      <li className="px-3.5 py-3 text-[15px] text-slate-600">Ainda não há palavras-chave para esse CNAE. Tente pela atividade (ex.: "uniformes").</li>
-                    )}
-                  </ul>
-                </div>
-              )}
-
-              {painelLocais && (
-                <div id="filtro-locais" className="mt-4 pt-4 border-t border-slate-100">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
-                    <p className="text-sm font-semibold text-slate-600">
-                      Local do pregão · plataforma onde acontece a disputa {locais.length ? '' : '(nenhum marcado = todos)'}
-                    </p>
-                    {locais.length > 0 && (
-                      <button type="button" onClick={() => setLocais([])} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
-                        Limpar ({locais.length})
-                      </button>
-                    )}
-                  </div>
-                  {facetasEstado === 'loading' && !facetasLocais && <p className="text-[15px] text-slate-600">Contando editais por local…</p>}
-                  {facetasEstado === 'erro' && <p className="text-[15px] text-amber-900">O PNCP não respondeu para listar os locais.</p>}
-                  {facetasLocais && (
-                    <div role="group" aria-label="Locais do pregão" className={`flex flex-wrap gap-2 ${facetasEstado === 'loading' ? 'opacity-60' : ''}`}>
-                      {[...facetasLocais, ...locais.filter((l) => !facetasLocais.some((x) => x.nome === l)).map((nome) => ({ nome, total: 0 }))].map((f) => {
-                        const on = locais.includes(f.nome);
-                        return (
-                          <button
-                            key={f.nome}
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => setLocais((ls) => (ls.includes(f.nome) ? ls.filter((x) => x !== f.nome) : [...ls, f.nome]))}
-                            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${
-                              on ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0478CA]'
-                            }`}
-                          >
-                            <span aria-hidden="true" className={`w-4 h-4 rounded border flex items-center justify-center text-[11px] ${on ? 'bg-white text-[#0F2053] border-white' : 'border-slate-400'}`}>
-                              {on ? '✓' : ''}
-                            </span>
-                            {f.nome}
-                            <span className={`tabular-nums ${on ? 'text-white/75' : 'text-slate-500'}`}>{f.total.toLocaleString('pt-BR')}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
 
-            {tendencia && (
-              <TendenciaPanel termoInicial={q} regiaoInicial={regiao} onClose={() => setTendencia(false)} />
+            {regiao === 'zona-da-mata' && (
+              <div className="mt-4 pt-4 border-t border-slate-100">
+                <p className="text-sm font-semibold text-slate-600 mb-2">Por aqui por perto · microrregião ou cidade</p>
+                <div role="group" aria-label="Microrregião ou cidade" className="flex flex-wrap gap-2">
+                  {['', ...PERTO].map((m) => (
+                    <button
+                      key={m || 'todas'}
+                      type="button"
+                      aria-pressed={micro === m}
+                      onClick={() => setMicro(m)}
+                      className={`px-3.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${
+                        micro === m ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0478CA]'
+                      }`}
+                    >
+                      {m ? rotuloPerto(m) : 'Toda a Zona da Mata'}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
-            {sugestao && <SugestaoPanel onClose={() => setSugestao(false)} />}
-            {agil && superSug && (
-              <SuperSugestaoPanel
-                onClose={() => setSuperSug(false)}
-                obterEditais={(prog) => listarTodos({ tudo: true, onProgress: (l, t) => prog('Lendo os editais abertos do restante de Minas Gerais', l, t) })}
-                obterEditaisZM={(prog) => listaDaRegiao('zona-da-mata', (l, t) => prog('Lendo os editais abertos da Zona da Mata', l, t))}
+
+            {painelMais && (
+              <FiltrosAvancados
+                valor={avanc}
+                onChange={setAvanc}
+                ordem={ordem}
+                onOrdem={setOrdem}
+                cidades={geo?.cidades ?? null}
+                contagemModalidade={contagemModalidade}
               />
             )}
 
-            {/* Resumo */}
-            <div className="mt-6 flex flex-wrap items-baseline justify-between gap-3">
-              <p className="text-lg font-bold text-[#0F2053]" aria-live="polite">
-                {loading && pagina === 1
-                  ? 'Buscando editais…'
-                  : `${total.toLocaleString('pt-BR')} ${total === 1 ? 'edital aberto' : 'editais abertos'}${
-                      livres.length && !agil ? ` ${total === 1 ? 'ligado' : 'ligados'} a ${livres.length === 1 ? `${CATALOGO_POR_ID.get(livres[0])?.descricao}` : `${livres.length} CNAEs`}` : ''
-                    }${
-                      agil && segmento ? ` do segmento ${SEGMENTO_POR_ID.get(segmento)?.nome}` : agil ? (cnaesSel.length === 1 ? ` do CNAE ${cnaesSel[0]}` : cnaesSel.length ? ` de ${cnaesSel.length} CNAEs da Ágil CM` : ` ${total === 1 ? 'ligado' : 'ligados'} aos CNAEs da Ágil CM`) : ''
-                    }${
-                      regiao === 'zona-da-mata' ? (micro.startsWith('cidade:') ? ` em ${rotuloPerto(micro)}` : micro ? ` na microrregião de ${micro}` : ' na Zona da Mata') : regiao === 'brasil' ? ' no Brasil' : ' em Minas Gerais'
-                    }${
-                      locais.length ? ` · ${locais.length === 1 ? `pregão em ${locais[0]}` : `${locais.length} locais`}` : ''
-                    }`}
-              </p>
-              <div className="flex flex-wrap items-center gap-3">
-                {q.length >= 3 && !tendencia && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTendencia(true);
-                      setTimeout(() => document.getElementById('tendencia')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-                    }}
-                    title="Quantos editais com essa palavra saíram por mês: em alta ou em baixa, meses fortes e quem mais compra"
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 border-[#0478CA]/40 text-[#0369B3] hover:bg-[#0478CA]/5 text-sm font-bold cursor-pointer"
-                  >
-                    <Icon name="chart" className="w-4 h-4" />
-                    Tendência de “{q.length > 24 ? `${q.slice(0, 22)}…` : q}”
-                  </button>
-                )}
-                <p className="text-sm text-slate-500">
-                  {ordem === 'recentes'
-                    ? 'Ordenados pela última atualização'
-                    : ordem === 'prazo'
-                      ? 'Ordenados pelo prazo mais próximo'
-                      : ordem === 'valor-desc'
-                        ? 'Ordenados do maior valor para o menor'
-                        : ordem === 'valor-asc'
-                          ? 'Ordenados do menor valor para o maior'
-                          : `Ordenados do mais perto para o mais longe de ${nomeBase}`}
-                  {atualizadoEm && !loading ? ` · consulta em ${formatHora(atualizadoEm)}` : ''}
-                  {atualizadoEm && !loading && fonte === 'direto' && regiao !== 'brasil' && (
-                    <>
-                      {' · '}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          descartarListas();
-                          setTentativa((t) => t + 1);
-                        }}
-                        title="Lê a lista de novo no PNCP (normalmente ela fica guardada por 30 minutos)"
-                        className="font-bold text-[#0369B3] underline cursor-pointer"
-                      >
-                        atualizar
-                      </button>
-                    </>
-                  )}
-                </p>
-                <div role="group" aria-label="Como ver os editais" className="flex rounded-xl bg-slate-200/70 p-1">
-                  {(
-                    [
-                      ['lista', 'Lista'],
-                      ['cartoes', 'Cartões'],
-                    ] as const
-                  ).map(([id, nome]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={visao === id}
-                      onClick={() => mudarVisao(id)}
-                      className={`px-3 py-1.5 rounded-lg text-sm font-bold cursor-pointer ${visao === id ? 'bg-white text-[#0F2053] shadow-sm' : 'text-slate-600 hover:text-[#0F2053]'}`}
-                    >
-                      {nome}
+            {agil && !segmento && painelCnaes && (
+              <div id="filtro-cnaes" className="mt-4 pt-4 border-t border-slate-100">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+                  <p className="text-sm font-semibold text-slate-600">CNAEs da Ágil CM {cnaesSel.length ? '' : '(nenhum marcado = todos)'}</p>
+                  {cnaesSel.length > 0 && (
+                    <button type="button" onClick={() => setCnaesSel([])} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
+                      Limpar ({cnaesSel.length})
                     </button>
-                  ))}
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={exportar}
-                  disabled={!!exportando || loading || total === 0}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1D6F42] hover:bg-[#185C37] text-white text-[15px] font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Icon name="sheet" className="w-5 h-5" />
-                  Exportar Excel
-                </button>
+                <div role="group" aria-label="CNAEs" className="flex flex-wrap gap-2">
+                  {AGIL_CNAES.map((c) => {
+                    const on = cnaesSel.includes(c.codigo);
+                    return (
+                      <button
+                        key={c.codigo}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => alternarCnae(c.codigo)}
+                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-semibold border text-left transition-colors cursor-pointer ${
+                          on ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0478CA]'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`w-4 h-4 shrink-0 rounded border flex items-center justify-center text-[11px] ${on ? 'bg-white text-[#0F2053] border-white' : 'border-slate-400'}`}
+                        >
+                          {on ? '✓' : ''}
+                        </span>
+                        <span className="tabular-nums whitespace-nowrap">{c.codigo}</span>
+                        <span className={on ? 'text-white/85' : 'text-slate-500'}>
+                          {c.descricao}
+                          {c.principal ? ' (principal)' : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
-            {exportando && (
-              <div className="mt-4 p-4 rounded-xl bg-white border border-slate-200" aria-live="polite">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-[15px] text-slate-700">
-                    {exportando.etapa}
-                    {exportando.total ? `: ${exportando.feito.toLocaleString('pt-BR')} de ${exportando.total.toLocaleString('pt-BR')}` : '…'}
+            {!agil && painelCnaes && (
+              <div id="filtro-cnae-livre" className="mt-4 pt-4 border-t border-slate-100">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+                  <p className="text-sm font-semibold text-slate-600">
+                    CNAE · mostra os editais cujo objeto tem relação com os CNAEs escolhidos {livres.length ? '' : '(nenhum = todos os editais)'}
                   </p>
-                  <button type="button" onClick={() => (cancelarExport.current = true)} className="text-sm font-bold text-slate-600 underline cursor-pointer">
-                    Cancelar
-                  </button>
+                  {livres.length > 0 && (
+                    <button type="button" onClick={() => setLivres([])} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
+                      Limpar ({livres.length})
+                    </button>
+                  )}
                 </div>
-                <div className="mt-2 h-2 rounded-full bg-slate-100 overflow-hidden">
-                  <div
-                    className={`h-full bg-[#1D6F42] transition-all ${exportando.total ? '' : 'w-1/3 animate-pulse'}`}
-                    style={exportando.total ? { width: `${Math.min(100, (exportando.feito / Math.max(1, exportando.total)) * 100)}%` } : undefined}
-                  />
-                </div>
-                {exportando.total > 300 && <p className="mt-2 text-sm text-slate-500">São muitos editais: pode levar alguns minutos. Filtre a lista para exportar mais rápido.</p>}
-              </div>
-            )}
-            {exportErro && (
-              <p role="alert" className="mt-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[15px]">
-                {exportErro}
-              </p>
-            )}
-
-            {aviso && (
-              <p role="status" className="mt-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[15px] flex flex-wrap items-center gap-3">
-                <span className="flex-1 min-w-0">{aviso}</span>
-                <button type="button" onClick={() => setTentativa((t) => t + 1)} className="font-bold underline cursor-pointer">
-                  Tentar de novo
-                </button>
-              </p>
-            )}
-
-            {fonte === 'amostra' && (
-              <p className="mt-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[15px]">
-                <strong>Visualização de demonstração:</strong> esta prévia não acessa a internet, então mostra uma amostra real de
-                editais capturada do PNCP. No site publicado a lista é carregada ao vivo, completa.
-              </p>
-            )}
-
-            {progresso && (
-              <div className="mt-4 p-4 rounded-xl bg-white border border-slate-200">
-                <p className="text-[15px] text-slate-700">
-                  Lendo os editais {regiao === 'zona-da-mata' ? 'da Zona da Mata' : 'de Minas Gerais'}
-                  {agil ? ' para filtrar pelos CNAEs da Ágil CM' : ''}: {progresso.loaded.toLocaleString('pt-BR')} de{' '}
-                  {progresso.total.toLocaleString('pt-BR')}
-                </p>
-                <div className="mt-2 h-2 rounded-full bg-slate-100 overflow-hidden">
-                  <div className="h-full bg-[#0478CA] transition-all" style={{ width: `${Math.min(100, (progresso.loaded / Math.max(1, progresso.total)) * 100)}%` }} />
-                </div>
-              </div>
-            )}
-
-            {erro && (
-              <div role="alert" className="mt-6 p-5 rounded-2xl bg-white border border-amber-200">
-                <p className="text-base text-amber-900">{erro}</p>
-                <button
-                  type="button"
-                  onClick={() => setTentativa((t) => t + 1)}
-                  className="mt-3 mr-4 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0478CA] hover:bg-[#03609F] text-white font-bold cursor-pointer"
-                >
-                  Tentar novamente
-                </button>
-                <a href="https://pncp.gov.br/app/editais?status=recebendo_proposta&ufs=MG" target="_blank" rel="noopener noreferrer" className="mt-2 inline-block font-bold text-[#0369B3] underline">
-                  Abrir a busca diretamente no PNCP
-                </a>
-              </div>
-            )}
-
-            {resumo && resumo.total > 0 && !loading && (
-              <div className="mt-6 p-4 sm:p-5 rounded-2xl bg-white border border-slate-200">
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div>
-                    <p className="text-sm text-slate-500">Editais nesta busca</p>
-                    <p className="text-2xl font-extrabold text-[#0F2053] tabular-nums">{resumo.total.toLocaleString('pt-BR')}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-slate-500">Valor estimado somado</p>
-                    <p className="text-2xl font-extrabold text-[#0F2053] tabular-nums">{abreviarBRL(resumo.valor)}</p>
-                    {resumo.semValor > 0 && <p className="text-xs text-slate-500">{resumo.semValor.toLocaleString('pt-BR')} sem valor informado</p>}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAvanc((a) => ({ ...a, prazo: a.prazo === '3' ? '' : '3' }));
-                      setPainelMais(true);
-                    }}
-                    title="Mostrar só os que encerram em até 3 dias"
-                    className="text-left cursor-pointer group"
-                  >
-                    <p className="text-sm text-slate-500 group-hover:text-[#0369B3]">Encerram em até 3 dias</p>
-                    <p className="text-2xl font-extrabold text-red-700 tabular-nums">{resumo.encerra3.toLocaleString('pt-BR')}</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAvanc((a) => ({ ...a, srp: a.srp === 'sim' ? '' : 'sim' }));
-                      setPainelMais(true);
-                    }}
-                    title="Mostrar só registro de preços"
-                    className="text-left cursor-pointer group"
-                  >
-                    <p className="text-sm text-slate-500 group-hover:text-[#0369B3]">Registro de preços</p>
-                    <p className="text-2xl font-extrabold text-[#0F2053] tabular-nums">{resumo.srp.toLocaleString('pt-BR')}</p>
-                  </button>
-                </div>
-                {resumo.porModalidade.length > 1 && (
-                  <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Por modalidade">
-                    {resumo.porModalidade.map((m) => {
-                      const on = avanc.modalidades.includes(m.nome);
+                {livres.length > 0 && (
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    {livres.map((id) => {
+                      const c = CATALOGO_POR_ID.get(id)!;
                       return (
                         <button
-                          key={m.nome}
+                          key={id}
+                          type="button"
+                          onClick={() => setLivres((l) => l.filter((x) => x !== id))}
+                          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-semibold bg-[#0F2053] text-white cursor-pointer"
+                          title="Remover"
+                        >
+                          <span className="tabular-nums">{c.rotulo.length > 24 ? `${c.rotulo.slice(0, 22)}…` : c.rotulo}</span>
+                          <span className="text-white/80">{c.descricao}</span>
+                          <span aria-hidden="true">×</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <label className="relative block">
+                  <span className="sr-only">Buscar CNAE</span>
+                  <Icon name="search" className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
+                  <input
+                    type="search"
+                    value={buscaCnae}
+                    onChange={(e) => setBuscaCnae(e.target.value)}
+                    placeholder="Digite o código (ex.: 4761-0/03) ou a atividade (ex.: papelaria, limpeza)"
+                    className="w-full pl-11 pr-4 py-2.5 rounded-xl border border-slate-300 text-base focus:outline-none focus:border-[#0478CA] focus:ring-2 focus:ring-[#0478CA]/20"
+                  />
+                </label>
+                <ul className="mt-2 max-h-72 overflow-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {buscarCnae(buscaCnae, 40).map((c) => {
+                    const on = livres.includes(c.id);
+                    return (
+                      <li key={c.id}>
+                        <button
                           type="button"
                           aria-pressed={on}
-                          onClick={() => setAvanc((a) => ({ ...a, modalidades: on ? a.modalidades.filter((x) => x !== m.nome) : [...a.modalidades, m.nome] }))}
-                          className={`px-3 py-1.5 rounded-full text-sm font-semibold border cursor-pointer ${
-                            on ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-[#F7FAFD] border-slate-200 text-slate-700 hover:border-[#0478CA]'
+                          onClick={() => setLivres((l) => (l.includes(c.id) ? l.filter((x) => x !== c.id) : [...l, c.id]))}
+                          className={`w-full text-left px-3.5 py-2.5 flex items-start gap-3 cursor-pointer ${on ? 'bg-[#0478CA]/10' : 'hover:bg-slate-50'}`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`mt-0.5 w-4 h-4 shrink-0 rounded border flex items-center justify-center text-[11px] ${on ? 'bg-[#0F2053] text-white border-[#0F2053]' : 'border-slate-400'}`}
+                          >
+                            {on ? '✓' : ''}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-[15px] font-semibold text-slate-800">{c.descricao}</span>
+                            <span className="block text-sm text-slate-500 tabular-nums">
+                              CNAE {c.rotulo}
+                              {c.agil ? ' · da Ágil CM' : ''}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                  {!buscarCnae(buscaCnae, 1).length && (
+                    <li className="px-3.5 py-3 text-[15px] text-slate-600">
+                      Ainda não há palavras-chave para esse CNAE. Tente pela atividade (ex.: "uniformes").
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
+
+            {painelLocais && (
+              <div id="filtro-locais" className="mt-4 pt-4 border-t border-slate-100">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+                  <p className="text-sm font-semibold text-slate-600">
+                    Local do pregão · plataforma onde acontece a disputa {locais.length ? '' : '(nenhum marcado = todos)'}
+                  </p>
+                  {locais.length > 0 && (
+                    <button type="button" onClick={() => setLocais([])} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
+                      Limpar ({locais.length})
+                    </button>
+                  )}
+                </div>
+                {facetasEstado === 'loading' && !facetasLocais && <p className="text-[15px] text-slate-600">Contando editais por local…</p>}
+                {facetasEstado === 'erro' && <p className="text-[15px] text-amber-900">O PNCP não respondeu para listar os locais.</p>}
+                {facetasLocais && (
+                  <div role="group" aria-label="Locais do pregão" className={`flex flex-wrap gap-2 ${facetasEstado === 'loading' ? 'opacity-60' : ''}`}>
+                    {[...facetasLocais, ...locais.filter((l) => !facetasLocais.some((x) => x.nome === l)).map((nome) => ({ nome, total: 0 }))].map((f) => {
+                      const on = locais.includes(f.nome);
+                      return (
+                        <button
+                          key={f.nome}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => setLocais((ls) => (ls.includes(f.nome) ? ls.filter((x) => x !== f.nome) : [...ls, f.nome]))}
+                          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${
+                            on ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0478CA]'
                           }`}
                         >
-                          {m.nome} <span className={on ? 'text-white/75' : 'text-slate-500'}>· {m.total.toLocaleString('pt-BR')}</span>
+                          <span
+                            aria-hidden="true"
+                            className={`w-4 h-4 rounded border flex items-center justify-center text-[11px] ${on ? 'bg-white text-[#0F2053] border-white' : 'border-slate-400'}`}
+                          >
+                            {on ? '✓' : ''}
+                          </span>
+                          {f.nome}
+                          <span className={`tabular-nums ${on ? 'text-white/75' : 'text-slate-500'}`}>{f.total.toLocaleString('pt-BR')}</span>
                         </button>
                       );
                     })}
@@ -1078,295 +941,568 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                 )}
               </div>
             )}
+          </div>
 
-            <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <ol className={`lg:col-span-8 ${visao === 'lista' ? 'space-y-2' : 'space-y-4'}`}>
-                {items.map((e) => {
-                  const ate = parseBR(e.propostasAte);
-                  const dias = diasAte(e.propostasAte);
-                  const urgente = dias !== null && dias <= 3;
-                  if (visao === 'lista') {
-                    const km = kmAte(e);
+          {tendencia && <TendenciaPanel termoInicial={q} regiaoInicial={regiao} onClose={() => setTendencia(false)} />}
+          {sugestao && <SugestaoPanel onClose={() => setSugestao(false)} />}
+          {agil && superSug && (
+            <SuperSugestaoPanel
+              onClose={() => setSuperSug(false)}
+              obterEditais={(prog) => listarTodos({ tudo: true, onProgress: (l, t) => prog('Lendo os editais abertos do restante de Minas Gerais', l, t) })}
+              obterEditaisZM={(prog) => listaDaRegiao('zona-da-mata', (l, t) => prog('Lendo os editais abertos da Zona da Mata', l, t))}
+            />
+          )}
+
+          {/* Resumo */}
+          <div className="mt-6 flex flex-wrap items-baseline justify-between gap-3">
+            <p className="text-lg font-bold text-[#0F2053]" aria-live="polite">
+              {loading && pagina === 1
+                ? 'Buscando editais…'
+                : `${total.toLocaleString('pt-BR')} ${total === 1 ? 'edital aberto' : 'editais abertos'}${
+                    livres.length && !agil
+                      ? ` ${total === 1 ? 'ligado' : 'ligados'} a ${livres.length === 1 ? `${CATALOGO_POR_ID.get(livres[0])?.descricao}` : `${livres.length} CNAEs`}`
+                      : ''
+                  }${
+                    agil && segmento
+                      ? segmentos.length === 1
+                        ? ` do segmento ${SEGMENTO_POR_ID.get(segmentos[0])?.nome}`
+                        : ` dos segmentos ${segmentos.map((x) => SEGMENTO_POR_ID.get(x)?.nome).join(', ')}`
+                      : agil
+                        ? cnaesSel.length === 1
+                          ? ` do CNAE ${cnaesSel[0]}`
+                          : cnaesSel.length
+                            ? ` de ${cnaesSel.length} CNAEs da Ágil CM`
+                            : ` ${total === 1 ? 'ligado' : 'ligados'} aos CNAEs da Ágil CM`
+                        : ''
+                  }${
+                    regiao === 'zona-da-mata'
+                      ? micro.startsWith('cidade:')
+                        ? ` em ${rotuloPerto(micro)}`
+                        : micro
+                          ? ` na microrregião de ${micro}`
+                          : ' na Zona da Mata'
+                      : regiao === 'brasil'
+                        ? ' no Brasil'
+                        : ' em Minas Gerais'
+                  }${locais.length ? ` · ${locais.length === 1 ? `pregão em ${locais[0]}` : `${locais.length} locais`}` : ''}`}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              {q.length >= 3 && !tendencia && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTendencia(true);
+                    setTimeout(() => document.getElementById('tendencia')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+                  }}
+                  title="Quantos editais com essa palavra saíram por mês: em alta ou em baixa, meses fortes e quem mais compra"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 border-[#0478CA]/40 text-[#0369B3] hover:bg-[#0478CA]/5 text-sm font-bold cursor-pointer"
+                >
+                  <Icon name="chart" className="w-4 h-4" />
+                  Tendência de “{q.length > 24 ? `${q.slice(0, 22)}…` : q}”
+                </button>
+              )}
+              <p className="text-sm text-slate-500">
+                {ordem === 'recentes'
+                  ? 'Ordenados pela última atualização'
+                  : ordem === 'prazo'
+                    ? 'Ordenados pelo prazo mais próximo'
+                    : ordem === 'valor-desc'
+                      ? 'Ordenados do maior valor para o menor'
+                      : ordem === 'valor-asc'
+                        ? 'Ordenados do menor valor para o maior'
+                        : `Ordenados do mais perto para o mais longe de ${nomeBase}`}
+                {atualizadoEm && !loading ? ` · consulta em ${formatHora(atualizadoEm)}` : ''}
+                {atualizadoEm && !loading && fonte === 'direto' && regiao !== 'brasil' && (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        descartarListas();
+                        setTentativa((t) => t + 1);
+                      }}
+                      title="Lê a lista de novo no PNCP (normalmente ela fica guardada por 30 minutos)"
+                      className="font-bold text-[#0369B3] underline cursor-pointer"
+                    >
+                      atualizar
+                    </button>
+                  </>
+                )}
+              </p>
+              <div role="group" aria-label="Como ver os editais" className="flex rounded-xl bg-slate-200/70 p-1">
+                {(
+                  [
+                    ['lista', 'Lista'],
+                    ['cartoes', 'Cartões'],
+                  ] as const
+                ).map(([id, nome]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={visao === id}
+                    onClick={() => mudarVisao(id)}
+                    className={`px-3 py-1.5 rounded-lg text-sm font-bold cursor-pointer ${visao === id ? 'bg-white text-[#0F2053] shadow-sm' : 'text-slate-600 hover:text-[#0F2053]'}`}
+                  >
+                    {nome}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={exportar}
+                disabled={!!exportando || loading || total === 0}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1D6F42] hover:bg-[#185C37] text-white text-[15px] font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Icon name="sheet" className="w-5 h-5" />
+                Exportar Excel
+              </button>
+            </div>
+          </div>
+
+          {exportando && (
+            <div className="mt-4 p-4 rounded-xl bg-white border border-slate-200" aria-live="polite">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-[15px] text-slate-700">
+                  {exportando.etapa}
+                  {exportando.total ? `: ${exportando.feito.toLocaleString('pt-BR')} de ${exportando.total.toLocaleString('pt-BR')}` : '…'}
+                </p>
+                <button type="button" onClick={() => (cancelarExport.current = true)} className="text-sm font-bold text-slate-600 underline cursor-pointer">
+                  Cancelar
+                </button>
+              </div>
+              <div className="mt-2 h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className={`h-full bg-[#1D6F42] transition-all ${exportando.total ? '' : 'w-1/3 animate-pulse'}`}
+                  style={exportando.total ? { width: `${Math.min(100, (exportando.feito / Math.max(1, exportando.total)) * 100)}%` } : undefined}
+                />
+              </div>
+              {exportando.total > 300 && (
+                <p className="mt-2 text-sm text-slate-500">São muitos editais: pode levar alguns minutos. Filtre a lista para exportar mais rápido.</p>
+              )}
+            </div>
+          )}
+          {exportErro && (
+            <p role="alert" className="mt-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[15px]">
+              {exportErro}
+            </p>
+          )}
+
+          {aviso && (
+            <p role="status" className="mt-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[15px] flex flex-wrap items-center gap-3">
+              <span className="flex-1 min-w-0">{aviso}</span>
+              <button type="button" onClick={() => setTentativa((t) => t + 1)} className="font-bold underline cursor-pointer">
+                Tentar de novo
+              </button>
+            </p>
+          )}
+
+          {fonte === 'amostra' && (
+            <p className="mt-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[15px]">
+              <strong>Visualização de demonstração:</strong> esta prévia não acessa a internet, então mostra uma amostra real de editais capturada do PNCP. No
+              site publicado a lista é carregada ao vivo, completa.
+            </p>
+          )}
+
+          {progresso && (
+            <div className="mt-4 p-4 rounded-xl bg-white border border-slate-200">
+              <p className="text-[15px] text-slate-700">
+                Lendo os editais {regiao === 'zona-da-mata' ? 'da Zona da Mata' : 'de Minas Gerais'}
+                {agil ? ' para filtrar pelos CNAEs da Ágil CM' : ''}: {progresso.loaded.toLocaleString('pt-BR')} de {progresso.total.toLocaleString('pt-BR')}
+              </p>
+              <div className="mt-2 h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full bg-[#0478CA] transition-all"
+                  style={{ width: `${Math.min(100, (progresso.loaded / Math.max(1, progresso.total)) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {erro && (
+            <div role="alert" className="mt-6 p-5 rounded-2xl bg-white border border-amber-200">
+              <p className="text-base text-amber-900">{erro}</p>
+              <button
+                type="button"
+                onClick={() => setTentativa((t) => t + 1)}
+                className="mt-3 mr-4 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0478CA] hover:bg-[#03609F] text-white font-bold cursor-pointer"
+              >
+                Tentar novamente
+              </button>
+              <a
+                href="https://pncp.gov.br/app/editais?status=recebendo_proposta&ufs=MG"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-block font-bold text-[#0369B3] underline"
+              >
+                Abrir a busca diretamente no PNCP
+              </a>
+            </div>
+          )}
+
+          {resumo && resumo.total > 0 && !loading && (
+            <div className="mt-6 p-4 sm:p-5 rounded-2xl bg-white border border-slate-200">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                  <p className="text-sm text-slate-500">Editais nesta busca</p>
+                  <p className="text-2xl font-extrabold text-[#0F2053] tabular-nums">{resumo.total.toLocaleString('pt-BR')}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-slate-500">Valor estimado somado</p>
+                  <p className="text-2xl font-extrabold text-[#0F2053] tabular-nums">{abreviarBRL(resumo.valor)}</p>
+                  {resumo.semValor > 0 && <p className="text-xs text-slate-500">{resumo.semValor.toLocaleString('pt-BR')} sem valor informado</p>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAvanc((a) => ({ ...a, prazo: a.prazo === '3' ? '' : '3' }));
+                    setPainelMais(true);
+                  }}
+                  title="Mostrar só os que encerram em até 3 dias"
+                  className="text-left cursor-pointer group"
+                >
+                  <p className="text-sm text-slate-500 group-hover:text-[#0369B3]">Encerram em até 3 dias</p>
+                  <p className="text-2xl font-extrabold text-red-700 tabular-nums">{resumo.encerra3.toLocaleString('pt-BR')}</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAvanc((a) => ({ ...a, srp: a.srp === 'sim' ? '' : 'sim' }));
+                    setPainelMais(true);
+                  }}
+                  title="Mostrar só registro de preços"
+                  className="text-left cursor-pointer group"
+                >
+                  <p className="text-sm text-slate-500 group-hover:text-[#0369B3]">Registro de preços</p>
+                  <p className="text-2xl font-extrabold text-[#0F2053] tabular-nums">{resumo.srp.toLocaleString('pt-BR')}</p>
+                </button>
+              </div>
+              {resumo.porModalidade.length > 1 && (
+                <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Por modalidade">
+                  {resumo.porModalidade.map((m) => {
+                    const on = avanc.modalidades.includes(m.nome);
                     return (
-                      <li key={e.id}>
-                        <article className="p-3 sm:p-4 rounded-xl bg-white border border-slate-200 hover:border-[#0478CA]/40 transition-colors">
-                          <div className="flex flex-wrap sm:flex-nowrap items-start gap-x-3 gap-y-2">
-                            <p
-                              className={`shrink-0 w-[4.75rem] py-1.5 rounded-lg text-center leading-tight ${urgente ? 'bg-red-50 text-red-800' : 'bg-[#F4F7FB] text-[#0F2053]'}`}
-                              title="Propostas até"
-                            >
-                              <span className="sr-only">Propostas até </span>
-                              <span className="block text-base font-bold tabular-nums">
-                                {/* prazo em outro ano leva o ano junto (27/11/27), para não parecer deste ano */}
-                                {ate ? (ate.date.getFullYear() === new Date().getFullYear() ? ate.d.slice(0, 5) : `${ate.d.slice(0, 6)}${ate.d.slice(8)}`) : 'sem data'}
-                              </span>
-                              {ate && <span className="block text-xs tabular-nums">{ate.h}</span>}
-                              {dias !== null && dias >= 0 && (
-                                <span className="block text-[11px] font-bold">{dias === 0 ? 'hoje' : dias === 1 ? 'amanhã' : `em ${dias} dias`}</span>
-                              )}
-                            </p>
-                            <div className="flex-1 min-w-0 basis-[12rem]">
-                              <h2 className="text-[15px] font-bold text-[#0F2053] leading-snug line-clamp-2" title={e.objeto || e.titulo}>
-                                {e.objeto || e.titulo}
-                              </h2>
-                              <p className="mt-0.5 text-sm text-slate-700 truncate" title={e.orgao}>
-                                {e.orgao} · {e.municipio}/{e.uf || 'MG'}
-                              </p>
-                              <p className="mt-1 flex flex-wrap gap-1.5 text-xs">
-                                <span className="px-2 py-0.5 rounded-full bg-[#0478CA]/10 text-[#0369B3] font-bold">{e.modalidade || 'Licitação'}</span>
-                                {e.srp && <span className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 font-bold">Registro de preços</span>}
-                                {km !== null && km !== undefined && (
-                                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
-                                    {km < 3 ? `em ${nomeBase}` : `~${Math.round(km)} km`}
-                                  </span>
-                                )}
-                                {(e.local || e.fonte) &&
-                                  (() => {
-                                    const destino = e.linkLocal || (e.linkOrigem && /^https?:\/\//.test(e.linkOrigem) ? e.linkOrigem : '');
-                                    return destino ? (
-                                      <a
-                                        href={destino}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        title="Abrir a plataforma onde o pregão acontece"
-                                        className="px-2 py-0.5 rounded-full bg-slate-100 text-[#0369B3] font-bold underline"
-                                      >
-                                        {e.local || e.fonte}
-                                      </a>
-                                    ) : (
-                                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">{e.local || e.fonte}</span>
-                                    );
-                                  })()}
-                                {e.cnaes?.slice(0, 2).map((c) => (
-                                  <span key={c} title={CATALOGO_POR_ID.get(c)?.rotulo} className="px-2 py-0.5 rounded-full bg-[#F5A623]/15 text-[#8a5a00] font-bold">
-                                    {SEGMENTO_POR_ID.has(c) ? SEGMENTO_POR_ID.get(c)?.nome : `CNAE ${c}`}
-                                  </span>
-                                ))}
-                              </p>
-                            </div>
-                            <div className="basis-full sm:basis-auto shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-2">
-                              <p className="text-[15px] font-bold tabular-nums text-slate-800">{e.valor ? formatBRL(e.valor, 2) : 'Valor não informado'}</p>
-                              <p className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => alternarMeuEdital(e)}
-                                  aria-pressed={!!meus[e.id]}
-                                  aria-label={meus[e.id] ? 'Tirar de Meus editais' : 'Salvar em Meus editais'}
-                                  title={meus[e.id] ? 'Tirar de Meus editais' : 'Salvar em Meus editais (acompanhar prazo, etapa e anotações)'}
-                                  className={`inline-flex items-center justify-center w-9 h-9 rounded-lg border cursor-pointer transition-colors ${
-                                    meus[e.id] ? 'bg-[#F5A623]/15 border-[#F5A623] text-[#8a5a00]' : 'bg-white border-slate-300 text-slate-600 hover:border-[#F5A623]'
-                                  }`}
-                                >
-                                  <Icon name="star" className={`w-4 h-4 ${meus[e.id] ? 'fill-current' : ''}`} />
-                                </button>
-                                <a
-                                  href={e.link}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0478CA] hover:bg-[#03609F] text-white text-sm font-bold"
-                                >
-                                  PNCP<span className="sr-only">: ver o edital de {e.orgao}</span>
-                                  <Icon name="arrow" className="w-4 h-4" />
-                                </a>
-                              </p>
-                            </div>
-                          </div>
-                          {e.compra && <DetalheCompra compra={e.compra} edital={e} />}
-                        </article>
-                      </li>
+                      <button
+                        key={m.nome}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setAvanc((a) => ({ ...a, modalidades: on ? a.modalidades.filter((x) => x !== m.nome) : [...a.modalidades, m.nome] }))}
+                        className={`px-3 py-1.5 rounded-full text-sm font-semibold border cursor-pointer ${
+                          on ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-[#F7FAFD] border-slate-200 text-slate-700 hover:border-[#0478CA]'
+                        }`}
+                      >
+                        {m.nome} <span className={on ? 'text-white/75' : 'text-slate-500'}>· {m.total.toLocaleString('pt-BR')}</span>
+                      </button>
                     );
-                  }
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <ol className={`lg:col-span-8 ${visao === 'lista' ? 'space-y-2' : 'space-y-4'}`}>
+              {items.map((e) => {
+                const ate = parseBR(e.propostasAte);
+                const dias = diasAte(e.propostasAte);
+                const urgente = dias !== null && dias <= 3;
+                if (visao === 'lista') {
+                  const km = kmAte(e);
                   return (
                     <li key={e.id}>
-                      <article className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 hover:border-[#0478CA]/40 hover:shadow-md hover:shadow-[#0F2053]/5 transition-all">
-                        <div className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="px-2.5 py-1 rounded-full bg-[#0478CA]/10 text-[#0369B3] font-bold">{e.modalidade || 'Licitação'}</span>
-                          {e.srp && <span className="px-2.5 py-1 rounded-full bg-violet-50 text-violet-800 font-bold">Registro de preços</span>}
-                          {(() => {
-                              const km = kmAte(e);
-                              return km === null || km === undefined ? null : (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold" title="Distância em linha reta entre as sedes dos municípios">
-                                  <Icon name="pin" className="w-3.5 h-3.5" />
-                                  {km < 3 ? `em ${nomeBase}` : `~${Math.round(km)} km de ${nomeBase}`}
-                                </span>
-                              );
-                            })()}
-                          {e.microrregiao && (
-                            <span className="px-2.5 py-1 rounded-full bg-[#0E7A3F]/10 text-[#0E7A40] font-bold">Zona da Mata · {e.microrregiao}</span>
-                          )}
-                          {(e.local || e.fonte) && (
-                            <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold" title={e.fonte ? `Publicado no PNCP por: ${e.fonte}` : undefined}>
-                              Local do pregão: {e.local || e.fonte}
+                      <article className="p-3 sm:p-4 rounded-xl bg-white border border-slate-200 hover:border-[#0478CA]/40 transition-colors">
+                        <div className="flex flex-wrap sm:flex-nowrap items-start gap-x-3 gap-y-2">
+                          <p
+                            className={`shrink-0 w-[4.75rem] py-1.5 rounded-lg text-center leading-tight ${urgente ? 'bg-red-50 text-red-800' : 'bg-[#F4F7FB] text-[#0F2053]'}`}
+                            title="Propostas até"
+                          >
+                            <span className="sr-only">Propostas até </span>
+                            <span className="block text-base font-bold tabular-nums">
+                              {/* prazo em outro ano leva o ano junto (27/11/27), para não parecer deste ano */}
+                              {ate
+                                ? ate.date.getFullYear() === new Date().getFullYear()
+                                  ? ate.d.slice(0, 5)
+                                  : `${ate.d.slice(0, 6)}${ate.d.slice(8)}`
+                                : 'sem data'}
                             </span>
-                          )}
-                          <span className="text-slate-500">Atualizado {ha(e.atualizadoEm)}</span>
-                          {(
-
-                            <button
-                              type="button"
-                              onClick={() => alternarMeuEdital(e)}
-                              aria-pressed={!!meus[e.id]}
-                              title={meus[e.id] ? 'Tirar de Meus editais' : 'Salvar em Meus editais (acompanhar prazo, etapa e anotações)'}
-                              className={`ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-sm font-bold cursor-pointer transition-colors ${
-                                meus[e.id] ? 'bg-[#F5A623]/15 border-[#F5A623] text-[#8a5a00]' : 'bg-white border-slate-300 text-slate-600 hover:border-[#F5A623]'
-                              }`}
-                            >
-                              <Icon name="star" className={`w-4 h-4 ${meus[e.id] ? 'fill-current' : ''}`} />
-                              {meus[e.id] ? 'Salvo' : 'Salvar'}
-                            </button>
-                          )}
-                        </div>
-                        <h2 className="mt-3 text-lg font-bold text-[#0F2053] leading-snug line-clamp-3">{e.objeto || e.titulo}</h2>
-                        {e.cnaes && e.cnaes.length > 0 && (
-                          <div className="mt-3 flex flex-wrap gap-2 text-sm">
-                            {e.cnaes.map((c) => (
-                              <span key={c} title={CATALOGO_POR_ID.get(c)?.rotulo} className="px-2.5 py-1 rounded-full bg-[#F5A623]/15 text-[#8a5a00] font-bold">
-                                {SEGMENTO_POR_ID.has(c)
-                                  ? `Segmento · ${SEGMENTO_POR_ID.get(c)?.nome}`
-                                  : `${CATALOGO_POR_ID.get(c)?.agil ? `CNAE ${c}` : 'CNAE'} · ${CATALOGO_POR_ID.get(c)?.descricao}`}
-                              </span>
-                            ))}
-                            {e.termos && e.termos.length > 0 && (
-                              <span className="px-1 py-1 text-slate-500">Termos no objeto: {e.termos.slice(0, 4).join(', ')}</span>
+                            {ate && <span className="block text-xs tabular-nums">{ate.h}</span>}
+                            {dias !== null && dias >= 0 && (
+                              <span className="block text-[11px] font-bold">{dias === 0 ? 'hoje' : dias === 1 ? 'amanhã' : `em ${dias} dias`}</span>
                             )}
-                          </div>
-                        )}
-                        <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-[15px]">
-                          <div className="min-w-0">
-                            <dt className="text-sm text-slate-500">Órgão</dt>
-                            <dd className="font-semibold text-slate-800 truncate" title={e.orgao}>{e.orgao}</dd>
-                          </div>
-                          <div>
-                            <dt className="text-sm text-slate-500">Cidade</dt>
-                            <dd className="font-semibold text-slate-800">
-                              {e.municipio} · {e.uf || 'MG'}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-sm text-slate-500">Valor estimado</dt>
-                            <dd className="font-semibold text-slate-800 tabular-nums">{e.valor ? formatBRL(e.valor, 2) : 'Não informado'}</dd>
-                          </div>
-                          <div>
-                            <dt className="text-sm text-slate-500">Propostas até</dt>
-                            <dd className={`font-semibold tabular-nums ${urgente ? 'text-red-700' : 'text-slate-800'}`}>
-                              {ate ? `${ate.d} às ${ate.h}` : 'Ver no edital'}
-                              {urgente && dias !== null && dias >= 0 && (
-                                <span className="ml-2 px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-xs font-bold">
-                                  {dias === 0 ? 'encerra hoje' : `faltam ${dias} ${dias === 1 ? 'dia' : 'dias'}`}
+                          </p>
+                          <div className="flex-1 min-w-0 basis-[12rem]">
+                            <h2 className="text-[15px] font-bold text-[#0F2053] leading-snug line-clamp-2" title={e.objeto || e.titulo}>
+                              {e.objeto || e.titulo}
+                            </h2>
+                            <p className="mt-0.5 text-sm text-slate-700 truncate" title={e.orgao}>
+                              {e.orgao} · {e.municipio}/{e.uf || 'MG'}
+                            </p>
+                            <p className="mt-1 flex flex-wrap gap-1.5 text-xs">
+                              <span className="px-2 py-0.5 rounded-full bg-[#0478CA]/10 text-[#0369B3] font-bold">{e.modalidade || 'Licitação'}</span>
+                              {e.srp && <span className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 font-bold">Registro de preços</span>}
+                              {km !== null && km !== undefined && (
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                                  {km < 3 ? `em ${nomeBase}` : `~${Math.round(km)} km`}
                                 </span>
                               )}
-                            </dd>
+                              {(e.local || e.fonte) &&
+                                (() => {
+                                  const destino = e.linkLocal || (e.linkOrigem && /^https?:\/\//.test(e.linkOrigem) ? e.linkOrigem : '');
+                                  return destino ? (
+                                    <a
+                                      href={destino}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title="Abrir a plataforma onde o pregão acontece"
+                                      className="px-2 py-0.5 rounded-full bg-slate-100 text-[#0369B3] font-bold underline"
+                                    >
+                                      {e.local || e.fonte}
+                                    </a>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">{e.local || e.fonte}</span>
+                                  );
+                                })()}
+                              {e.cnaes?.slice(0, 2).map((c) => (
+                                <span
+                                  key={c}
+                                  title={CATALOGO_POR_ID.get(c)?.rotulo}
+                                  className="px-2 py-0.5 rounded-full bg-[#F5A623]/15 text-[#8a5a00] font-bold"
+                                >
+                                  {SEGMENTO_POR_ID.has(c) ? SEGMENTO_POR_ID.get(c)?.nome : `CNAE ${c}`}
+                                </span>
+                              ))}
+                            </p>
                           </div>
-                          <div className="min-w-0">
-                            <dt className="text-sm text-slate-500">Local do pregão</dt>
-                            <dd className="font-semibold text-slate-800 truncate">
-                              {e.linkLocal ? (
-                                <a href={e.linkLocal} target="_blank" rel="noopener noreferrer" className="text-[#0369B3] underline" title={e.linkLocal}>
-                                  {e.local}
-                                </a>
-                              ) : (
-                                e.local || 'Ver no edital'
-                              )}
-                            </dd>
+                          <div className="basis-full sm:basis-auto shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-2">
+                            <p className="text-[15px] font-bold tabular-nums text-slate-800">{e.valor ? formatBRL(e.valor, 2) : 'Valor não informado'}</p>
+                            <p className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => alternarMeuEdital(e)}
+                                aria-pressed={!!meus[e.id]}
+                                aria-label={meus[e.id] ? 'Tirar de Meus editais' : 'Salvar em Meus editais'}
+                                title={meus[e.id] ? 'Tirar de Meus editais' : 'Salvar em Meus editais (acompanhar prazo, etapa e anotações)'}
+                                className={`inline-flex items-center justify-center w-9 h-9 rounded-lg border cursor-pointer transition-colors ${
+                                  meus[e.id]
+                                    ? 'bg-[#F5A623]/15 border-[#F5A623] text-[#8a5a00]'
+                                    : 'bg-white border-slate-300 text-slate-600 hover:border-[#F5A623]'
+                                }`}
+                              >
+                                <Icon name="star" className={`w-4 h-4 ${meus[e.id] ? 'fill-current' : ''}`} />
+                              </button>
+                              <a
+                                href={e.link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0478CA] hover:bg-[#03609F] text-white text-sm font-bold"
+                              >
+                                PNCP<span className="sr-only">: ver o edital de {e.orgao}</span>
+                                <Icon name="arrow" className="w-4 h-4" />
+                              </a>
+                            </p>
                           </div>
-                        </dl>
-                        {e.compra && <DetalheCompra compra={e.compra} edital={e} />}
-                        <div className="mt-5 flex flex-col sm:flex-row gap-2">
-                          <a
-                            href={e.link}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0478CA] hover:bg-[#03609F] text-white text-[15px] font-bold"
-                          >
-                            Ver edital no PNCP
-                            <Icon name="arrow" className="w-4 h-4" />
-                          </a>
-                          {e.linkOrigem && /^https?:\/\//.test(e.linkOrigem) && (
-                            <a
-                              href={e.linkOrigem}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 border-slate-200 hover:border-[#0478CA] text-[#0F2053] text-[15px] font-bold"
-                            >
-                              Abrir {e.fonte && e.fonte !== "Não informada" ? `em ${e.fonte}` : "na plataforma"}
-                            </a>
-                          )}
-                          <a
-                            href={whatsappLink(
-                              `Olá! Quero ajuda da Ágil CM para disputar este edital:\n${e.titulo} - ${e.orgao} (${e.municipio}/MG)\n${e.objeto.slice(0, 200)}\n${e.link}`,
-                            )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 border-[#128C4A]/30 text-[#0E7A40] hover:bg-[#128C4A]/5 text-[15px] font-bold"
-                          >
-                            <WhatsAppIcon className="w-4 h-4" />
-                            Quero disputar com a Ágil CM
-                          </a>
                         </div>
+                        {e.compra && <DetalheCompra compra={e.compra} edital={e} />}
                       </article>
                     </li>
                   );
-                })}
-                {loading &&
-                  Array.from({ length: pagina === 1 ? 4 : 2 }).map((_, i) => (
-                    <li key={`sk${i}`} aria-hidden="true" className="p-6 rounded-2xl bg-white border border-slate-200 animate-pulse">
-                      <div className="h-5 w-32 rounded bg-slate-100" />
-                      <div className="mt-4 h-5 w-full rounded bg-slate-100" />
-                      <div className="mt-2 h-5 w-2/3 rounded bg-slate-100" />
-                      <div className="mt-5 grid grid-cols-2 gap-3">
-                        <div className="h-10 rounded bg-slate-100" />
-                        <div className="h-10 rounded bg-slate-100" />
+                }
+                return (
+                  <li key={e.id}>
+                    <article className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 hover:border-[#0478CA]/40 hover:shadow-md hover:shadow-[#0F2053]/5 transition-all">
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="px-2.5 py-1 rounded-full bg-[#0478CA]/10 text-[#0369B3] font-bold">{e.modalidade || 'Licitação'}</span>
+                        {e.srp && <span className="px-2.5 py-1 rounded-full bg-violet-50 text-violet-800 font-bold">Registro de preços</span>}
+                        {(() => {
+                          const km = kmAte(e);
+                          return km === null || km === undefined ? null : (
+                            <span
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold"
+                              title="Distância em linha reta entre as sedes dos municípios"
+                            >
+                              <Icon name="pin" className="w-3.5 h-3.5" />
+                              {km < 3 ? `em ${nomeBase}` : `~${Math.round(km)} km de ${nomeBase}`}
+                            </span>
+                          );
+                        })()}
+                        {e.microrregiao && (
+                          <span className="px-2.5 py-1 rounded-full bg-[#0E7A3F]/10 text-[#0E7A40] font-bold">Zona da Mata · {e.microrregiao}</span>
+                        )}
+                        {(e.local || e.fonte) && (
+                          <span
+                            className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold"
+                            title={e.fonte ? `Publicado no PNCP por: ${e.fonte}` : undefined}
+                          >
+                            Local do pregão: {e.local || e.fonte}
+                          </span>
+                        )}
+                        <span className="text-slate-500">Atualizado {ha(e.atualizadoEm)}</span>
+                        {
+                          <button
+                            type="button"
+                            onClick={() => alternarMeuEdital(e)}
+                            aria-pressed={!!meus[e.id]}
+                            title={meus[e.id] ? 'Tirar de Meus editais' : 'Salvar em Meus editais (acompanhar prazo, etapa e anotações)'}
+                            className={`ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-sm font-bold cursor-pointer transition-colors ${
+                              meus[e.id] ? 'bg-[#F5A623]/15 border-[#F5A623] text-[#8a5a00]' : 'bg-white border-slate-300 text-slate-600 hover:border-[#F5A623]'
+                            }`}
+                          >
+                            <Icon name="star" className={`w-4 h-4 ${meus[e.id] ? 'fill-current' : ''}`} />
+                            {meus[e.id] ? 'Salvo' : 'Salvar'}
+                          </button>
+                        }
                       </div>
-                    </li>
-                  ))}
-                {!loading && !erro && items.length === 0 && (
-                  <li className="p-8 rounded-2xl bg-white border border-slate-200 text-center">
-                    <p className="text-lg font-bold text-[#0F2053]">Nenhum edital encontrado com esses filtros</p>
-                    <p className="mt-1 text-base text-slate-600">
-                      Tente outra palavra, marque mais {agil ? 'CNAEs ou ' : ''}locais do pregão ou volte para toda Minas Gerais.
-                    </p>
+                      <h2 className="mt-3 text-lg font-bold text-[#0F2053] leading-snug line-clamp-3">{e.objeto || e.titulo}</h2>
+                      {e.cnaes && e.cnaes.length > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-2 text-sm">
+                          {e.cnaes.map((c) => (
+                            <span key={c} title={CATALOGO_POR_ID.get(c)?.rotulo} className="px-2.5 py-1 rounded-full bg-[#F5A623]/15 text-[#8a5a00] font-bold">
+                              {SEGMENTO_POR_ID.has(c)
+                                ? `Segmento · ${SEGMENTO_POR_ID.get(c)?.nome}`
+                                : `${CATALOGO_POR_ID.get(c)?.agil ? `CNAE ${c}` : 'CNAE'} · ${CATALOGO_POR_ID.get(c)?.descricao}`}
+                            </span>
+                          ))}
+                          {e.termos && e.termos.length > 0 && (
+                            <span className="px-1 py-1 text-slate-500">Termos no objeto: {e.termos.slice(0, 4).join(', ')}</span>
+                          )}
+                        </div>
+                      )}
+                      <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-[15px]">
+                        <div className="min-w-0">
+                          <dt className="text-sm text-slate-500">Órgão</dt>
+                          <dd className="font-semibold text-slate-800 truncate" title={e.orgao}>
+                            {e.orgao}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-sm text-slate-500">Cidade</dt>
+                          <dd className="font-semibold text-slate-800">
+                            {e.municipio} · {e.uf || 'MG'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-sm text-slate-500">Valor estimado</dt>
+                          <dd className="font-semibold text-slate-800 tabular-nums">{e.valor ? formatBRL(e.valor, 2) : 'Não informado'}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-sm text-slate-500">Propostas até</dt>
+                          <dd className={`font-semibold tabular-nums ${urgente ? 'text-red-700' : 'text-slate-800'}`}>
+                            {ate ? `${ate.d} às ${ate.h}` : 'Ver no edital'}
+                            {urgente && dias !== null && dias >= 0 && (
+                              <span className="ml-2 px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-xs font-bold">
+                                {dias === 0 ? 'encerra hoje' : `faltam ${dias} ${dias === 1 ? 'dia' : 'dias'}`}
+                              </span>
+                            )}
+                          </dd>
+                        </div>
+                        <div className="min-w-0">
+                          <dt className="text-sm text-slate-500">Local do pregão</dt>
+                          <dd className="font-semibold text-slate-800 truncate">
+                            {e.linkLocal ? (
+                              <a href={e.linkLocal} target="_blank" rel="noopener noreferrer" className="text-[#0369B3] underline" title={e.linkLocal}>
+                                {e.local}
+                              </a>
+                            ) : (
+                              e.local || 'Ver no edital'
+                            )}
+                          </dd>
+                        </div>
+                      </dl>
+                      {e.compra && <DetalheCompra compra={e.compra} edital={e} />}
+                      <div className="mt-5 flex flex-col sm:flex-row gap-2">
+                        <a
+                          href={e.link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0478CA] hover:bg-[#03609F] text-white text-[15px] font-bold"
+                        >
+                          Ver edital no PNCP
+                          <Icon name="arrow" className="w-4 h-4" />
+                        </a>
+                        {e.linkOrigem && /^https?:\/\//.test(e.linkOrigem) && (
+                          <a
+                            href={e.linkOrigem}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 border-slate-200 hover:border-[#0478CA] text-[#0F2053] text-[15px] font-bold"
+                          >
+                            Abrir {e.fonte && e.fonte !== 'Não informada' ? `em ${e.fonte}` : 'na plataforma'}
+                          </a>
+                        )}
+                        <a
+                          href={whatsappLink(
+                            `Olá! Quero ajuda da Ágil CM para disputar este edital:\n${e.titulo} - ${e.orgao} (${e.municipio}/MG)\n${e.objeto.slice(0, 200)}\n${e.link}`,
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border-2 border-[#128C4A]/30 text-[#0E7A40] hover:bg-[#128C4A]/5 text-[15px] font-bold"
+                        >
+                          <WhatsAppIcon className="w-4 h-4" />
+                          Quero disputar com a Ágil CM
+                        </a>
+                      </div>
+                    </article>
                   </li>
-                )}
-                {temMais && !loading && (
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => setPagina((p) => p + 1)}
-                      className="w-full py-3.5 rounded-xl bg-white border-2 border-[#0478CA]/30 hover:border-[#0478CA] text-[#0369B3] text-base font-bold cursor-pointer"
-                    >
-                      Mostrar mais editais ({(total - items.length).toLocaleString('pt-BR')} restantes)
-                    </button>
+                );
+              })}
+              {loading &&
+                Array.from({ length: pagina === 1 ? 4 : 2 }).map((_, i) => (
+                  <li key={`sk${i}`} aria-hidden="true" className="p-6 rounded-2xl bg-white border border-slate-200 animate-pulse">
+                    <div className="h-5 w-32 rounded bg-slate-100" />
+                    <div className="mt-4 h-5 w-full rounded bg-slate-100" />
+                    <div className="mt-2 h-5 w-2/3 rounded bg-slate-100" />
+                    <div className="mt-5 grid grid-cols-2 gap-3">
+                      <div className="h-10 rounded bg-slate-100" />
+                      <div className="h-10 rounded bg-slate-100" />
+                    </div>
                   </li>
-                )}
-              </ol>
-
-              <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
-                <div className="p-6 rounded-2xl bg-gradient-to-br from-[#0478CA] to-[#0F2053] text-white">
-                  <p className="text-xl font-bold font-display">Achou um edital para sua empresa?</p>
-                  <p className="mt-2 text-base text-white/85 leading-relaxed">
-                    A Ágil CM cuida da habilitação, da proposta e do pregão eletrônico. Você foca em entregar.
+                ))}
+              {!loading && !erro && items.length === 0 && (
+                <li className="p-8 rounded-2xl bg-white border border-slate-200 text-center">
+                  <p className="text-lg font-bold text-[#0F2053]">Nenhum edital encontrado com esses filtros</p>
+                  <p className="mt-1 text-base text-slate-600">
+                    Tente outra palavra, marque mais {agil ? 'CNAEs ou ' : ''}locais do pregão ou volte para toda Minas Gerais.
                   </p>
-                  <a
-                    href={whatsappLink('Olá! Vi os editais no site da Ágil CM e quero ajuda para participar de licitações.')}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-5 flex items-center justify-center gap-2 w-full px-5 py-3 rounded-xl bg-white text-[#0F2053] font-bold hover:bg-slate-100"
+                </li>
+              )}
+              {temMais && !loading && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setPagina((p) => p + 1)}
+                    className="w-full py-3.5 rounded-xl bg-white border-2 border-[#0478CA]/30 hover:border-[#0478CA] text-[#0369B3] text-base font-bold cursor-pointer"
                   >
-                    <WhatsAppIcon className="w-5 h-5" />
-                    Falar com a equipe de licitações
-                  </a>
-                </div>
-                <div className="p-5 rounded-2xl bg-white border border-slate-200 text-[15px] text-slate-600 leading-relaxed">
-                  <p className="font-bold text-[#0F2053]">Sobre os dados</p>
-                  <p className="mt-1">
-                    Informações públicas do PNCP (pncp.gov.br), com editais que estão recebendo propostas. Sempre confira prazos e
-                    documentos no edital oficial.
-                  </p>
-                </div>
-              </aside>
-            </div>
-          </Container>
-        </section>
+                    Mostrar mais editais ({(total - items.length).toLocaleString('pt-BR')} restantes)
+                  </button>
+                </li>
+              )}
+            </ol>
+
+            <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
+              <div className="p-6 rounded-2xl bg-gradient-to-br from-[#0478CA] to-[#0F2053] text-white">
+                <p className="text-xl font-bold font-display">Achou um edital para sua empresa?</p>
+                <p className="mt-2 text-base text-white/85 leading-relaxed">
+                  A Ágil CM cuida da habilitação, da proposta e do pregão eletrônico. Você foca em entregar.
+                </p>
+                <a
+                  href={whatsappLink('Olá! Vi os editais no site da Ágil CM e quero ajuda para participar de licitações.')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-5 flex items-center justify-center gap-2 w-full px-5 py-3 rounded-xl bg-white text-[#0F2053] font-bold hover:bg-slate-100"
+                >
+                  <WhatsAppIcon className="w-5 h-5" />
+                  Falar com a equipe de licitações
+                </a>
+              </div>
+              <div className="p-5 rounded-2xl bg-white border border-slate-200 text-[15px] text-slate-600 leading-relaxed">
+                <p className="font-bold text-[#0F2053]">Sobre os dados</p>
+                <p className="mt-1">
+                  Informações públicas do PNCP (pncp.gov.br), com editais que estão recebendo propostas. Sempre confira prazos e documentos no edital oficial.
+                </p>
+              </div>
+            </aside>
+          </div>
+        </Container>
+      </section>
     </>
   );
 }

@@ -50,7 +50,15 @@ export function filtrarPorCnaes(list, { cnaes = [] } = {}) {
 
 /** Aba AGIL CNAE › Segmento: editais cujo objeto tem algum termo do segmento (o "cnaes" do edital traz o id do segmento). */
 export function filtrarPorSegmento(list, id) {
-  const s = SEGMENTO_POR_ID.get(id);
-  if (!s) return [];
-  return filtrarPorRegras(list, [{ codigo: s.id, termos: s.termos.map(norm), produto: !!s.produto }]);
+  return filtrarPorSegmentos(list, [id]);
+}
+
+/** Vários segmentos marcados: editais com termo de qualquer um deles ("|" ou lista de ids) */
+export function filtrarPorSegmentos(list, ids) {
+  const sel = (Array.isArray(ids) ? ids : String(ids || '').split('|')).map((id) => SEGMENTO_POR_ID.get(id)).filter(Boolean);
+  if (!sel.length) return [];
+  return filtrarPorRegras(
+    list,
+    sel.map((s) => ({ codigo: s.id, termos: s.termos.map(norm), produto: !!s.produto })),
+  );
 }
