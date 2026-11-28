@@ -27,7 +27,7 @@ import {
   SITUACOES,
   telefonesWhatsApp,
   textoBuscaProblematico,
-} from '../lib/cnpjProblematico.js';
+} from '../lib/cnpjProblematicoPagina.js';
 import { linkWhatsApp } from '../lib/contatoCnpj.js';
 import { atualizarFunil, ETAPAS_FUNIL, PREFIXO_FUNIL, useFunil, type EtapaFunil, type MeuEdital } from '../lib/meusEditais.ts';
 import { baixarXlsx } from '../lib/xlsx.js';

@@ -24,7 +24,7 @@ import {
   telefone,
   telefonesWhatsApp,
   titularCpf,
-} from '../src/lib/cnpjProblematico.js';
+} from '../src/lib/cnpjProblematicoPagina.js';
 
 const ANOS = ['2025', '2026'];
 const MOTIVOS = new Map([['21', 'OMISSAO DE DECLARACOES']]);
