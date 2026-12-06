@@ -186,3 +186,10 @@ for (const [outra, oficial] of Object.entries(OUTRAS_GRAFIAS)) INDEX.set(normali
 export const microrregiaoDe = (municipio) => INDEX.get(normalizeName(municipio)) ?? null;
 
 export const TOTAL_MUNICIPIOS_ZM = INDEX.size - Object.keys(OUTRAS_GRAFIAS).length;
+
+const CANON = new Map(Object.entries(OUTRAS_GRAFIAS).map(([outra, oficial]) => [normalizeName(outra), normalizeName(oficial)]));
+/** normalizeName que também junta as grafias do PNCP às oficiais ("Santa Rita de Jacutinga" = "Santa Rita do Jacutinga") */
+export const chaveMunicipio = (s) => {
+  const n = normalizeName(s);
+  return CANON.get(n) ?? n;
+};

@@ -145,6 +145,8 @@ Em Editais abertos, o botão **CNAE** permite escolher qualquer CNAE do catálog
 
 ## Local do pregão
 
+O botão **Cidade** (em Editais abertos e em Ágil CNAE, ao lado de Segmento/CNAE) marca uma ou mais cidades: com Zona da Mata escolhida, lista só as cidades dela; com Minas Gerais, as 853 do estado, com busca pelo nome e, entre parênteses, quantos editais abertos cada uma tem. **Só cidades que já ganhei** deixa só as cidades onde a Ágil CM já venceu, tiradas do resumo público de "Onde já atuamos" (`src/data/ondeAtuamos.json`); a escolha fica guardada no aparelho. Em Brasil o botão some (`filtrarPorCidades` em `src/lib/filtrosEditais.js`).
+
 Cada edital mostra o **local do pregão**, a plataforma onde acontece a disputa (BNC, Licitanet, Portal de Compras Públicas, AMM Licita…), tirada do link da plataforma informado no PNCP; quando a modalidade é presencial, aparece "Presencial (no órgão)". Sem link, usa a plataforma que publicou o edital. O botão **Local do pregão** filtra por ela.
 
 ## Exportar Excel

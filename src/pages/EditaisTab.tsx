@@ -1,13 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Container, Icon, WhatsAppIcon } from '../components/ui.tsx';
 import { formatBRL, whatsappLink } from '../data/servicesData.ts';
-import { MICRORREGIOES, normalizeName } from '../data/zonaDaMata.js';
+import { MICRORREGIOES, chaveMunicipio, normalizeName } from '../data/zonaDaMata.js';
 import { AGIL_CNAES } from '../data/agilCnaes.js';
 import { filtrarPorCnaes, filtrarPorRegras, filtrarPorSegmentos } from '../lib/agilCnae.js';
 import { buscarCnae, CATALOGO_POR_ID, regrasDoCatalogo } from '../lib/catalogoCnae.js';
 import { contarLocais, fetchItensCompra, fetchPage, filterEditais, sortByUpdate } from '../lib/pncp.js';
 import { descartarListas, listaDe, listaPronta, preCarregar } from '../lib/listasEditais.ts';
-import { distanciaKm, filtrarAvancado, grupoModalidade, ibgeDe, ordenarEditais, resumoEditais } from '../lib/filtrosEditais.js';
+import {
+  chaveCidade,
+  cidadesGanhas,
+  distanciaKm,
+  filtrarAvancado,
+  filtrarPorCidades,
+  grupoModalidade,
+  ibgeDe,
+  ordenarEditais,
+  resumoEditais,
+} from '../lib/filtrosEditais.js';
+import ondeAtuamos from '../data/ondeAtuamos.json';
 import { DetalheCompra } from './RaioXEdital.tsx';
 import TendenciaPanel from './TendenciaPanel.tsx';
 import FiltrosAvancados, { AVANCADO_VAZIO, BASE_PADRAO, contarAvancado, type Avancado } from './FiltrosAvancados.tsx';
@@ -77,6 +88,12 @@ const PERTO = ['Juiz de Fora', 'Cataguases', 'Ubá', 'Muriaé', 'cidade:Rodeiro'
   (m) => m.startsWith('cidade:') || m in MICRORREGIOES,
 );
 const rotuloPerto = (m: string) => m.replace(/^cidade:/, '');
+// filtro Cidade: as da Zona da Mata (todas as microrregiões) e as cidades onde a Ágil CM já ganhou (página "Onde já atuamos")
+const CIDADES_ZM = [...new Set(Object.values(MICRORREGIOES).flat() as string[])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+const ZM_CHAVES = new Set(CIDADES_ZM.map(chaveMunicipio));
+const GANHAS = cidadesGanhas(ondeAtuamos.municipios);
+const NOMES_GANHAS = ondeAtuamos.municipios.filter((m) => m.uf === 'MG').map((m) => m.nome);
+const CIDADES_KEY = 'agilcm:filtro-cidades';
 /** R$ 312.400.000 → "R$ 312,4 mi" */
 const abreviarBRL = (v: number) =>
   v >= 1e9
@@ -146,6 +163,42 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
     setPainelCnaes(false);
   };
   const [micro, setMicro] = useState('');
+  // Cidade: nenhuma marcada = todas da região; soGanhas = só onde a Ágil CM já ganhou
+  const [cidadesSel, setCidadesSel] = useState<string[]>([]);
+  const [soGanhas, setSoGanhas] = useState(false);
+  const [painelCid, setPainelCid] = useState(false);
+  const [buscaCid, setBuscaCid] = useState('');
+  const caixaCid = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!painelCid) return;
+    const fora = (e: MouseEvent) => {
+      if (caixaCid.current && !caixaCid.current.contains(e.target as Node)) setPainelCid(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setPainelCid(false);
+    document.addEventListener('mousedown', fora);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', fora);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [painelCid]);
+  // a escolha de cidades fica guardada neste aparelho, separada por aba
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(`${CIDADES_KEY}:${agil ? 'agil' : 'abertos'}`) || 'null');
+      if (v && Array.isArray(v.cidades)) setCidadesSel(v.cidades.filter((x: unknown) => typeof x === 'string').slice(0, 200));
+      if (v && v.ganhas === true) setSoGanhas(true);
+    } catch {
+      /* sem armazenamento */
+    }
+  }, [agil]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(`${CIDADES_KEY}:${agil ? 'agil' : 'abertos'}`, JSON.stringify({ cidades: cidadesSel, ganhas: soGanhas }));
+    } catch {
+      /* sem armazenamento */
+    }
+  }, [cidadesSel, soGanhas, agil]);
   const [busca, setBusca] = useState('');
   const [q, setQ] = useState('');
   const [pagina, setPagina] = useState(1);
@@ -218,8 +271,12 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
     }
   }, [avanc.base]);
   const usaGeo = avanc.raio > 0 || ordem === 'distancia';
-  const extrasAtivos = contarAvancado(avanc) > 0 || ordem !== 'recentes';
-  const extrasKey = extrasAtivos ? JSON.stringify({ ...avanc, base: usaGeo ? avanc.base : '', ordem, geo: usaGeo && !!geo }) : '';
+  // Brasil não tem filtro de cidade (a lista vem página a página do PNCP)
+  const cidadesAtivas = regiao !== 'brasil' && (cidadesSel.length > 0 || soGanhas);
+  const extrasAtivos = contarAvancado(avanc) > 0 || ordem !== 'recentes' || cidadesAtivas;
+  const extrasKey = extrasAtivos
+    ? JSON.stringify({ ...avanc, base: usaGeo ? avanc.base : '', ordem, geo: usaGeo && !!geo, cid: cidadesAtivas ? [cidadesSel, soGanhas] : null })
+    : '';
   const kmAte = useCallback((e: Edital) => (geo ? distanciaKm(geo.coords[avanc.base], geo.coords[ibgeDe(e, geo.porNome)]) : null), [geo, avanc.base]);
   // Lista completa da região (modo direto), compartilhada entre as abas (lib/listasEditais.ts).
   // Brasil não tem lista completa: são dezenas de milhares de editais.
@@ -287,7 +344,9 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
   const aplicar = useCallback(
     (list: Edital[], opts: { regiao: Regiao; micro: string; q: string; fontes?: string; locais?: string }): Edital[] => {
       const g = filtroBase(list, opts);
-      return extrasAtivos ? filtrarAvancado(g, avanc, { coords: geo?.coords, porNome: geo?.porNome }) : g;
+      if (!extrasAtivos) return g;
+      const c = cidadesAtivas ? filtrarPorCidades(g, { cidades: cidadesSel, ganhas: soGanhas }, { ganhas: GANHAS }) : g;
+      return filtrarAvancado(c, avanc, { coords: geo?.coords, porNome: geo?.porNome });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filtroBase, extrasKey, geo],
@@ -410,7 +469,8 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
       if (agil && cnaesKey) p.cnaes = cnaesKey;
       if (livresKey) Object.assign(p, { cnae: 'lista', cnaes: livresKey });
       if (locaisKey) p.locais = locaisKey;
-      const viaApi = extrasAtivos ? null : await callApi<{ locais?: { nome: string; total: number }[] }>('editais', p);
+      // a função do servidor não conhece segmento nem os filtros extras: nesses casos conta na lista lida aqui
+      const viaApi = extrasAtivos || segmento || regiao === 'brasil' ? null : await callApi<{ locais?: { nome: string; total: number }[] }>('editais', p);
       let listaLocais: { nome: string; total: number }[] | null = viaApi?.locais ?? null;
       if (!listaLocais) {
         try {
@@ -433,7 +493,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
       vivo = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [painelLocais, regiao, micro, q, locaisKey, tentativa, agil, cnaesKey, livresKey, aplicar]);
+  }, [painelLocais, regiao, micro, q, locaisKey, tentativa, agil, cnaesKey, livresKey, segmento, aplicar]);
 
   // Todos os editais com os filtros atuais (não só as páginas já mostradas); tudo: MG inteira, sem filtros
   const listarTodos = async ({ tudo = false, onProgress }: { tudo?: boolean; onProgress?: (lidos: number, total: number) => void } = {}): Promise<Edital[]> => {
@@ -445,9 +505,11 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
     if (agil && !tudo) p.cnae = 'agil';
     if (agil && !tudo && cnaesKey) p.cnaes = cnaesKey;
     if (!tudo && livresKey) Object.assign(p, { cnae: 'lista', cnaes: livresKey });
-    const viaApi = await callApi<Resultado>('editais', p);
+    // a função do servidor não conhece segmento nem os filtros extras (compra/serviço, cidade, "Mais filtros"):
+    // nesses casos a planilha sai da lista lida aqui, igual à tela
+    const viaApi = tudo || !(segmento || extrasAtivos) ? await callApi<Resultado>('editais', p) : null;
     if (viaApi) return viaApi.items;
-    const filtrar = (lista: Edital[]) => (tudo ? filterEditais(lista, f) : aplicar(lista, f));
+    const filtrar = (lista: Edital[]) => (tudo ? filterEditais(lista, f) : ordenar(aplicar(lista, f)));
     try {
       // Brasil: só o que já foi carregado na tela
       if (!tudo && regiao === 'brasil') return items;
@@ -533,6 +595,33 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
     return m;
   })();
 
+  // opções do filtro Cidade: Zona da Mata = só as dela; Minas Gerais = todas as 853 (carregadas com as coordenadas)
+  const opcoesCidades: string[] = regiao === 'zona-da-mata' || !geo ? CIDADES_ZM : geo.cidades.map(([n]) => n).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const editaisPorCidade = (() => {
+    if (!painelCid || regiao === 'brasil') return null;
+    const l = listaPronta(regiao === 'zona-da-mata' ? 'zm' : 'mg');
+    if (!l) return null;
+    const m = new Map<string, number>();
+    for (const e of filtroBase(l.items as Edital[], { regiao, micro: '', q: '' }))
+      m.set(chaveMunicipio(e.municipio), (m.get(chaveMunicipio(e.municipio)) || 0) + 1);
+    return m;
+  })();
+  const ganhasDaRegiao = NOMES_GANHAS.filter((n) => regiao !== 'zona-da-mata' || ZM_CHAVES.has(chaveMunicipio(n)));
+  const termoCid = normalizeName(buscaCid);
+  const cidadesVisiveis = opcoesCidades.filter((n) => (!termoCid || normalizeName(n).includes(termoCid)) && (!soGanhas || GANHAS.has(chaveCidade(n, 'MG'))));
+  const marcarCidade = (n: string) =>
+    setCidadesSel((v) => (v.some((c) => chaveMunicipio(c) === chaveMunicipio(n)) ? v.filter((c) => chaveMunicipio(c) !== chaveMunicipio(n)) : [...v, n]));
+  const rotuloCidades =
+    cidadesSel.length === 0
+      ? soGanhas
+        ? 'Onde já ganhei'
+        : regiao === 'zona-da-mata'
+          ? 'Toda a Zona da Mata'
+          : 'Todo o estado'
+      : cidadesSel.length === 1
+        ? cidadesSel[0]
+        : `${cidadesSel.length} cidades`;
+
   return (
     <>
       {/* Filtros + lista */}
@@ -559,6 +648,8 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                     onClick={() => {
                       setRegiao(v);
                       if (v !== 'zona-da-mata') setMicro('');
+                      // da Zona da Mata só ficam as cidades marcadas que são dela
+                      if (v === 'zona-da-mata') setCidadesSel((cs) => cs.filter((c) => ZM_CHAVES.has(chaveMunicipio(c))));
                     }}
                     className={`px-4 py-2.5 rounded-lg text-[15px] font-bold transition-colors cursor-pointer ${
                       regiao === v ? 'bg-[#0478CA] text-white shadow-sm' : 'text-slate-700 hover:text-[#0F2053]'
@@ -615,7 +706,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                       </span>
                       <svg
                         aria-hidden="true"
-                        className={`w-4 h-4 transition-transform ${painelSeg ? 'rotate-180' : ''}`}
+                        className={`w-4 h-4 shrink-0 transition-transform ${painelSeg ? 'rotate-180' : ''}`}
                         viewBox="0 0 20 20"
                         fill="currentColor"
                       >
@@ -656,6 +747,122 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                           <button
                             type="button"
                             onClick={() => setPainelSeg(false)}
+                            className="flex-1 px-3 py-2 rounded-lg bg-[#0F2053] text-white text-sm font-bold cursor-pointer"
+                          >
+                            Pronto
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {regiao !== 'brasil' && (
+                  <div ref={caixaCid} className="col-span-2 sm:col-span-1 shrink-0 relative">
+                    <button
+                      type="button"
+                      aria-expanded={painelCid}
+                      aria-controls="filtro-cidades"
+                      onClick={() => setPainelCid((v) => !v)}
+                      className={`w-full inline-flex items-center gap-2 px-3 py-3 rounded-xl border-2 text-left cursor-pointer ${
+                        painelCid || cidadesAtivas ? 'border-[#0478CA] bg-[#0478CA]/5' : 'border-slate-300 hover:border-[#0478CA]'
+                      }`}
+                    >
+                      <span className="text-sm font-bold text-slate-600">Cidade</span>
+                      <span className={`flex-1 sm:w-40 truncate text-base font-bold ${cidadesAtivas ? 'text-[#0369B3]' : 'text-slate-700'}`}>
+                        {rotuloCidades}
+                        {soGanhas && cidadesSel.length > 0 ? ' · já ganhei' : ''}
+                      </span>
+                      <svg
+                        aria-hidden="true"
+                        className={`w-4 h-4 shrink-0 transition-transform ${painelCid ? 'rotate-180' : ''}`}
+                        viewBox="0 0 20 20"
+                        fill="currentColor"
+                      >
+                        <path d="M5.3 7.3a1 1 0 011.4 0L10 10.6l3.3-3.3a1 1 0 111.4 1.4l-4 4a1 1 0 01-1.4 0l-4-4a1 1 0 010-1.4z" />
+                      </svg>
+                    </button>
+                    {painelCid && (
+                      <div
+                        id="filtro-cidades"
+                        role="group"
+                        aria-label="Cidades: marque uma ou mais"
+                        className="absolute z-30 left-0 mt-1 w-full sm:w-80 max-w-[calc(100vw-2rem)] p-2 rounded-xl bg-white border-2 border-slate-200 shadow-xl"
+                      >
+                        <label className="flex items-start gap-2 px-2 py-2 rounded-lg bg-emerald-50 border border-emerald-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={soGanhas}
+                            onChange={(e) => setSoGanhas(e.target.checked)}
+                            className="mt-0.5 w-5 h-5 accent-[#0E7A40]"
+                          />
+                          <span className="text-base font-bold text-emerald-900">
+                            Só cidades que já ganhei
+                            <span className="block text-sm font-normal text-emerald-800">
+                              {ganhasDaRegiao.length
+                                ? `${ganhasDaRegiao.length} ${ganhasDaRegiao.length === 1 ? 'cidade' : 'cidades'} ${regiao === 'zona-da-mata' ? 'na Zona da Mata' : 'em Minas'}`
+                                : 'Nenhuma nesta região'}
+                            </span>
+                          </span>
+                        </label>
+                        <label className="block mt-2">
+                          <span className="sr-only">Procurar cidade</span>
+                          <input
+                            type="search"
+                            value={buscaCid}
+                            onChange={(e) => setBuscaCid(e.target.value)}
+                            placeholder={regiao === 'zona-da-mata' ? 'Procurar cidade da Zona da Mata' : 'Procurar cidade de Minas'}
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-base focus:outline-none focus:border-[#0478CA]"
+                          />
+                        </label>
+                        <p className="px-2 pt-2 pb-1 text-sm text-slate-600">
+                          {cidadesSel.length ? `${cidadesSel.length} marcada${cidadesSel.length > 1 ? 's' : ''}. ` : ''}Marque uma ou mais
+                          {editaisPorCidade ? ' (entre parênteses, editais abertos)' : ''}.
+                        </p>
+                        <div className="max-h-72 overflow-y-auto">
+                          {cidadesVisiveis.slice(0, 300).map((n) => {
+                            const qtd = editaisPorCidade?.get(chaveMunicipio(n)) || 0;
+                            return (
+                              <label
+                                key={n}
+                                className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[#F4F7FB] cursor-pointer text-base text-slate-800"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={cidadesSel.some((c) => chaveMunicipio(c) === chaveMunicipio(n))}
+                                  onChange={() => marcarCidade(n)}
+                                  className="w-5 h-5 accent-[#0F2053]"
+                                />
+                                <span className="flex-1 truncate">{n}</span>
+                                {GANHAS.has(chaveCidade(n, 'MG')) && (
+                                  <span title="Já ganhamos aqui" className="text-xs font-bold text-emerald-700">
+                                    ganhei
+                                  </span>
+                                )}
+                                {editaisPorCidade && <span className={`text-sm ${qtd ? 'text-slate-700 font-semibold' : 'text-slate-400'}`}>({qtd})</span>}
+                              </label>
+                            );
+                          })}
+                          {cidadesVisiveis.length > 300 && (
+                            <p className="px-2 py-2 text-sm text-slate-500">Digite o nome para ver as outras {cidadesVisiveis.length - 300}.</p>
+                          )}
+                          {!cidadesVisiveis.length && <p className="px-2 py-2 text-sm text-slate-500">Nenhuma cidade com esse nome.</p>}
+                        </div>
+                        <div className="flex gap-2 p-2 border-t border-slate-200 mt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCidadesSel([]);
+                              setSoGanhas(false);
+                              setBuscaCid('');
+                            }}
+                            disabled={!cidadesSel.length && !soGanhas}
+                            className="flex-1 px-3 py-2 rounded-lg border-2 border-slate-300 text-sm font-bold text-slate-700 cursor-pointer disabled:opacity-50"
+                          >
+                            Limpar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPainelCid(false)}
                             className="flex-1 px-3 py-2 rounded-lg bg-[#0F2053] text-white text-sm font-bold cursor-pointer"
                           >
                             Pronto
@@ -1012,7 +1219,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                       : regiao === 'brasil'
                         ? ' no Brasil'
                         : ' em Minas Gerais'
-                  }${locais.length ? ` · ${locais.length === 1 ? `pregão em ${locais[0]}` : `${locais.length} locais`}` : ''}`}
+                  }${cidadesAtivas ? ` · ${cidadesSel.length === 1 ? cidadesSel[0] : cidadesSel.length ? `${cidadesSel.length} cidades` : 'cidades onde já ganhei'}${soGanhas && cidadesSel.length ? ' (já ganhei)' : ''}` : ''}${locais.length ? ` · ${locais.length === 1 ? `pregão em ${locais[0]}` : `${locais.length} locais`}` : ''}`}
             </p>
             <div className="flex flex-wrap items-center gap-3">
               {q.length >= 3 && !tendencia && (
@@ -1490,6 +1697,18 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                   <p className="mt-1 text-base text-slate-600">
                     Tente outra palavra, marque mais {agil ? 'CNAEs ou ' : ''}locais do pregão ou volte para toda Minas Gerais.
                   </p>
+                  {cidadesAtivas && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCidadesSel([]);
+                        setSoGanhas(false);
+                      }}
+                      className="mt-3 px-4 py-2 rounded-xl border-2 border-[#0478CA] text-[#0369B3] text-base font-bold cursor-pointer"
+                    >
+                      Ver todas as cidades
+                    </button>
+                  )}
                 </li>
               )}
               {temMais && !loading && (

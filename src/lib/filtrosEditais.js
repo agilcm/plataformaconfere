@@ -1,7 +1,7 @@
 // Filtros avançados de Editais abertos (como nas plataformas pagas de busca de licitações):
 // modalidade, valor estimado, prazo das propostas, registro de preços, esfera, palavras a excluir,
 // distância até uma cidade-base e ordenação. Funções puras: a tela passa a lista e as escolhas.
-import { normalizeName } from '../data/zonaDaMata.js';
+import { chaveMunicipio, normalizeName } from '../data/zonaDaMata.js';
 
 const norm = (s) =>
   String(s || '')
@@ -218,4 +218,28 @@ export function raioXItens(itens) {
   }
   r.criterios = [...crit.entries()].sort((a, b) => b[1] - a[1]).map(([nome]) => nome);
   return r;
+}
+
+// ---------------------------------------------------------------- cidades
+
+/** Chave de comparação de cidade: nome sem acento/hífen + UF ("Ubá" e "UBA" dão o mesmo) */
+export const chaveCidade = (nome, uf = 'MG') => `${chaveMunicipio(nome)}/${String(uf || 'MG').toUpperCase()}`;
+
+/** Cidades onde a Ágil CM já ganhou, a partir do resumo público "Onde já atuamos" (municipios: [{ nome, uf }]) */
+export const cidadesGanhas = (municipios) => new Set((municipios || []).map((m) => chaveCidade(m.nome, m.uf)));
+
+/**
+ * Filtro por cidade do órgão.
+ * f.cidades: nomes marcados (vazio = todas); f.ganhas: só as cidades onde já ganhamos (ctx.ganhas, de cidadesGanhas).
+ * Os dois juntos: as marcadas que também estão entre as ganhas.
+ */
+export function filtrarPorCidades(lista, f = {}, ctx = {}) {
+  const marcadas = new Set((f.cidades || []).map((c) => chaveMunicipio(c)));
+  const ganhas = f.ganhas ? ctx.ganhas || new Set() : null;
+  if (!marcadas.size && !ganhas) return lista;
+  return lista.filter((e) => {
+    if (marcadas.size && !marcadas.has(chaveMunicipio(e.municipio))) return false;
+    if (ganhas && !ganhas.has(chaveCidade(e.municipio, e.uf))) return false;
+    return true;
+  });
 }

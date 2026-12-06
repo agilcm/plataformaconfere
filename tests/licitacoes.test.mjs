@@ -301,3 +301,26 @@ test('editais: compra ou serviço pelo objeto', async () => {
   assert.equal(filtrarAvancado(lista, { tipo: 'compra' }).length, 1);
   assert.equal(filtrarAvancado(lista, { tipo: 'servico' })[0].objeto, 'Prestação de serviços de vigilância');
 });
+
+test('filtro de cidades: marcadas, só onde já ganhei e grafias do PNCP', async () => {
+  const { filtrarPorCidades, cidadesGanhas } = await import('../src/lib/filtrosEditais.js');
+  const lista = [
+    { id: 1, municipio: 'Ubá', uf: 'MG' },
+    { id: 2, municipio: 'UBA', uf: 'MG' },
+    { id: 3, municipio: 'Muriaé', uf: 'MG' },
+    { id: 4, municipio: 'Santa Rita de Jacutinga', uf: 'MG' },
+    { id: 5, municipio: 'Astolfo Dutra', uf: 'MG' },
+  ];
+  const ids = (l) => l.map((e) => e.id);
+  assert.deepEqual(ids(filtrarPorCidades(lista, {})), [1, 2, 3, 4, 5]);
+  assert.deepEqual(ids(filtrarPorCidades(lista, { cidades: ['Uba'] })), [1, 2]);
+  assert.deepEqual(ids(filtrarPorCidades(lista, { cidades: ['Santa Rita do Jacutinga'] })), [4]);
+  const ganhas = cidadesGanhas([
+    { nome: 'Astolfo Dutra', uf: 'MG' },
+    { nome: 'Ubá', uf: 'MG' },
+    { nome: 'Presidente Prudente', uf: 'SP' },
+  ]);
+  assert.deepEqual(ids(filtrarPorCidades(lista, { ganhas: true }, { ganhas })), [1, 2, 5]);
+  assert.deepEqual(ids(filtrarPorCidades(lista, { cidades: ['Muriaé', 'Ubá'], ganhas: true }, { ganhas })), [1, 2]);
+  assert.deepEqual(ids(filtrarPorCidades([{ id: 9, municipio: 'Presidente Prudente', uf: 'MG' }], { ganhas: true }, { ganhas })), []);
+});
