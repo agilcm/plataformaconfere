@@ -6,6 +6,7 @@ import { Icon } from '../components/ui.tsx';
 import {
   abasImportacao,
   abasReferencia,
+  aliquotasDaGuia,
   aplicarAliquotas,
   blocosPdfGuias,
   departamentos,
@@ -94,6 +95,15 @@ export default function DonaEuzebiaGuias() {
   const competencias = [...new Set(centros.map((c) => c.competencia))];
   const valorOriginal = original.trim() ? numeroBR(original.replace(/[^\d.,-]/g, '')) : null;
   const g = useMemo(() => separarGuias(calculados, marcados, valorOriginal), [calculados, marcados, valorOriginal]);
+  // alíquotas que a guia completa usou (1138 e 1646 ÷ base de todos os centros): as digitadas têm que bater com elas
+  const daGuia = useMemo(() => aliquotasDaGuia(centros, darf), [centros, darf]);
+  const aliqEmUso = { patronal: aliqDigitadas ? patronal : (doRelatorio?.aliqEmpresa ?? null), rat: aliqDigitadas ? rat : (doRelatorio?.aliqRat ?? null) };
+  const aliqDiverge =
+    !!daGuia &&
+    aliqEmUso.patronal != null &&
+    aliqEmUso.rat != null &&
+    (Math.abs(aliqEmUso.patronal - daGuia.patronal) > 0.01 || Math.abs(aliqEmUso.rat - daGuia.rat) > 0.01);
+  const naoFundebMarcados = deps.filter((d) => marcados.has(d.nome) && !ehFundeb(d.nome));
 
   /** A guia original: o DARF do DCTFWeb (com os códigos de receita) ou, sem ele, só o valor total achado no PDF */
   const usarGuia = (linhas: any[], nome: string) => {
@@ -361,6 +371,32 @@ export default function DonaEuzebiaGuias() {
 
       {centros.length > 0 && (
         <div className={card}>
+          {aliqDiverge && daGuia && (
+            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-300 text-[15px] text-red-900">
+              <p>
+                <strong>As alíquotas não batem com a guia completa.</strong> A guia foi calculada com patronal de <strong>{pctTexto(daGuia.patronal)}%</strong>{' '}
+                e RAT ajustado (RAT × FAP) de <strong>{pctTexto(daGuia.rat)}%</strong> sobre a base de todos os centros; aqui estão{' '}
+                {pctTexto(aliqEmUso.patronal)}% e {pctTexto(aliqEmUso.rat)}%. Assim o FUNDEB sai errado e o Geral (o resto) pode ficar negativo.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setPatronalTxt(pctTexto(daGuia.patronal));
+                  setRatTxt(pctTexto(daGuia.rat));
+                }}
+                className={`${botao} mt-2 bg-red-700 hover:bg-red-800 text-white`}
+              >
+                Usar {pctTexto(daGuia.patronal)}% e {pctTexto(daGuia.rat)}%
+              </button>
+            </div>
+          )}
+          {naoFundebMarcados.length > 0 && (
+            <p className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[15px] text-amber-900">
+              Atenção: {naoFundebMarcados.map((d) => `${d.nome}${d.codigo ? ` (${d.codigo})` : ''}`).join(', ')}{' '}
+              {naoFundebMarcados.length > 1 ? 'estão marcados' : 'está marcado'} como FUNDEB. Os centros {naoFundebMarcados.length > 1 ? 'deles' : 'dele'}{' '}
+              entram nas linhas do FUNDEB e saem do Geral. Desmarque em &ldquo;Departamentos que vão para a guia do FUNDEB&rdquo; se não for FUNDEB.
+            </p>
+          )}
           {!aliqDigitadas && (
             <p className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[15px] text-amber-900">
               Usando as alíquotas do relatório ({pctTexto(doRelatorio?.aliqEmpresa)}% e {pctTexto(doRelatorio?.aliqRat)}%). Digite as suas no passo 1 para

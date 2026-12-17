@@ -290,3 +290,16 @@ test('planilha de importação: uma linha por centro de custo do FUNDEB e Geral,
   assert.equal(abasImportacao(g, darf).abas[0].colunas.length, 7);
   assert.equal(linhasImportacao(g, { itens: [{ codigo: '1082', detalhe: '01', descricao: 'x', total: 10 }] }).bate, false);
 });
+
+test('alíquotas que a guia completa usou (para conferir as digitadas)', async () => {
+  const { aliquotasDaGuia } = await import('../src/lib/guiasDotacao.js');
+  const centros = [{ baseTributavel: 1000000 }, { baseTributavel: 371682.26 }];
+  const darf = {
+    itens: [
+      { codigo: '1138', detalhe: '01', total: 224955.89 },
+      { codigo: '1646', detalhe: '01', total: 23208.86 },
+    ],
+  };
+  assert.deepEqual(aliquotasDaGuia(centros, darf), { patronal: 16.4, rat: 1.692 });
+  assert.equal(aliquotasDaGuia(centros, null), null);
+});

@@ -789,3 +789,23 @@ export function abasImportacao(g, darf = null, opts = {}) {
   ];
   return { abas, ...r };
 }
+
+/**
+ * Alíquotas que a guia completa (DARF) usou: patronal = código 1138 ÷ base patronal de todos os centros do relatório e
+ * RAT ajustado = código 1646 ÷ a mesma base (em %, 4 casas). null se faltar o DARF, a base ou os códigos.
+ * Serve para conferir as alíquotas digitadas: com outras, o FUNDEB sai maior ou menor do que a guia permite.
+ * @param {any[]} centros  todos os centros do relatório (todos os departamentos)
+ * @param {ReturnType<typeof lerDarf>} [darf]
+ */
+export function aliquotasDaGuia(centros, darf) {
+  if (!darf?.itens?.length) return null;
+  const base = centros.reduce((t, c) => t + (Number(c.baseTributavel) || 0), 0);
+  if (!(base > 0)) return null;
+  const valor = (campo) =>
+    darf.itens.filter((it) => codigoFundeb(`${it.codigo}-${it.detalhe}`)?.campo === campo).reduce((t, it) => t + (Number(it.total) || 0), 0);
+  const p = valor('patronalEmpresa');
+  const r = valor('gilrat');
+  if (!p || !r) return null;
+  const quatro = (v) => Math.round(v * 10000) / 10000;
+  return { patronal: quatro((p / base) * 100), rat: quatro((r / base) * 100) };
+}
