@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/ui.tsx';
 import {
+  abasImportacao,
   abasReferencia,
   aplicarAliquotas,
   blocosPdfGuias,
@@ -178,7 +179,13 @@ export default function DonaEuzebiaGuias() {
     rat: aliqDigitadas ? rat : (doRelatorio?.aliqRat ?? null),
   };
   const nomeArquivo = `guia-inss-fundeb-${slug(info.competencia || 'competencia')}`;
-  const baixarPlanilha = () => baixarXlsx(`${nomeArquivo}.xlsx`, abasReferencia(g, info, darf));
+  const decimo = !!darf?.decimo || competencias.some(ehDecimo);
+  const importacao = abasImportacao(g, darf, { decimo });
+  // duas planilhas: a de referência (com as contas) e a de importação (departamento, código e valor)
+  const baixarPlanilha = () => {
+    baixarXlsx(`${nomeArquivo}.xlsx`, abasReferencia(g, info, darf));
+    setTimeout(() => baixarXlsx(`importacao-${slug(info.competencia || 'competencia')}.xlsx`, importacao.abas), 700);
+  };
   const listaFundeb = g.fundeb.filter((c) => verZerados || c.valorGuia || c.liquido || c.base);
   const outroMunicipio = darf && prefeitura && !mesmoMunicipio(darf.contribuinte, prefeitura);
   const outraCompetencia = darf && competencias.length > 0 && !competencias.some((c) => c.toLowerCase() === darf.periodo.toLowerCase());
@@ -384,6 +391,13 @@ export default function DonaEuzebiaGuias() {
               <Icon name="sheet" className="w-5 h-5" /> Baixar a planilha
             </button>
           </div>
+          <p className={`mt-3 text-[15px] font-semibold ${!importacao.comDarf ? 'text-slate-600' : importacao.bate ? 'text-emerald-800' : 'text-red-700'}`}>
+            {!importacao.comDarf
+              ? 'O botão baixa também a planilha de importação (departamento, código e valor). Anexe a guia completa para o Geral bater com ela.'
+              : importacao.bate
+                ? '✓ Planilha de importação: FUNDEB + Geral batem exatamente com a guia completa em todos os códigos.'
+                : 'Atenção: na planilha de importação, algum código do FUNDEB passa do valor da guia completa (Geral negativo). Confira a aba Conferência.'}
+          </p>
           <p className="mt-3 text-sm text-slate-500">
             Base patronal do FUNDEB: {brl(tf.baseTributavel)}.
             {aliqDigitadas && Math.abs(tf.diferencaRelatorio) >= 0.05 && (

@@ -687,3 +687,112 @@ export function blocosPdfGuias(g, info, darf = null) {
   ];
   return blocos;
 }
+
+// ---------------------------------------------------------------- planilha de importação (um valor por departamento e código)
+
+/**
+ * Linhas da planilha "Importação": para cada departamento do FUNDEB (com o nome do relatório) e para "Geral" (tudo o que
+ * não é FUNDEB), o valor de cada código da guia, com zero onde não há valor.
+ * Com a guia completa (DARF), Geral = guia completa − FUNDEB em cada código, então FUNDEB + Geral = guia completa,
+ * centavo por centavo. Sem ela, Geral vem dos outros departamentos do relatório (sem como conferir com a guia).
+ * @param {ReturnType<typeof separarGuias>} g
+ * @param {ReturnType<typeof lerDarf>} [darf]
+ * @param {{ decimo?: boolean }} [opts]
+ */
+export function linhasImportacao(g, darf = null, { decimo = !!darf?.decimo } = {}) {
+  const deps = departamentos(g.fundeb).map((d) => ({ nome: d.nome, total: totais(g.fundeb.filter((c) => c.departamento === d.nome)) }));
+  const comDarf = !!darf?.itens?.length;
+  // os códigos da guia: os do DARF (na ordem dele) ou, sem ele, os do FUNDEB
+  const codigos = comDarf
+    ? darf.itens.map((it) => ({ chave: `${it.codigo}-${it.detalhe}`, descricao: it.descricao, completa: it.total }))
+    : tabelaCodigos(g.totalFundeb, null, { decimo }).linhas.map((l) => ({ chave: l.chave, descricao: l.descricao, completa: null }));
+  // parte do FUNDEB num código que o DARF não tem: entra também (Geral fica negativo e a conferência acusa)
+  if (comDarf)
+    for (const c of CODIGOS_FUNDEB)
+      if (centavos(g.totalFundeb[c.campo]) && !codigos.some((x) => codigoFundeb(x.chave) === c))
+        codigos.push({ chave: chaveNa(c, decimo), descricao: descricaoNa(c, decimo), completa: 0 });
+  // o mesmo código pode vir mais de uma vez no DARF (ex.: 1162-01, um por CNPJ): o FUNDEB entra só no primeiro
+  const valorFundeb = (cod, total) => {
+    const c = codigoFundeb(cod.chave);
+    return c ? centavos(total[c.campo]) : 0;
+  };
+  const linhas = [];
+  const fundebPorCodigo = codigos.map(() => 0);
+  for (const d of deps) {
+    codigos.forEach((cod, i) => {
+      const jaVisto = codigos.findIndex((x) => x.chave === cod.chave) !== i;
+      const v = jaVisto ? 0 : valorFundeb(cod, d.total);
+      fundebPorCodigo[i] = centavos(fundebPorCodigo[i] + v);
+      linhas.push({ departamento: d.nome, codigo: cod.chave, descricao: cod.descricao, valor: v });
+    });
+  }
+  codigos.forEach((cod, i) => {
+    const jaVisto = codigos.findIndex((x) => x.chave === cod.chave) !== i;
+    const c = codigoFundeb(cod.chave);
+    const v = comDarf ? centavos(cod.completa - fundebPorCodigo[i]) : jaVisto || !c ? 0 : centavos(g.totalOutros[c.campo]);
+    linhas.push({ departamento: 'Geral', codigo: cod.chave, descricao: cod.descricao, valor: v });
+  });
+  const conferencia = codigos.map((cod, i) => {
+    const geral = linhas.filter((l) => l.departamento === 'Geral')[i].valor;
+    const soma = centavos(fundebPorCodigo[i] + geral);
+    return {
+      codigo: cod.chave,
+      descricao: cod.descricao,
+      fundeb: fundebPorCodigo[i],
+      geral,
+      soma,
+      completa: cod.completa,
+      diferenca: cod.completa == null ? null : centavos(soma - cod.completa),
+    };
+  });
+  return { linhas, conferencia, comDarf, bate: comDarf && conferencia.every((c) => c.diferenca === 0 && c.geral >= 0) };
+}
+
+/** Abas da planilha "Importação": Importação (departamento, código, valor) e Conferência (FUNDEB + Geral = guia completa)
+ * @param {ReturnType<typeof separarGuias>} g
+ * @param {ReturnType<typeof lerDarf>} [darf]
+ * @param {{ decimo?: boolean }} [opts]
+ */
+export function abasImportacao(g, darf = null, opts = {}) {
+  const r = linhasImportacao(g, darf, opts);
+  const abas = [
+    {
+      nome: 'Importação',
+      colunas: [
+        { titulo: 'Departamento', largura: 18 },
+        { titulo: 'Código', largura: 10 },
+        { titulo: 'Descrição', largura: 60 },
+        { titulo: 'Valor', tipo: 'moeda', largura: 16 },
+      ],
+      linhas: r.linhas.map((l) => [l.departamento, l.codigo, l.descricao, l.valor]),
+    },
+  ];
+  const conf = r.conferencia.map((c, i) => {
+    const lin = i + 2;
+    return [c.codigo, c.descricao, c.fundeb, c.geral, { f: `C${lin}+D${lin}` }, c.completa ?? '', c.completa == null ? '' : { f: `ROUND(E${lin}-F${lin},2)` }];
+  });
+  const ult = conf.length + 1;
+  conf.push([
+    'Total',
+    r.comDarf ? 'Tem que ser igual ao total da guia completa (diferença zero)' : 'Sem a guia completa: anexe o DARF para conferir',
+    { f: `SUM(C2:C${ult})` },
+    { f: `SUM(D2:D${ult})` },
+    { f: `SUM(E2:E${ult})` },
+    r.comDarf ? { f: `SUM(F2:F${ult})` } : '',
+    r.comDarf ? { f: `ROUND(E${ult + 1}-F${ult + 1},2)` } : '',
+  ]);
+  abas.push({
+    nome: 'Conferência',
+    colunas: [
+      { titulo: 'Código', largura: 10 },
+      { titulo: 'Descrição', largura: 60 },
+      { titulo: 'FUNDEB', tipo: 'moeda', largura: 16 },
+      { titulo: 'Geral', tipo: 'moeda', largura: 16 },
+      { titulo: 'FUNDEB + Geral', tipo: 'moeda', largura: 18 },
+      { titulo: 'Guia completa', tipo: 'moeda', largura: 16 },
+      { titulo: 'Diferença', tipo: 'moeda', largura: 14 },
+    ],
+    linhas: conf,
+  });
+  return { abas, ...r };
+}

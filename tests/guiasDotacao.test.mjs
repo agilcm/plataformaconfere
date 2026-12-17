@@ -257,3 +257,42 @@ test('DARF do 13º salário: total abaixo de "13º salário", período só com o
     ['1082-21', '1138-21', '1646-21'],
   );
 });
+
+test('planilha de importação: cada departamento do FUNDEB e Geral, por código, somando a guia completa', async () => {
+  const { linhasImportacao, abasImportacao } = await import('../src/lib/guiasDotacao.js');
+  const c = (departamento, segurados, patronalEmpresa, gilrat) => ({
+    departamento,
+    segurados,
+    patronalEmpresa,
+    gilrat,
+    valorGuia: segurados + patronalEmpresa + gilrat,
+  });
+  const fundeb = [c('Fundeb', 100.1, 200.2, 20.02), c('Fundeb', 50, 100, 10), c('Fundeb Inf', 1, 2, 0.2)];
+  const g = { fundeb, outros: [], totalFundeb: { segurados: 151.1, patronalEmpresa: 302.2, gilrat: 30.22 }, totalOutros: {} };
+  const darf = {
+    decimo: false,
+    itens: [
+      { codigo: '1082', detalhe: '01', descricao: 'CP SEGURADOS', total: 1000 },
+      { codigo: '1099', detalhe: '01', descricao: 'CP CI', total: 17.83 },
+      { codigo: '1138', detalhe: '01', descricao: 'CP PATRONAL', total: 2000.55 },
+      { codigo: '1162', detalhe: '01', descricao: 'RETENÇÃO A', total: 42.5 },
+      { codigo: '1162', detalhe: '01', descricao: 'RETENÇÃO B', total: 5.6 },
+      { codigo: '1646', detalhe: '01', descricao: 'GILRAT', total: 232.08 },
+    ],
+  };
+  const r = linhasImportacao(g, darf);
+  assert.equal(r.linhas.length, 18); // 2 departamentos do FUNDEB + Geral, 6 códigos cada
+  const v = (dep, i) => r.linhas.filter((l) => l.departamento === dep)[i].valor;
+  assert.equal(v('Fundeb', 0), 150.1);
+  assert.equal(v('Fundeb Inf', 0), 1);
+  assert.equal(v('Geral', 0), 848.9);
+  assert.equal(v('Fundeb', 1), 0);
+  assert.equal(v('Geral', 3), 42.5);
+  assert.equal(v('Geral', 4), 5.6);
+  assert.ok(r.bate);
+  const soma = Math.round(r.linhas.reduce((t, l) => t + l.valor, 0) * 100) / 100;
+  assert.equal(soma, Math.round(darf.itens.reduce((t, i) => t + i.total, 0) * 100) / 100);
+  assert.equal(abasImportacao(g, darf).abas[0].nome, 'Importação');
+  // FUNDEB acima da guia: não bate
+  assert.equal(linhasImportacao(g, { itens: [{ codigo: '1082', detalhe: '01', descricao: 'x', total: 10 }] }).bate, false);
+});
