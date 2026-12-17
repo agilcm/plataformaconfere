@@ -179,7 +179,30 @@ export default function DonaEuzebiaGuias() {
     setOrigemOriginal('');
     setAviso('');
     setDarf(null);
+    setPrefeitura('');
+    setVerZerados(false);
+    if (inputPdf.current) inputPdf.current.value = '';
+    if (inputGuia.current) inputGuia.current.value = '';
   };
+  // botão Limpar: pede confirmação se já há algo lido e volta para o começo da ferramenta
+  const recomecar = () => {
+    if (centros.length && !window.confirm('Limpar tudo e começar de novo? Os PDFs lidos e a guia completa saem da tela (as alíquotas ficam).')) return;
+    limpar();
+    document.getElementById('dona-euzebia')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const botaoLimpar = (
+    <button
+      type="button"
+      onClick={recomecar}
+      className={`${botao} border-2 border-red-200 text-red-700 hover:border-red-500 hover:bg-red-50`}
+      title="Apaga os PDFs lidos e a guia completa para começar o processo de novo"
+    >
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5">
+        <path d="M8 2a1 1 0 00-1 1v1H4a1 1 0 000 2h.3l.8 10.2A2 2 0 007.1 18h5.8a2 2 0 002-1.8L15.7 6h.3a1 1 0 100-2h-3V3a1 1 0 00-1-1H8zm1 2V4h2v0H9zm-1.9 4.1a1 1 0 011.1.9l.3 5a1 1 0 11-2 .1l-.3-5a1 1 0 01.9-1zm5.8 0a1 1 0 01.9 1l-.3 5a1 1 0 11-2-.1l.3-5a1 1 0 011.1-.9z" />
+      </svg>
+      Limpar e recomeçar
+    </button>
+  );
 
   const info = {
     prefeitura: prefeitura || 'Prefeitura Municipal de Dona Euzébia',
@@ -205,8 +228,11 @@ export default function DonaEuzebiaGuias() {
 
   return (
     <div className="space-y-6">
-      <div className={card}>
-        <p className="text-lg font-bold text-[#0F2053]">Dona Euzébia · guia de INSS do FUNDEB</p>
+      <div id="dona-euzebia" className={`${card} scroll-mt-24`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <p className="text-lg font-bold text-[#0F2053]">Dona Euzébia · guia de INSS do FUNDEB</p>
+          {(centros.length > 0 || darf || original) && botaoLimpar}
+        </div>
         <p className="mt-1 text-[15px] text-slate-600 leading-relaxed max-w-3xl">
           Digite as alíquotas, envie o PDF do relatório e baixe a planilha. A guia do FUNDEB soma, em cada centro de custo do FUNDEB, os segurados, o patronal e
           o RAT ajustado (base patronal × alíquota), sem abater salário-família e salário-maternidade. O PDF é lido aqui no navegador; nada é enviado.
@@ -262,7 +288,7 @@ export default function DonaEuzebiaGuias() {
                 <Icon name="doc" className="w-5 h-5" /> Enviar o PDF
               </button>
               {centros.length > 0 && (
-                <button type="button" onClick={limpar} className="text-sm font-bold text-slate-600 underline cursor-pointer">
+                <button type="button" onClick={recomecar} className="text-sm font-bold text-slate-600 underline cursor-pointer">
                   Começar de novo
                 </button>
               )}
@@ -552,6 +578,7 @@ export default function DonaEuzebiaGuias() {
             >
               <Icon name="doc" className="w-5 h-5" /> Relatório em PDF
             </button>
+            <span className="sm:ml-auto">{botaoLimpar}</span>
           </div>
         </div>
       )}
