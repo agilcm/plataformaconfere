@@ -216,3 +216,44 @@ test('tabela de códigos: só FUNDEB e, com a guia completa, o restante (não FU
   );
   assert.deepEqual(com.total, { fundeb: 335, completa: 3300, restante: 2965 });
 });
+
+test('DARF do 13º salário: total abaixo de "13º salário", período só com o ano e detalhamento 21', async () => {
+  const { lerDarf, tabelaCodigos, ehDecimo } = await import('../src/lib/guiasDotacao.js');
+  const linhas = [
+    'Documento de Arrecadação',
+    '17.706.656/0001-27   MUNICIPIO DE DONA EUZEBIA',
+    'Período de Apuração   Data de Vencimento   Número do Documento',
+    '2026   18/12/2026   07.16.26351.6577556-6',
+    'Valor Total do Documento',
+    '13º salário',
+    '318.664,93',
+    'Composição do Documento de Arrecadação',
+    '1082   CONTR PREV DESCONTA SEGURADO-EMPREGADO/AVULSO   96.207,92   96.207,92',
+    '21 CP SEGURADOS - EMPREGADOS/AVULSOS - 13 SALÁRIO',
+    '1138   CONTRIB PREVIDENCIÁRIA EMPRESA/EMPREGADOR   201.652,39   201.652,39',
+    '21 CP PATRONAL - EMPREGADOS/AVULSOS - 13 SALÁRIO',
+    '1646   CONTRIB PREV RISCO AMBIENTAL/APOSENT ESPECIAL   20.804,62   20.804,62',
+    '21 CP PATRONAL - GILRAT AJUSTADO - 13 SALÁRIO',
+    'Totais   318.664,93   318.664,93',
+  ];
+  const d = lerDarf(linhas);
+  assert.equal(d.total, 318664.93);
+  assert.equal(d.periodo, '13º 2026');
+  assert.equal(d.vencimento, '18/12/2026');
+  assert.equal(d.decimo, true);
+  assert.ok(ehDecimo('13º 2026') && !ehDecimo('Outubro/2026'));
+  const tf = { segurados: 45256.85, patronalEmpresa: 77723.14, gilrat: 8018.76 };
+  const t = tabelaCodigos(tf, d);
+  assert.deepEqual(
+    t.linhas.map((l) => [l.chave, l.fundeb, l.restante, l.faltaNaGuia]),
+    [
+      ['1082-21', 45256.85, 50951.07, false],
+      ['1138-21', 77723.14, 123929.25, false],
+      ['1646-21', 8018.76, 12785.86, false],
+    ],
+  );
+  assert.deepEqual(
+    tabelaCodigos(tf, null, { decimo: true }).linhas.map((l) => l.chave),
+    ['1082-21', '1138-21', '1646-21'],
+  );
+});

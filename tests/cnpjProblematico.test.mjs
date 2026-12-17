@@ -198,6 +198,12 @@ test('lista: busca por sócio e CNPJ, filtros e ordem', () => {
     [b.cnpj],
   );
   assert.deepEqual(
+    filtrarProblematicos(dados, { cidades: ['UBA'] }).map((r) => r.cnpj),
+    [b.cnpj],
+  );
+  assert.equal(filtrarProblematicos(dados, { cidades: null }).length, 3);
+  assert.equal(filtrarProblematicos(dados, { cidades: [] }).length, 0);
+  assert.deepEqual(
     filtrarProblematicos(dados, { caso: 'mei-2026' }).map((r) => r.cnpj),
     [c.cnpj],
   );

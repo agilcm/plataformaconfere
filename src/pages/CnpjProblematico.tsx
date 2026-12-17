@@ -2,6 +2,8 @@
 // Simples ou do MEI no ano da base da Receita ou no anterior, com sócios, contato e o motivo provável (regras em
 // src/lib/cnpjProblematico.js). A lista é montada pelo workflow "CNPJ problemático" (scripts/cnpj-problematico.mjs) e
 // publicada cifrada com a senha do Privado (prospeccao/problematicos.bin). Serve para oferecer a regularização.
+import ondeAtuamos from '../data/ondeAtuamos.json';
+import { chaveCidade, cidadesGanhas } from '../lib/filtrosEditais.js';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Container, Icon, WhatsAppIcon } from '../components/ui.tsx';
 import { cnpjFormatado } from '../lib/possiveisClientes.js';
@@ -96,6 +98,8 @@ interface Dados {
   empresas: Registro[];
 }
 
+// cidades onde a Ágil CM já ganhou licitação (resumo público de "Onde já atuamos")
+const GANHAS = cidadesGanhas(ondeAtuamos.municipios);
 const COR_PRIORIDADE: Record<Prioridade, string> = {
   alta: 'bg-red-100 text-red-800',
   media: 'bg-amber-100 text-amber-900',
@@ -403,7 +407,9 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
   const funil = useFunil();
   const [q, setQ] = useState('');
   const [busca, setBusca] = useState('');
-  const [cidade, setCidade] = useState('');
+  // Cidade: várias de uma vez; soGanhas = só as cidades onde a Ágil CM já ganhou licitação ("Onde já atuamos")
+  const [cidadesSel, setCidadesSel] = useState<string[]>([]);
+  const [soGanhas, setSoGanhas] = useState(false);
   const [caso, setCaso] = useState('');
   const [classe, setClasse] = useState<Classe | ''>('');
   const [prioridade, setPrioridade] = useState<Prioridade | ''>('');
@@ -439,14 +445,19 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
   }, []);
 
   const indice = useMemo(() => new Map((dados?.empresas || []).map((r) => [r, textoBuscaProblematico(r, dados!.cnae)])), [dados]);
+  const cidadesFiltro = useMemo(() => {
+    if (!soGanhas) return cidadesSel.length ? cidadesSel : null;
+    const base = cidadesSel.length ? cidadesSel : dados?.cidades || [];
+    return base.filter((c) => GANHAS.has(chaveCidade(c, 'MG')));
+  }, [cidadesSel, soGanhas, dados]);
   const filtrada = useMemo(
     () =>
       dados
-        ? (filtrarProblematicos(dados, { q: busca, cidade, caso, classe, prioridade, telefone, email, semContador }, indice) as Registro[]).sort(
-            ordemProblematicos,
-          )
+        ? (
+            filtrarProblematicos(dados, { q: busca, cidades: cidadesFiltro, caso, classe, prioridade, telefone, email, semContador }, indice) as Registro[]
+          ).sort(ordemProblematicos)
         : [],
-    [dados, busca, cidade, caso, classe, prioridade, telefone, email, semContador, indice],
+    [dados, busca, cidadesFiltro, caso, classe, prioridade, telefone, email, semContador, indice],
   );
   const enviado = (r: Registro) => !!funil[PREFIXO_FUNIL + r.cnpj];
   const lista = envio ? filtrada.filter((r) => (envio === 'enviado' ? enviado(r) : !enviado(r))) : filtrada;
@@ -610,13 +621,54 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
                 </button>
               </form>
               <Grupo id="rotulo-prob-caso" rotulo="Situação" valor={caso} opcoes={casos} mudar={(v) => filtrar(() => setCaso(v))} />
-              <Grupo
-                id="rotulo-prob-cidade"
-                rotulo="Cidade"
-                valor={cidade}
-                opcoes={dados.cidades.map((c) => ({ id: c, nome: c, n: contagem[`cidade:${c}`] || 0 }))}
-                mudar={(v) => filtrar(() => setCidade(v))}
-              />
+              <div>
+                <p id="rotulo-prob-cidade" className="text-sm font-bold text-slate-700">
+                  Cidade <span className="font-normal text-slate-500">· marque uma ou mais</span>
+                </p>
+                <div role="group" aria-labelledby="rotulo-prob-cidade" className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={!cidadesSel.length && !soGanhas}
+                    onClick={() =>
+                      filtrar(() => {
+                        setCidadesSel([]);
+                        setSoGanhas(false);
+                      })
+                    }
+                    className={chip(!cidadesSel.length && !soGanhas)}
+                  >
+                    Todas
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={soGanhas}
+                    title={`Só as cidades onde a Ágil CM já ganhou licitação: ${dados.cidades.filter((c) => GANHAS.has(chaveCidade(c, 'MG'))).join(', ') || 'nenhuma desta lista'}`}
+                    onClick={() => filtrar(() => setSoGanhas((v) => !v))}
+                    className={`px-3.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${
+                      soGanhas ? 'bg-[#0E7A40] border-[#0E7A40] text-white' : 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:border-[#0E7A40]'
+                    }`}
+                  >
+                    Só cidades que já ganhei
+                  </button>
+                  {dados.cidades.map((c) => {
+                    const on = cidadesSel.includes(c);
+                    const ganhei = GANHAS.has(chaveCidade(c, 'MG'));
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => filtrar(() => setCidadesSel((v) => (v.includes(c) ? v.filter((x) => x !== c) : [...v, c])))}
+                        className={`${chip(on)} ${soGanhas && !ganhei ? 'opacity-50' : ''}`}
+                      >
+                        {c}
+                        {ganhei && <span className={`ml-1 text-xs font-bold ${on ? 'text-emerald-200' : 'text-emerald-700'}`}>ganhei</span>}
+                        <span className="tabular-nums opacity-80"> ({(contagem[`cidade:${c}`] || 0).toLocaleString('pt-BR')})</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="flex flex-col lg:flex-row gap-4">
                 <Grupo
                   id="rotulo-prob-classe"

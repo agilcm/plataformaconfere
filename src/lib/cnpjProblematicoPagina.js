@@ -4,6 +4,7 @@
 // ("Quota exceeded") se ele for baixado muitas vezes. Ajustar o texto da mensagem ou a planilha aqui não relê nada.
 // Reexporta as regras, para a página e os testes importarem tudo daqui.
 
+import { chaveMunicipio } from '../data/zonaDaMata.js';
 import { telefonesDe } from './contatoCnpj.js';
 import {
   anoCaso,
@@ -58,7 +59,7 @@ export function textoBuscaProblematico(r, cnae = {}) {
 
 /**
  * @param {{ empresas: any[], cnae?: Record<string, string> }} dados
- * @param {{ q?: string, cidade?: string, classe?: string, caso?: string, prioridade?: string, telefone?: boolean, email?: boolean, semContador?: boolean }} f
+ * @param {{ q?: string, cidade?: string, cidades?: string[] | null, classe?: string, caso?: string, prioridade?: string, telefone?: boolean, email?: boolean, semContador?: boolean }} f
  *   caso: 'inapta' | 'simples' | 'mei' | 'simples-AAAA' | 'mei-AAAA'
  * @param {Map<any, string>} [indice]  texto de busca de cada registro (textoBuscaProblematico)
  */
@@ -66,8 +67,11 @@ export function filtrarProblematicos(dados, f, indice) {
   const q = semAcento(f.q || '').trim();
   const dig = q.replace(/\D/g, '');
   const termos = q.split(/\s+/).filter(Boolean);
+  // cidades: várias de uma vez (null ou ausente = todas; lista vazia = nenhuma)
+  const cidades = Array.isArray(f.cidades) ? new Set(f.cidades.map(chaveMunicipio)) : null;
   return dados.empresas.filter((r) => {
     if (f.cidade && r.cidade !== f.cidade) return false;
+    if (cidades && !cidades.has(chaveMunicipio(r.cidade))) return false;
     if (f.classe && r.classe !== f.classe) return false;
     if (f.prioridade && r.prioridade !== f.prioridade) return false;
     if (f.telefone && !(r.tel1 || r.tel2)) return false;

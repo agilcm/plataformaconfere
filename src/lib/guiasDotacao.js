@@ -76,7 +76,7 @@ export function lerDetalhamento(linhas) {
   const centros = [];
   let prefeitura = '';
   for (const [pagina, textos] of porPagina(linhas)) {
-    const cab = textos.join(' ').match(/Depart\.:\s*(.+?)\s+C\. Custo:\s*(.+?)\s+Compet\.:\s*([^\s]+)/);
+    const cab = textos.join(' ').match(/Depart\.:\s*(.+?)\s+C\. Custo:\s*(.+?)\s+Compet\.:\s*(13\s*[ºo°]\s+\d{4}|[^\s]+)/);
     if (!cab) continue;
     prefeitura ||= (textos.find((t) => /PREFEITURA|MUNIC[IÍ]PIO/i.test(t)) || '').replace(/\s+P[áa]gina\(s\).*$/i, '').trim();
     const v = Object.fromEntries(Object.entries(ROTULOS).map(([k, r]) => [k, valorDe(textos, r)]));
@@ -145,7 +145,11 @@ export function valorDaGuia(linhas) {
     for (let i = 0; i < textos.length; i++) {
       if (!re.test(textos[i])) continue;
       const aqui = textos[i].slice(textos[i].search(re)).match(/(\d{1,3}(?:\.\d{3})*,\d{2})/);
-      const proxima = (textos[i + 1] || '').match(/(\d{1,3}(?:\.\d{3})*,\d{2})/);
+      // o valor pode vir algumas linhas abaixo (no DARF do 13º, "13º salário" fica entre o rótulo e o valor)
+      const proxima = textos
+        .slice(i + 1, i + 4)
+        .map((t) => t.match(/^\s*(\d{1,3}(?:\.\d{3})*,\d{2})\s*$/) || t.match(/(\d{1,3}(?:\.\d{3})*,\d{2})/))
+        .find(Boolean);
       const m = aqui || proxima;
       if (m) return numeroBR(m[1]);
     }
@@ -283,6 +287,9 @@ export function lerDarf(linhas) {
       t.match(/^((?:janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\/\d{4})\s+(\d{2}\/\d{2}\/\d{4})\s+([\d.-]+)/i),
     )
     .find(Boolean);
+  // 13º salário: o período de apuração vem só com o ano ("2026   18/12/2026   07.16...") e a guia diz "13º salário"
+  const decimo = textos.some((t) => /^13\s*[ºo°]?\s*sal[aá]rio/i.test(t) || /-\s*13\s*SAL[AÁ]RIO\s*$/i.test(t));
+  const soAno = periodo ? null : textos.map((t) => t.match(/^(\d{4})\s+(\d{2}\/\d{2}\/\d{4})\s+([\d.-]+)/)).find(Boolean);
   const itens = [];
   for (let i = 0; i < textos.length; i++) {
     const m = textos[i].match(/^(\d{4})\s+(.+?)\s+(\d{1,3}(?:\.\d{3})*,\d{2}(?:\s+.*)?)$/);
@@ -301,9 +308,11 @@ export function lerDarf(linhas) {
   return {
     cnpj: contribuinte?.[1] || '',
     contribuinte: contribuinte?.[2]?.trim() || '',
-    periodo: periodo?.[1] || '',
-    vencimento: periodo?.[2] || '',
-    numero: periodo?.[3] || '',
+    // no 13º, o mesmo texto da competência do relatório ("13º 2026")
+    periodo: periodo?.[1] || (soAno ? (decimo ? `13º ${soAno[1]}` : soAno[1]) : ''),
+    vencimento: periodo?.[2] || soAno?.[2] || '',
+    numero: periodo?.[3] || soAno?.[3] || '',
+    decimo,
     total: valorDaGuia(linhas),
     itens,
   };
@@ -318,6 +327,16 @@ export const CODIGOS_FUNDEB = [
   { chave: '1646-01', campo: 'gilrat', nome: 'GILRAT ajustado (RAT × FAP)', descricao: 'CP PATRONAL - GILRAT AJUSTADO' },
   { chave: '1141-01', campo: 'adicionalEspecial', nome: 'Adicional para aposentadoria especial', descricao: 'CP PATRONAL - ADICIONAL GILRAT' },
 ];
+// no 13º salário o detalhamento do código é 21 (ex.: 1082-21 "CP SEGURADOS - EMPREGADOS/AVULSOS - 13 SALÁRIO")
+export const ehDecimo = (competencia) => /^\s*13\s*[ºo°]/i.test(String(competencia || ''));
+const DETALHE_13 = '21';
+/** O código do FUNDEB que corresponde a um código-detalhe da guia (1082-21 do 13º = 1082-01) */
+const codigoFundeb = (chave) => {
+  const [cod, det] = chave.split('-');
+  return CODIGOS_FUNDEB.find((x) => x.chave === chave) || (det === DETALHE_13 ? CODIGOS_FUNDEB.find((x) => x.chave === `${cod}-01`) : null);
+};
+const chaveNa = (c, decimo) => (decimo && c.chave.endsWith('-01') ? c.chave.replace(/-01$/, `-${DETALHE_13}`) : c.chave);
+const descricaoNa = (c, decimo) => (decimo && c.chave.endsWith('-01') ? `${c.descricao} - 13 SALÁRIO` : c.descricao);
 // códigos que sempre aparecem na guia do FUNDEB (os outros, só quando têm valor)
 const CODIGOS_SEMPRE = new Set(['1082-01', '1138-01', '1646-01']);
 
@@ -327,19 +346,19 @@ const CODIGOS_SEMPRE = new Set(['1082-01', '1138-01', '1646-01']);
  * @param {any} totalFundeb  totais dos centros do FUNDEB (separarGuias(...).totalFundeb)
  * @param {ReturnType<typeof lerDarf>} [darf]
  */
-export function tabelaCodigos(totalFundeb, darf = null) {
+export function tabelaCodigos(totalFundeb, darf = null, { decimo = !!darf?.decimo } = {}) {
   const fundebDe = (chave) => {
-    const c = CODIGOS_FUNDEB.find((x) => x.chave === chave);
+    const c = codigoFundeb(chave);
     return c ? centavos(totalFundeb[c.campo]) : 0;
   };
   const partes = (chave) => chave.split('-');
   let linhas;
   if (!darf?.itens?.length) {
     linhas = CODIGOS_FUNDEB.filter((c) => CODIGOS_SEMPRE.has(c.chave) || centavos(totalFundeb[c.campo])).map((c) => ({
-      chave: c.chave,
+      chave: chaveNa(c, decimo),
       codigo: partes(c.chave)[0],
-      detalhe: partes(c.chave)[1],
-      descricao: c.descricao,
+      detalhe: partes(chaveNa(c, decimo))[1],
+      descricao: descricaoNa(c, decimo),
       fundeb: fundebDe(c.chave),
       completa: null,
       restante: null,
@@ -363,12 +382,12 @@ export function tabelaCodigos(totalFundeb, darf = null) {
     // parte do FUNDEB num código que a guia completa não tem: fica aqui, com restante negativo, para chamar a atenção
     for (const c of CODIGOS_FUNDEB) {
       const v = centavos(totalFundeb[c.campo]);
-      if (v && !linhas.some((l) => l.chave === c.chave))
+      if (v && !linhas.some((l) => codigoFundeb(l.chave) === c))
         linhas.push({
-          chave: c.chave,
+          chave: chaveNa(c, decimo),
           codigo: partes(c.chave)[0],
-          detalhe: partes(c.chave)[1],
-          descricao: c.descricao,
+          detalhe: partes(chaveNa(c, decimo))[1],
+          descricao: descricaoNa(c, decimo),
           fundeb: v,
           completa: 0,
           restante: -v,
@@ -386,16 +405,16 @@ export function tabelaCodigos(totalFundeb, darf = null) {
  */
 export function dividirPorCodigo(darf, totalFundeb) {
   const linhas = darf.itens.map((it) => {
-    const c = CODIGOS_FUNDEB.find((x) => x.chave === `${it.codigo}-${it.detalhe}`);
+    const c = codigoFundeb(`${it.codigo}-${it.detalhe}`);
     const fundeb = c ? centavos(totalFundeb[c.campo]) : 0;
     return { ...it, fundeb, restante: centavos(it.total - fundeb) };
   });
-  const semCodigo = CODIGOS_FUNDEB.filter((c) => centavos(totalFundeb[c.campo]) && !darf.itens.some((it) => `${it.codigo}-${it.detalhe}` === c.chave)).map(
-    (c) => ({
-      ...c,
-      valor: centavos(totalFundeb[c.campo]),
-    }),
-  );
+  const semCodigo = CODIGOS_FUNDEB.filter(
+    (c) => centavos(totalFundeb[c.campo]) && !darf.itens.some((it) => codigoFundeb(`${it.codigo}-${it.detalhe}`) === c),
+  ).map((c) => ({
+    ...c,
+    valor: centavos(totalFundeb[c.campo]),
+  }));
   return { linhas, semCodigo };
 }
 
@@ -506,7 +525,7 @@ export function abasReferencia(g, info, darf = null) {
     ['Guia do restante (não FUNDEB)', { f: 'IF(B13="","",B13-B6)' }, 'Guia completa menos a guia do FUNDEB'],
   ];
   // códigos de receita: os do FUNDEB sempre; com a guia completa, também a guia completa e o restante de cada código
-  const tab = tabelaCodigos(g.totalFundeb, darf);
+  const tab = tabelaCodigos(g.totalFundeb, darf, { decimo: !!darf?.decimo || ehDecimo(info.competencia) });
   const linhasCod = tab.linhas.map((l, i) => {
     const r = i + 2;
     const col = COLUNA_DO_CODIGO[l.chave];
@@ -610,7 +629,7 @@ export function blocosPdfGuias(g, info, darf = null) {
       }. Salário-família (${brl(tf.salarioFamilia)}) e salário-maternidade (${brl(tf.maternidade)}) não foram abatidos.`,
     },
     ...(() => {
-      const tab = tabelaCodigos(tf, darf);
+      const tab = tabelaCodigos(tf, darf, { decimo: !!darf?.decimo || ehDecimo(info.competencia) });
       const comGuia = tab.total.completa != null;
       const cel = (v, bold = false) => ({ text: brl(v), align: 'right', bold });
       return [

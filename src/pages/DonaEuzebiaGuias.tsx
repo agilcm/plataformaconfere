@@ -8,6 +8,7 @@ import {
   aplicarAliquotas,
   blocosPdfGuias,
   departamentos,
+  ehDecimo,
   ehFundeb,
   juntarCentros,
   lerDarf,
@@ -182,7 +183,7 @@ export default function DonaEuzebiaGuias() {
   const outroMunicipio = darf && prefeitura && !mesmoMunicipio(darf.contribuinte, prefeitura);
   const outraCompetencia = darf && competencias.length > 0 && !competencias.some((c) => c.toLowerCase() === darf.periodo.toLowerCase());
   const tf = g.totalFundeb;
-  const codigos = tabelaCodigos(tf, darf);
+  const codigos = tabelaCodigos(tf, darf, { decimo: !!darf?.decimo || competencias.some(ehDecimo) });
   const comGuia = g.guiaOriginal != null;
 
   return (
