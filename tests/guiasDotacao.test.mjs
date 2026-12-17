@@ -282,7 +282,6 @@ test('planilha de importação: uma linha por centro de custo do FUNDEB e Geral,
     [
       ['Educacao Infantil (5)', 100.1, 200.2, 0, 0, 20.02],
       ['CRECHE (62)', 50, 100, 0, 0, 10],
-      ['Zerado (70)', 0, 0, 0, 0, 0],
       ['Geral', 849.9, 1700.35, 42.5, 5.6, 202.06],
     ],
   );

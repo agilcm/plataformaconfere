@@ -693,7 +693,7 @@ export function blocosPdfGuias(g, info, darf = null) {
 /**
  * Planilha "Importação": uma linha para cada centro de custo do FUNDEB (o "departamento" do sistema, com o código entre
  * parênteses), uma coluna para cada código da guia, e a última linha "Geral" com o resto (o que não é FUNDEB).
- * Valor zerado fica zero. Com a guia completa (DARF), Geral = guia completa − soma do FUNDEB em cada código, então a
+ * Centro de custo com tudo zerado fica de fora; nos outros, valor zerado fica zero. Com a guia completa (DARF), Geral = guia completa − soma do FUNDEB em cada código, então a
  * soma de cada coluna é exatamente o valor do código na guia completa. Sem ela, Geral vem dos outros departamentos do
  * relatório (sem como conferir com a guia).
  * @param {ReturnType<typeof separarGuias>} g
@@ -717,10 +717,13 @@ export function linhasImportacao(g, darf = null, { decimo = !!darf?.decimo } = {
     const ordem = codigos.slice(0, i + 1).filter((x) => x.chave === cod.chave).length;
     return { ...cod, titulo: repetido ? `${cod.chave} (${ordem})` : cod.chave, campo: ordem === 1 ? codigoFundeb(cod.chave)?.campo || null : null };
   });
-  const linhas = g.fundeb.map((c) => ({
-    departamento: `${c.centro}${c.ccCodigo ? ` (${c.ccCodigo})` : ''}`,
-    valores: colunas.map((col) => (col.campo ? centavos(c[col.campo]) : 0)),
-  }));
+  const linhas = g.fundeb
+    .map((c) => ({
+      departamento: `${c.centro}${c.ccCodigo ? ` (${c.ccCodigo})` : ''}`,
+      valores: colunas.map((col) => (col.campo ? centavos(c[col.campo]) : 0)),
+    }))
+    // centro de custo com tudo zerado não entra
+    .filter((l) => l.valores.some((v) => v !== 0));
   const fundeb = colunas.map((_, i) => centavos(linhas.reduce((t, l) => t + l.valores[i], 0)));
   const geral = colunas.map((col, i) => (comDarf ? centavos(col.completa - fundeb[i]) : col.campo ? centavos(g.totalOutros[col.campo]) : 0));
   linhas.push({ departamento: 'Geral', valores: geral });
