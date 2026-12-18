@@ -20,7 +20,7 @@ import { lerTabela, linhasDaPagina, PAGINA, tamanhoDaPagina } from '../src/lib/s
 import { nomeSemCpf } from '../src/lib/possiveisClientes.js';
 
 /** cnpj.db no Drive de Allan, compartilhado por link (dados abertos da Receita Federal) */
-export const ARQUIVO_PADRAO = '1tIJNbYa3PEoORTYI2K2A5y5CJqt8r0na';
+export const ARQUIVO_PADRAO = '1IjuhtRzY1Y6Pc1vu26Abn9Jd1D7uI1LD';
 const ID = process.env.CNPJ_DB_ID || ARQUIVO_PADRAO;
 /** Endereço de download de um arquivo do Drive compartilhado por link */
 export const urlDoArquivo = (id) => `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
