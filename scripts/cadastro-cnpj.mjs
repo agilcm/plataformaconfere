@@ -65,7 +65,11 @@ export async function varrer(T, de, ate, cada, rotulo, url = URL_ARQ) {
   while (proxima < ate) {
     try {
       const r = await fetch(url, { headers: { Range: `bytes=${(proxima - 1) * T}-${(ate - 1) * T - 1}` } });
-      if (r.status !== 206) throw new Error(`Drive respondeu ${r.status}`);
+      if (r.status !== 206) {
+        if (/text\/html/.test(r.headers.get('content-type') || '') && /Quota exceeded|Too many users/i.test(await r.text()))
+          throw Object.assign(new Error('O Google Drive bloqueou o arquivo por cota (baixado demais nas últimas 24 h); rode de novo amanhã'), { cota: true });
+        throw new Error(`Drive respondeu ${r.status}`);
+      }
       const leitor = r.body.getReader();
       let resto = new Uint8Array(0);
       for (;;) {
@@ -94,7 +98,7 @@ export async function varrer(T, de, ate, cada, rotulo, url = URL_ARQ) {
       }
       tentativas = 0;
     } catch (e) {
-      if (++tentativas > 8) throw e;
+      if (e.cota || ++tentativas > 8) throw e;
       console.log(`  ${rotulo}: a conexão caiu na página ${proxima} (${e.message}); continuando`);
       await sleep(5000 * tentativas);
     }
