@@ -1,7 +1,7 @@
 name: CNPJ problemático (Consulta CNPJ)
 
-# Lê os Dados Abertos do CNPJ direto do servidor da Receita (arquivos.receitafederal.gov.br) ou, se ele não responder
-# (o servidor da Receita não aceita conexões do GitHub), do cnpj.db do Google Drive (o mesmo do workflow Cadastro CNPJ;
+# Lê os Dados Abertos do CNPJ do cnpj.db do Google Drive (padrão; o servidor da Receita, opção auto/receita, manda os
+# zips corrompidos com frequência e estoura o tempo) (o mesmo do workflow Cadastro CNPJ;
 # a Receita atualiza a base todo mês: suba o novo e troque o id padrão em scripts/cadastro-cnpj.mjs), e separa as empresas das
 # cidades escolhidas (src/data/problematicosConfig.js) com o CNPJ inapto ou excluídas do Simples ou do MEI, com sócios,
 # contato e o motivo provável (scripts/cnpj-problematico.mjs). A lista sai cifrada com a senha do Privado (segredo
@@ -26,9 +26,9 @@ on:
         required: false
         default: ''
       fonte:
-        description: 'De onde ler: auto (Receita e, se não responder, o cnpj.db do Drive), receita ou drive'
+        description: 'De onde ler: drive (o cnpj.db do Drive), auto (Receita e, se não responder, o Drive) ou receita'
         required: false
-        default: 'auto'
+        default: 'drive'
       arquivo:
         description: 'Id do cnpj.db no Google Drive (vazio = o de sempre)'
         required: false
@@ -57,7 +57,7 @@ jobs:
         run: node scripts/cnpj-problematico.mjs
         env:
           CNPJ_BASE: ${{ inputs.base }}
-          CNPJ_FONTE: ${{ inputs.fonte || 'auto' }}
+          CNPJ_FONTE: ${{ inputs.fonte || 'drive' }}
           CNPJ_DB_ID: ${{ inputs.arquivo }}
           PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}
       - name: Guardar a lista (cifrada)

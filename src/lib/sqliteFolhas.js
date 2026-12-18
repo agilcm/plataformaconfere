@@ -131,3 +131,23 @@ export async function lerTabela(pagina, raiz) {
   }
   return out;
 }
+
+/**
+ * Primeira e última folha de uma tabela (descendo sempre pelo filho da esquerda e pelo da direita). Numa tabela
+ * preenchida em sequência, todas as folhas ficam entre as duas; outras tabelas podem estar intercaladas no meio.
+ * @param {(numero: number) => Uint8Array | Promise<Uint8Array>} pagina
+ * @returns {Promise<{ de: number, ate: number }>}
+ */
+export async function faixaDaTabela(pagina, raiz) {
+  const ponta = async (direita) => {
+    let n = raiz;
+    for (let d = 0; d < 20; d++) {
+      const b = await pagina(n);
+      const f = filhosDaPagina(b, { primeira: n === 1 });
+      if (!f.length) return n;
+      n = direita ? f[f.length - 1] : f[0];
+    }
+    throw new Error(`A árvore da página ${raiz} é funda demais`);
+  };
+  return { de: await ponta(false), ate: await ponta(true) };
+}

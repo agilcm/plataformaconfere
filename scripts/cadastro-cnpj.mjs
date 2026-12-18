@@ -1,5 +1,5 @@
 // Consulta CNPJ (aba das Licitações, só da equipe): o cadastro das empresas ativas das cidades escolhidas
-// (src/data/clientesConfig.js), tirado do cnpj.db (cadastro de CNPJ da Receita em SQLite, ~28 GB) que está no Google
+// (src/data/clientesConfig.js), tirado do cnpj.db (cadastro de CNPJ da Receita em SQLite, ~43 GB) que está no Google
 // Drive. O arquivo não é baixado inteiro: é lido em sequência pelo link do Drive, página por página
 // (src/lib/sqliteFolhas.js), e só fica o que interessa.
 //
@@ -7,16 +7,16 @@
 //   node scripts/cadastro-cnpj.mjs --publicar   junta o histórico em licitações (clientes-cache.json) e grava
 //                                               public/prospeccao/cadastro.bin, cifrado com a senha do Privado
 //
-// O arquivo tem, nesta ordem: empresas, estabelecimentos, sócios, Simples/MEI e os índices. A extração acha onde cada
-// parte começa (sondando algumas páginas), lê os estabelecimentos e o Simples (1ª passada) e depois as empresas das
-// que ficaram (2ª passada). Sócios (pessoas físicas) não são lidos.
+// As tabelas podem vir intercaladas e em qualquer ordem: a extração acha onde cada uma fica pela própria árvore (primeira
+// e última folha), lê os estabelecimentos (1ª passada) e depois as empresas e o Simples/MEI das que ficaram (2ª
+// passada). Sócios (pessoas físicas) não são lidos.
 // Variáveis: CNPJ_DB_ID (id do arquivo no Drive; padrão abaixo), CADASTRO_SAIDA, PRIVADO_SENHA (para --publicar),
-// CADASTRO_SO_SONDAR=1 (só acha as partes do arquivo e os códigos das cidades, sem varrer).
+// CADASTRO_SO_SONDAR=1 (só acha onde fica cada tabela e os códigos das cidades, sem varrer).
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { CIDADES_CLIENTES } from '../src/data/clientesConfig.js';
 import { chaveDaSenha, cifrar } from '../src/lib/cofre.js';
-import { lerTabela, linhasDaPagina, PAGINA, tamanhoDaPagina } from '../src/lib/sqliteFolhas.js';
+import { faixaDaTabela, lerTabela, linhasDaPagina, tamanhoDaPagina } from '../src/lib/sqliteFolhas.js';
 import { nomeSemCpf } from '../src/lib/possiveisClientes.js';
 
 /** cnpj.db no Drive de Allan, compartilhado por link (dados abertos da Receita Federal) */
@@ -108,12 +108,13 @@ export async function varrer(T, de, ate, cada, rotulo, url = URL_ARQ) {
 export function tabelaDaLinha(v) {
   const n = v.length;
   if (n >= 25) return 'estabelecimento';
-  if (n === 11) return 'socios';
+  if (n === 11 || (n === 12 && /^\d{14}$/.test(String(v[0])) && /^\d{8}$/.test(String(v[1])))) return 'socios';
   if (n === 7 || n === 8) return typeof v[1] === 'string' && v[1].length <= 1 ? 'simples' : 'empresas';
   if (n === 2) return 'dicionario';
   return '';
 }
-export const ORDEM = { empresas: 0, estabelecimento: 1, socios: 2, simples: 3, indice: 4 };
+/** Linha de sócio no formato do CSV da Receita (algumas bases trazem o CNPJ completo como primeira coluna) */
+export const socioSemCnpj = (v) => (v.length === 12 && /^\d{14}$/.test(String(v[0])) ? v.slice(1) : v);
 
 /** Colunas de uma tabela, pelo CREATE TABLE */
 export function colunas(sql) {
@@ -198,61 +199,54 @@ async function extrair() {
   console.log(`Arquivo: páginas de ${T} bytes; ${municipios.size} municípios, ${cnaes.size} atividades. Cidades: ${alvo.size} códigos.`);
   if (faltando.length) console.log(`::warning::Cidades sem código na Receita: ${faltando.map((c) => c.nome).join(', ')}`);
 
-  // onde começa cada parte: sondagem (busca binária) pela ordem empresas < estabelecimentos < sócios < Simples < índices
+  // onde fica cada tabela: primeira e última folha da árvore de cada uma (podem vir intercaladas e em qualquer ordem)
   const tamArq = Number((await fetch(URL_ARQ, { headers: { Range: 'bytes=0-0' } })).headers.get('content-range')?.split('/')[1]);
-  const total = Math.floor(tamArq / T);
-  const ordemDa = async (n) => {
-    for (let k = 0; k < 40 && n + k <= total; k++) {
-      const b = await pagina(n + k);
-      if (b[0] === PAGINA.INDICE_FOLHA || b[0] === PAGINA.INDICE_INTERNA) return ORDEM.indice;
-      const r = linhasDaPagina(b);
-      const t = r.linhas.length ? tabelaDaLinha(r.linhas[0].valores) : '';
-      if (t in ORDEM) return ORDEM[t];
-    }
-    return ORDEM.indice;
-  };
-  const primeiraCom = async (ordem, de, ate) => {
-    while (ate - de > 64) {
-      const meio = Math.floor((de + ate) / 2);
-      if ((await ordemDa(meio)) >= ordem) ate = meio;
-      else de = meio;
-    }
-    return de;
-  };
-  const inicioEst = await primeiraCom(ORDEM.estabelecimento, 101, total);
-  const inicioIdx = await primeiraCom(ORDEM.indice, inicioEst, total);
+  const fEst = await faixaDaTabela(pagina, tabela('estabelecimento').raiz);
+  const fEmp = await faixaDaTabela(pagina, tabela('empresas').raiz);
+  const fSim = await faixaDaTabela(pagina, tabela('simples').raiz);
   console.log(`Códigos das cidades: ${JSON.stringify(Object.fromEntries([...alvo].map(([k, v]) => [k, v.nome])))}`);
-  const MARGEM = 4096; // 16 MB antes de cada parte, por segurança (cada página é reconhecida de novo na leitura)
-  console.log(
-    `Partes: estabelecimentos a partir de ${((inicioEst * T) / 1e9).toFixed(1)} GB, índices a partir de ${((inicioIdx * T) / 1e9).toFixed(1)} GB (arquivo de ${(tamArq / 1e9).toFixed(1)} GB).`,
-  );
+  const gb = (f) => `${(((f.de - 1) * T) / 1e9).toFixed(1)}–${((f.ate * T) / 1e9).toFixed(1)} GB`;
+  console.log(`Tabelas: estabelecimentos ${gb(fEst)}, empresas ${gb(fEmp)}, Simples ${gb(fSim)} (arquivo de ${(tamArq / 1e9).toFixed(1)} GB).`);
 
   if (process.env.CADASTRO_SO_SONDAR === '1') return;
 
-  // 1ª passada: estabelecimentos ativos das cidades escolhidas (e o Simples/MEI de cada um)
+  // 1ª passada: estabelecimentos ativos das cidades escolhidas
   const est = new Map();
   const basicos = new Set();
-  const simples = new Map();
   let grandes = 0;
   await varrer(
     T,
-    Math.max(101, inicioEst - MARGEM),
-    // a sondagem para até 64 páginas antes de onde os índices começam: lê um pouco além para não perder o fim do Simples
-    Math.min(total + 1, inicioIdx + 129),
+    fEst.de,
+    fEst.ate + 1,
     (n, b) => {
       const r = linhasDaPagina(b);
       grandes += r.grandes;
       for (const { valores: v } of r.linhas) {
+        if (tabelaDaLinha(v) !== 'estabelecimento') continue;
+        const mun = String(v[colEst.municipio] ?? '').replace(/^0+/, '');
+        const a = alvo.get(mun);
+        if (!a || String(v[colEst.uf] ?? '').trim() !== a.uf || Number(v[colEst.situacao_cadastral]) !== 2) continue;
+        const e = estabelecimento(v, colEst);
+        e.cidade = a.nome;
+        est.set(e.cnpj, e);
+        basicos.add(e.cnpj.slice(0, 8));
+      }
+    },
+    'estabelecimentos',
+  );
+  console.log(`Estabelecimentos ativos nas cidades: ${est.size} (${basicos.size} empresas); linhas grandes puladas: ${grandes}.`);
+
+  // 2ª passada: a empresa (razão social, porte, natureza jurídica, capital) e o Simples/MEI de cada estabelecimento
+  const empresas = new Map();
+  const simples = new Map();
+  await varrer(
+    T,
+    Math.min(fEmp.de, fSim.de),
+    Math.max(fEmp.ate, fSim.ate) + 1,
+    (n, b) => {
+      for (const { valores: v } of linhasDaPagina(b).linhas) {
         const t = tabelaDaLinha(v);
-        if (t === 'estabelecimento') {
-          const mun = String(v[colEst.municipio] ?? '').replace(/^0+/, '');
-          const a = alvo.get(mun);
-          if (!a || String(v[colEst.uf] ?? '').trim() !== a.uf || Number(v[colEst.situacao_cadastral]) !== 2) continue;
-          const e = estabelecimento(v, colEst);
-          e.cidade = a.nome;
-          est.set(e.cnpj, e);
-          basicos.add(e.cnpj.slice(0, 8));
-        } else if (t === 'simples') {
+        if (t === 'simples') {
           const b8 = String(v[colSim.cnpj_basico] ?? '');
           if (basicos.has(b8))
             simples.set(b8, {
@@ -260,22 +254,9 @@ async function extrair() {
               mei: v[colSim.opcao_mei] === 'S',
               meiDesde: data(String(v[colSim.data_opcao_mei] ?? '')),
             });
+          continue;
         }
-      }
-    },
-    'estabelecimentos e Simples',
-  );
-  console.log(`Estabelecimentos ativos nas cidades: ${est.size} (${basicos.size} empresas); Simples/MEI: ${simples.size}; linhas grandes puladas: ${grandes}.`);
-
-  // 2ª passada: a empresa (razão social, porte, natureza jurídica, capital) de cada estabelecimento
-  const empresas = new Map();
-  await varrer(
-    T,
-    2,
-    inicioEst + MARGEM,
-    (n, b) => {
-      for (const { valores: v } of linhasDaPagina(b).linhas) {
-        if (tabelaDaLinha(v) !== 'empresas') continue;
+        if (t !== 'empresas') continue;
         const b8 = String(v[colEmp.cnpj_basico] ?? '');
         if (!basicos.has(b8)) continue;
         const capital = v[colEmp.capital_social] ?? String(v[colEmp.capital_social_str] ?? '').replace(',', '.');
@@ -287,8 +268,9 @@ async function extrair() {
         });
       }
     },
-    'empresas',
+    'empresas e Simples',
   );
+  console.log(`Empresas: ${empresas.size}; Simples/MEI: ${simples.size}.`);
 
   const lista = [...est.values()].map((e) => {
     const emp = empresas.get(e.cnpj.slice(0, 8)) || {};

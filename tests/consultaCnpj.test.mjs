@@ -257,3 +257,11 @@ test('ficha da Receita: o formato da BrasilAPI vira a ficha da tela, sem os sóc
   assert.equal(l[1].Situação, 'CNPJ não encontrado no cadastro da Receita.');
   assert.equal(l[1].Empresa, '');
 });
+
+test('sócios com o CNPJ completo na frente (base nova) também são reconhecidos', async () => {
+  const { socioSemCnpj } = await import('../scripts/cadastro-cnpj.mjs');
+  const v = ['48035849000127', '48035849', '2', 'FULANA', '***821564**', '49', '20230313', '', '***000000**', '', '00', '7'];
+  assert.equal(tabelaDaLinha(v), 'socios');
+  assert.deepEqual(socioSemCnpj(v), v.slice(1));
+  assert.equal(socioSemCnpj(v.slice(1)).length, 11);
+});

@@ -22,8 +22,8 @@ import zlib from 'node:zlib';
 import { ANOS_EXCLUSAO_ANTES, CIDADES_PROBLEMATICOS } from '../src/data/problematicosConfig.js';
 import { casosDe, classeDe, dataIso, individual, prioridadeDe, telefone, titularCpf } from '../src/lib/cnpjProblematico.js';
 import { chaveDaSenha, cifrar, decifrar } from '../src/lib/cofre.js';
-import { lerTabela, linhasDaPagina, PAGINA, tamanhoDaPagina } from '../src/lib/sqliteFolhas.js';
-import { ARQUIVO_PADRAO, ORDEM, tabelaDaLinha, trecho, urlDoArquivo, varrer } from './cadastro-cnpj.mjs';
+import { faixaDaTabela, lerTabela, linhasDaPagina, tamanhoDaPagina } from '../src/lib/sqliteFolhas.js';
+import { ARQUIVO_PADRAO, socioSemCnpj, tabelaDaLinha, trecho, urlDoArquivo, varrer } from './cadastro-cnpj.mjs';
 
 /** Pasta pública dos Dados Abertos do CNPJ (compartilhamento do Nextcloud da Receita; o "usuário" é o código do link) */
 const DAV = 'https://arquivos.receitafederal.gov.br/public.php/webdav/Dados/Cadastros/CNPJ/';
@@ -327,10 +327,11 @@ async function daReceita() {
 }
 
 /**
- * Fonte 2: o cnpj.db (a mesma base em SQLite, ~28 GB) no Google Drive, o mesmo do workflow Cadastro CNPJ, lido em
+ * Fonte 2: o cnpj.db (a mesma base em SQLite, ~43 GB) no Google Drive, o mesmo do workflow Cadastro CNPJ, lido em
  * sequência pelo link, sem baixar inteiro. O GitHub não alcança o servidor da Receita; o Drive, sim.
- * O arquivo tem, nesta ordem: empresas, estabelecimentos, sócios, Simples e índices; as colunas seguem os CSVs da Receita.
- * 1ª passada: estabelecimentos das cidades, os sócios e o Simples deles; 2ª passada: as empresas com algum caso.
+ * Onde cada tabela fica no arquivo sai da própria árvore dela (primeira e última folha): as tabelas podem vir
+ * intercaladas e em qualquer ordem. As colunas seguem os CSVs da Receita (os sócios podem ter o CNPJ completo antes).
+ * 1ª passada: estabelecimentos das cidades; 2ª: empresas e Simples deles; 3ª: os sócios das empresas com algum caso.
  */
 async function doDrive() {
   const url = process.env.CNPJ_DB_URL || urlDoArquivo(process.env.CNPJ_DB_ID || ARQUIVO_PADRAO);
@@ -343,12 +344,11 @@ async function doDrive() {
     return cacheP.get(n);
   };
   const mestre = (await lerTabela(pagina, 1)).map((l) => ({ tipo: l.valores[0], nome: l.valores[1], raiz: l.valores[3] }));
-  const raiz = (nome) => {
-    const t = mestre.find((m) => m.tipo === 'table' && m.nome === nome);
-    if (!t) throw new Error(`O cnpj.db não tem a tabela ${nome}`);
+  const raiz = (...nomes) => {
+    const t = mestre.find((m) => m.tipo === 'table' && nomes.includes(m.nome));
+    if (!t) throw new Error(`O cnpj.db não tem a tabela ${nomes.join(' nem ')}`);
     return t.raiz;
   };
-  for (const t of ['estabelecimento', 'empresas', 'simples', 'socios_original']) raiz(t);
   const dic = async (nome) => new Map((await lerTabela(pagina, raiz(nome))).map((l) => [String(l.valores[0]).trim(), String(l.valores[1] || '').trim()]));
   const municipios = await dic('municipio');
   const motivos = await dic('motivo');
@@ -357,32 +357,12 @@ async function doDrive() {
   const qualificacao = await dic('qualificacao_socio');
   const cidadeDoCodigo = codigosDasCidades(municipios);
 
-  // onde começa cada parte: sondagem (busca binária) pela ordem empresas < estabelecimentos < sócios < Simples < índices
-  const tamArq = Number((await fetch(url, { headers: { Range: 'bytes=0-0' } })).headers.get('content-range')?.split('/')[1]);
-  const total = Math.floor(tamArq / T);
-  const ordemDa = async (n) => {
-    for (let k = 0; k < 40 && n + k <= total; k++) {
-      const b = await pagina(n + k);
-      if (b[0] === PAGINA.INDICE_FOLHA || b[0] === PAGINA.INDICE_INTERNA) return ORDEM.indice;
-      const r = linhasDaPagina(b);
-      const t = r.linhas.length ? tabelaDaLinha(r.linhas[0].valores) : '';
-      if (t in ORDEM) return ORDEM[t];
-    }
-    return ORDEM.indice;
-  };
-  const primeiraCom = async (ordem, de, ate) => {
-    while (ate - de > 64) {
-      const meio = Math.floor((de + ate) / 2);
-      if ((await ordemDa(meio)) >= ordem) ate = meio;
-      else de = meio;
-    }
-    return de;
-  };
-  const inicioEst = await primeiraCom(ORDEM.estabelecimento, 101, total);
-  const inicioIdx = await primeiraCom(ORDEM.indice, inicioEst, total);
-  const MARGEM = 4096; // 16 MB antes de cada parte, por segurança (cada página é reconhecida de novo na leitura)
-  // a sondagem para até 64 páginas antes de onde os índices começam: lê um pouco além para não perder o fim do Simples
-  const fimDados = Math.min(total + 1, inicioIdx + 129);
+  const fEst = await faixaDaTabela(pagina, raiz('estabelecimento'));
+  const fEmp = await faixaDaTabela(pagina, raiz('empresas'));
+  const fSim = await faixaDaTabela(pagina, raiz('simples'));
+  const fSoc = await faixaDaTabela(pagina, raiz('socios', 'socios_original'));
+  const gb = (f) => `${(((f.de - 1) * T) / 1e9).toFixed(1)}–${((f.ate * T) / 1e9).toFixed(1)} GB`;
+  console.log(`Arquivo: estabelecimentos ${gb(fEst)}, empresas ${gb(fEmp)}, Simples ${gb(fSim)}, sócios ${gb(fSoc)}.`);
   const texto = (v) => {
     const c = v.map((x) => (x == null ? '' : String(x)));
     while (c.length < 30) c.push('');
@@ -391,59 +371,71 @@ async function doDrive() {
 
   const ests = [];
   const basicosCidades = new Set();
-  const socios = new Map();
-  const simples = new Map();
   let ultimaData = '';
   await varrer(
     T,
-    Math.max(101, inicioEst - MARGEM),
-    fimDados,
+    fEst.de,
+    fEst.ate + 1,
     (n, b) => {
       for (const { valores: v } of linhasDaPagina(b).linhas) {
-        const t = tabelaDaLinha(v);
-        if (t === 'estabelecimento') {
-          const c = texto(v);
-          const cidade = cidadeDoCodigo.get(`${c[19].trim()};${c[20].trim().replace(/^0+/, '')}`);
-          if (!cidade) continue;
-          ests.push({ basico: c[0], ...estabelecimentoDe(c, motivos, cidade) });
-          basicosCidades.add(c[0]);
-          for (const d of [c[6], c[10]]) if (/^\d{8}$/.test(d) && d > ultimaData) ultimaData = d;
-        } else if (t === 'socios') {
-          if (basicosCidades.has(String(v[0]))) juntarSocio(socios, texto(v));
-        } else if (t === 'simples') {
-          if (basicosCidades.has(String(v[0]))) simples.set(String(v[0]), simplesDe(texto(v)));
-        }
+        if (tabelaDaLinha(v) !== 'estabelecimento') continue;
+        const c = texto(v);
+        const cidade = cidadeDoCodigo.get(`${c[19].trim()};${c[20].trim().replace(/^0+/, '')}`);
+        if (!cidade) continue;
+        ests.push({ basico: c[0], ...estabelecimentoDe(c, motivos, cidade) });
+        basicosCidades.add(c[0]);
+        for (const d of [c[6], c[10]]) if (/^\d{8}$/.test(d) && d > ultimaData) ultimaData = d;
       }
     },
-    'estabelecimentos, sócios e Simples',
+    'estabelecimentos',
     url,
   );
   const hoje = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const ref = ultimaData && ultimaData <= hoje ? ultimaData : hoje;
   const base = `${ref.slice(0, 4)}-${ref.slice(4, 6)}`;
   const anos = anosDa(base);
+
+  const simples = new Map();
+  const empresas = new Map();
+  await varrer(
+    T,
+    Math.min(fEmp.de, fSim.de),
+    Math.max(fEmp.ate, fSim.ate) + 1,
+    (n, b) => {
+      for (const { valores: v } of linhasDaPagina(b).linhas) {
+        const t = tabelaDaLinha(v);
+        if ((t !== 'simples' && t !== 'empresas') || !basicosCidades.has(String(v[0]))) continue;
+        if (t === 'simples') simples.set(String(v[0]), simplesDe(texto(v)));
+        else empresas.set(String(v[0]), texto(v));
+      }
+    },
+    'empresas e Simples',
+    url,
+  );
   console.log(`Fonte: cnpj.db do Google Drive (base de ${base}, pela data mais recente do cadastro). Exclusões de ${anos.join(' e ')}.`);
   console.log(`Estabelecimentos nas cidades: ${ests.length} (${basicosCidades.size} empresas); Simples/MEI: ${simples.size}.`);
 
   const escolhidos = ests.filter(temCaso(anos, simples));
   const basicos = new Set(escolhidos.map((e) => e.basico));
-  const empresas = new Map();
+  for (const b of empresas.keys()) if (!basicos.has(b)) empresas.delete(b);
+  const socios = new Map();
   await varrer(
     T,
-    2,
-    inicioEst + MARGEM,
+    fSoc.de,
+    fSoc.ate + 1,
     (n, b) => {
-      for (const { valores: v } of linhasDaPagina(b).linhas)
-        if (tabelaDaLinha(v) === 'empresas' && basicos.has(String(v[0]))) empresas.set(String(v[0]), texto(v));
+      for (const { valores } of linhasDaPagina(b).linhas) {
+        if (tabelaDaLinha(valores) !== 'socios') continue;
+        const v = socioSemCnpj(valores);
+        if (basicos.has(String(v[0]))) juntarSocio(socios, texto(v));
+      }
     },
-    'empresas',
+    'sócios',
     url,
   );
-  for (const b of basicosCidades) if (!basicos.has(b)) socios.delete(b);
   return { base, fonte: 'cnpj.db do Google Drive', anos, escolhidos, simples, empresas, socios, cnae, natureza, qualificacao };
 }
 
-/** Os registros da lista, a partir do que cada fonte leu */
 function montar({ base, fonte: origem, anos, escolhidos, simples, empresas, socios, cnae, natureza, qualificacao }) {
   const usados = { cnae: new Set(), natureza: new Set(), qual: new Set() };
   const lista = escolhidos.map(({ basico, ...e }) => {
