@@ -23,7 +23,7 @@ import { ANOS_EXCLUSAO_ANTES, CIDADES_PROBLEMATICOS } from '../src/data/problema
 import { casosDe, classeDe, dataIso, individual, prioridadeDe, telefone, titularCpf } from '../src/lib/cnpjProblematico.js';
 import { chaveDaSenha, cifrar, decifrar } from '../src/lib/cofre.js';
 import { faixaDaTabela, lerTabela, linhasDaPagina, tamanhoDaPagina } from '../src/lib/sqliteFolhas.js';
-import { ARQUIVO_PADRAO, socioSemCnpj, tabelaDaLinha, trecho, urlDoArquivo, varrer } from './cadastro-cnpj.mjs';
+import { ARQUIVO_PADRAO, linhasGuardadas, socioSemCnpj, tabelaDaLinha, trecho, urlDoArquivo, varrer } from './cadastro-cnpj.mjs';
 
 /** Pasta pública dos Dados Abertos do CNPJ (compartilhamento do Nextcloud da Receita; o "usuário" é o código do link) */
 const DAV = 'https://arquivos.receitafederal.gov.br/public.php/webdav/Dados/Cadastros/CNPJ/';
@@ -331,7 +331,7 @@ async function daReceita() {
  * sequência pelo link, sem baixar inteiro. O GitHub não alcança o servidor da Receita; o Drive, sim.
  * Onde cada tabela fica no arquivo sai da própria árvore dela (primeira e última folha): as tabelas podem vir
  * intercaladas e em qualquer ordem. As colunas seguem os CSVs da Receita (os sócios podem ter o CNPJ completo antes).
- * 1ª passada: estabelecimentos das cidades; 2ª: empresas e Simples deles; 3ª: os sócios das empresas com algum caso.
+ * 1ª passada: estabelecimentos, empresas e Simples (31 GB a menos de leitura que em duas); 2ª: os sócios das empresas com caso.
  */
 async function doDrive() {
   const url = process.env.CNPJ_DB_URL || urlDoArquivo(process.env.CNPJ_DB_ID || ARQUIVO_PADRAO);
@@ -369,16 +369,23 @@ async function doDrive() {
     return c;
   };
 
+  // uma passada só pelas três tabelas: estabelecimentos das cidades na memória; empresas e Simples de todo o Brasil em
+  // arquivos temporários, filtrados no fim (o Drive bloqueia o arquivo por 24 h se ele for baixado demais)
   const ests = [];
   const basicosCidades = new Set();
+  const guardaEmp = linhasGuardadas('empresas');
+  const guardaSim = linhasGuardadas('simples');
   let ultimaData = '';
   await varrer(
     T,
-    fEst.de,
-    fEst.ate + 1,
+    Math.min(fEst.de, fEmp.de, fSim.de),
+    Math.max(fEst.ate, fEmp.ate, fSim.ate) + 1,
     (n, b) => {
       for (const { valores: v } of linhasDaPagina(b).linhas) {
-        if (tabelaDaLinha(v) !== 'estabelecimento') continue;
+        const t = tabelaDaLinha(v);
+        if (t === 'simples') guardaSim.guardar(String(v[0]), v.slice(1));
+        else if (t === 'empresas') guardaEmp.guardar(String(v[0]), v.slice(1));
+        if (t !== 'estabelecimento') continue;
         const c = texto(v);
         const cidade = cidadeDoCodigo.get(`${c[19].trim()};${c[20].trim().replace(/^0+/, '')}`);
         if (!cidade) continue;
@@ -387,31 +394,15 @@ async function doDrive() {
         for (const d of [c[6], c[10]]) if (/^\d{8}$/.test(d) && d > ultimaData) ultimaData = d;
       }
     },
-    'estabelecimentos',
+    'estabelecimentos, empresas e Simples',
     url,
   );
   const hoje = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const ref = ultimaData && ultimaData <= hoje ? ultimaData : hoje;
   const base = `${ref.slice(0, 4)}-${ref.slice(4, 6)}`;
   const anos = anosDa(base);
-
-  const simples = new Map();
-  const empresas = new Map();
-  await varrer(
-    T,
-    Math.min(fEmp.de, fSim.de),
-    Math.max(fEmp.ate, fSim.ate) + 1,
-    (n, b) => {
-      for (const { valores: v } of linhasDaPagina(b).linhas) {
-        const t = tabelaDaLinha(v);
-        if ((t !== 'simples' && t !== 'empresas') || !basicosCidades.has(String(v[0]))) continue;
-        if (t === 'simples') simples.set(String(v[0]), simplesDe(texto(v)));
-        else empresas.set(String(v[0]), texto(v));
-      }
-    },
-    'empresas e Simples',
-    url,
-  );
+  const simples = new Map([...(await guardaSim.filtrar(basicosCidades))].map(([b8, resto]) => [b8, simplesDe(texto([b8, ...resto]))]));
+  const empresas = new Map([...(await guardaEmp.filtrar(basicosCidades))].map(([b8, resto]) => [b8, texto([b8, ...resto])]));
   console.log(`Fonte: cnpj.db do Google Drive (base de ${base}, pela data mais recente do cadastro). Exclusões de ${anos.join(' e ')}.`);
   console.log(`Estabelecimentos nas cidades: ${ests.length} (${basicosCidades.size} empresas); Simples/MEI: ${simples.size}.`);
 

@@ -8,11 +8,14 @@
 //                                               public/prospeccao/cadastro.bin, cifrado com a senha do Privado
 //
 // As tabelas podem vir intercaladas e em qualquer ordem: a extração acha onde cada uma fica pela própria árvore (primeira
-// e última folha), lê os estabelecimentos (1ª passada) e depois as empresas e o Simples/MEI das que ficaram (2ª
-// passada). Sócios (pessoas físicas) não são lidos.
+// e última folha), lê tudo numa passada só (empresas e Simples de todo o Brasil vão para arquivos temporários e
+// são filtrados no fim), porque o Drive bloqueia o arquivo por 24 h se ele for baixado demais. Sócios (pessoas físicas) não são lidos.
 // Variáveis: CNPJ_DB_ID (id do arquivo no Drive; padrão abaixo), CADASTRO_SAIDA, PRIVADO_SENHA (para --publicar),
 // CADASTRO_SO_SONDAR=1 (só acha onde fica cada tabela e os códigos das cidades, sem varrer).
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { CIDADES_CLIENTES } from '../src/data/clientesConfig.js';
 import { chaveDaSenha, cifrar } from '../src/lib/cofre.js';
@@ -24,7 +27,7 @@ export const ARQUIVO_PADRAO = '1IjuhtRzY1Y6Pc1vu26Abn9Jd1D7uI1LD';
 const ID = process.env.CNPJ_DB_ID || ARQUIVO_PADRAO;
 /** Endereço de download de um arquivo do Drive compartilhado por link */
 export const urlDoArquivo = (id) => `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
-const URL_ARQ = urlDoArquivo(ID);
+const URL_ARQ = process.env.CNPJ_DB_URL || urlDoArquivo(ID);
 const SAIDA = process.env.CADASTRO_SAIDA || 'cadastro-cnpj.json.gz';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const semAcento = (s) =>
@@ -104,6 +107,44 @@ export async function varrer(T, de, ate, cada, rotulo, url = URL_ARQ) {
     }
   }
   console.log(`  ${rotulo}: ${(((ate - de) * T) / 1e9).toFixed(1)} GB em ${Math.round((Date.now() - t0) / 1e3)} s`);
+}
+
+/**
+ * Linhas guardadas num arquivo temporário durante a leitura (empresas e Simples de todo o Brasil), para filtrar depois
+ * pelas empresas das cidades: assim o cnpj.db é lido uma vez só (o Drive bloqueia o arquivo se for baixado demais).
+ */
+export function linhasGuardadas(nome) {
+  const caminho = path.join(process.env.RUNNER_TEMP || os.tmpdir(), `${nome}-${process.pid}.txt`);
+  const fd = fs.openSync(caminho, 'w');
+  let partes = [];
+  let tam = 0;
+  const descarregar = () => {
+    if (partes.length) fs.writeSync(fd, partes.join(''));
+    partes = [];
+    tam = 0;
+  };
+  return {
+    guardar(chave, valores) {
+      const l = `${chave}\x1f${valores.map((x) => (x == null ? '' : String(x).replace(/[\n\r\x1f]/g, ' '))).join('\x1f')}\n`;
+      partes.push(l);
+      tam += l.length;
+      if (tam > 8e6) descarregar();
+    },
+    /** As linhas das chaves pedidas (a última de cada chave), já como listas de texto; apaga o arquivo */
+    async filtrar(chaves) {
+      descarregar();
+      fs.closeSync(fd);
+      const out = new Map();
+      const rl = readline.createInterface({ input: fs.createReadStream(caminho), crlfDelay: Infinity });
+      for await (const linha of rl) {
+        const i = linha.indexOf('\x1f');
+        const k = linha.slice(0, i);
+        if (chaves.has(k)) out.set(k, linha.slice(i + 1).split('\x1f'));
+      }
+      fs.unlinkSync(caminho);
+      return out;
+    },
+  };
 }
 
 // ---------------------------------------------------------------- reconhecimento das tabelas
@@ -214,65 +255,49 @@ async function extrair() {
 
   if (process.env.CADASTRO_SO_SONDAR === '1') return;
 
-  // 1ª passada: estabelecimentos ativos das cidades escolhidas
+  // uma passada só, do começo da primeira tabela ao fim da última: os estabelecimentos ativos das cidades escolhidas
+  // ficam na memória; empresas e Simples de todo o Brasil vão para arquivos temporários e são filtrados no fim
   const est = new Map();
   const basicos = new Set();
+  const guardaEmp = linhasGuardadas('empresas');
+  const guardaSim = linhasGuardadas('simples');
   let grandes = 0;
   await varrer(
     T,
-    fEst.de,
-    fEst.ate + 1,
+    Math.min(fEst.de, fEmp.de, fSim.de),
+    Math.max(fEst.ate, fEmp.ate, fSim.ate) + 1,
     (n, b) => {
       const r = linhasDaPagina(b);
       grandes += r.grandes;
       for (const { valores: v } of r.linhas) {
-        if (tabelaDaLinha(v) !== 'estabelecimento') continue;
-        const mun = String(v[colEst.municipio] ?? '').replace(/^0+/, '');
-        const a = alvo.get(mun);
-        if (!a || String(v[colEst.uf] ?? '').trim() !== a.uf || Number(v[colEst.situacao_cadastral]) !== 2) continue;
-        const e = estabelecimento(v, colEst);
-        e.cidade = a.nome;
-        est.set(e.cnpj, e);
-        basicos.add(e.cnpj.slice(0, 8));
+        const t = tabelaDaLinha(v);
+        if (t === 'estabelecimento') {
+          const mun = String(v[colEst.municipio] ?? '').replace(/^0+/, '');
+          const a = alvo.get(mun);
+          if (!a || String(v[colEst.uf] ?? '').trim() !== a.uf || Number(v[colEst.situacao_cadastral]) !== 2) continue;
+          const e = estabelecimento(v, colEst);
+          e.cidade = a.nome;
+          est.set(e.cnpj, e);
+          basicos.add(e.cnpj.slice(0, 8));
+        } else if (t === 'simples') {
+          guardaSim.guardar(String(v[colSim.cnpj_basico] ?? ''), [v[colSim.opcao_simples], v[colSim.opcao_mei], v[colSim.data_opcao_mei]]);
+        } else if (t === 'empresas') {
+          const capital = v[colEmp.capital_social] ?? String(v[colEmp.capital_social_str] ?? '').replace(',', '.');
+          guardaEmp.guardar(String(v[colEmp.cnpj_basico] ?? ''), [v[colEmp.razao_social], v[colEmp.natureza_juridica], v[colEmp.porte_empresa], capital]);
+        }
       }
     },
-    'estabelecimentos',
+    'estabelecimentos, empresas e Simples',
   );
   console.log(`Estabelecimentos ativos nas cidades: ${est.size} (${basicos.size} empresas); linhas grandes puladas: ${grandes}.`);
-
-  // 2ª passada: a empresa (razão social, porte, natureza jurídica, capital) e o Simples/MEI de cada estabelecimento
-  const empresas = new Map();
-  const simples = new Map();
-  await varrer(
-    T,
-    Math.min(fEmp.de, fSim.de),
-    Math.max(fEmp.ate, fSim.ate) + 1,
-    (n, b) => {
-      for (const { valores: v } of linhasDaPagina(b).linhas) {
-        const t = tabelaDaLinha(v);
-        if (t === 'simples') {
-          const b8 = String(v[colSim.cnpj_basico] ?? '');
-          if (basicos.has(b8))
-            simples.set(b8, {
-              simples: v[colSim.opcao_simples] === 'S',
-              mei: v[colSim.opcao_mei] === 'S',
-              meiDesde: data(String(v[colSim.data_opcao_mei] ?? '')),
-            });
-          continue;
-        }
-        if (t !== 'empresas') continue;
-        const b8 = String(v[colEmp.cnpj_basico] ?? '');
-        if (!basicos.has(b8)) continue;
-        const capital = v[colEmp.capital_social] ?? String(v[colEmp.capital_social_str] ?? '').replace(',', '.');
-        empresas.set(b8, {
-          razao: nomeSemCpf(String(v[colEmp.razao_social] ?? '')),
-          natureza: String(v[colEmp.natureza_juridica] ?? ''),
-          porte: String(v[colEmp.porte_empresa] ?? ''),
-          capital: Number(capital) || 0,
-        });
-      }
-    },
-    'empresas e Simples',
+  const empresas = new Map(
+    [...(await guardaEmp.filtrar(basicos))].map(([b8, [razao, natureza, porte, capital]]) => [
+      b8,
+      { razao: nomeSemCpf(razao), natureza, porte, capital: Number(capital) || 0 },
+    ]),
+  );
+  const simples = new Map(
+    [...(await guardaSim.filtrar(basicos))].map(([b8, [s, m, desde]]) => [b8, { simples: s === 'S', mei: m === 'S', meiDesde: data(desde) }]),
   );
   console.log(`Empresas: ${empresas.size}; Simples/MEI: ${simples.size}.`);
 
