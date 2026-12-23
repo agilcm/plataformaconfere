@@ -265,3 +265,15 @@ test('sócios com o CNPJ completo na frente (base nova) também são reconhecido
   assert.deepEqual(socioSemCnpj(v), v.slice(1));
   assert.equal(socioSemCnpj(v.slice(1)).length, 11);
 });
+
+test('linhas guardadas: filtra pelas chaves e mantém acentos e a última linha de cada chave', async () => {
+  const { linhasGuardadas } = await import('../scripts/cadastro-cnpj.mjs');
+  const g = linhasGuardadas('teste-guardadas');
+  for (let i = 0; i < 50000; i++) g.guardar(String(10000000 + i), [`AÇÃO É ÓTIMA ${i}`, i % 2 ? 'S' : 'N', null]);
+  g.guardar('10000007', ['ÚLTIMA\nCOM QUEBRA', 'S', 1.5]);
+  const out = await g.filtrar(new Set(['10000003', '10000007', '10049999', '99999999']));
+  assert.equal(out.size, 3);
+  assert.deepEqual(out.get('10000003'), ['AÇÃO É ÓTIMA 3', 'S', '']);
+  assert.deepEqual(out.get('10000007'), ['ÚLTIMA COM QUEBRA', 'S', '1.5']);
+  assert.deepEqual(out.get('10049999'), ['AÇÃO É ÓTIMA 49999', 'S', '']);
+});

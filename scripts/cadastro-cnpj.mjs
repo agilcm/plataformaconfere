@@ -15,7 +15,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { CIDADES_CLIENTES } from '../src/data/clientesConfig.js';
 import { chaveDaSenha, cifrar } from '../src/lib/cofre.js';
@@ -134,13 +133,33 @@ export function linhasGuardadas(nome) {
     async filtrar(chaves) {
       descarregar();
       fs.closeSync(fd);
+      // leitura em blocos de 16 MB, com memória fixa
       const out = new Map();
-      const rl = readline.createInterface({ input: fs.createReadStream(caminho), crlfDelay: Infinity });
-      for await (const linha of rl) {
-        const i = linha.indexOf('\x1f');
-        const k = linha.slice(0, i);
-        if (chaves.has(k)) out.set(k, linha.slice(i + 1).split('\x1f'));
+      const lfd = fs.openSync(caminho, 'r');
+      const bloco = Buffer.alloc(16 * 1024 * 1024);
+      let guardado = 0; // bytes de uma linha incompleta no começo do bloco (cortada no fim da leitura anterior)
+      for (;;) {
+        const n = fs.readSync(lfd, bloco, guardado, bloco.length - guardado, null);
+        const fim = guardado + n;
+        // só até a última quebra de linha, para não cortar uma letra acentuada (UTF-8) no meio
+        const corte = n ? bloco.lastIndexOf(10, fim - 1) + 1 : fim;
+        if (n && corte === 0) throw new Error('Linha maior que o bloco de leitura');
+        // cada linha é lida direto dos bytes: um pedaço de um texto grande prende o texto inteiro na memória
+        for (let p = 0; p < corte; ) {
+          let q = bloco.indexOf(10, p);
+          if (q < 0 || q > corte) q = corte;
+          const sep = bloco.indexOf(0x1f, p);
+          if (sep > p && sep < q) {
+            const k = bloco.toString('latin1', p, sep);
+            if (chaves.has(k)) out.set(k, bloco.toString('utf8', sep + 1, q).split('\x1f'));
+          }
+          p = q + 1;
+        }
+        if (!n) break;
+        bloco.copy(bloco, 0, corte, fim);
+        guardado = fim - corte;
       }
+      fs.closeSync(lfd);
       fs.unlinkSync(caminho);
       return out;
     },
