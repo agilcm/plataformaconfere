@@ -1,3 +1,4 @@
+import './lib/origem.ts';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import LicitacoesPage from './pages/LicitacoesPage.tsx';
 import './index.css';

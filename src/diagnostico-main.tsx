@@ -1,3 +1,4 @@
+import './lib/origem.ts';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import DiagnosticoPage from './pages/DiagnosticoPage.tsx';
 import './index.css';

@@ -98,8 +98,21 @@ export function headServico(slug: string) {
 }
 
 /** Tags comuns do <head> das páginas geradas no build */
-function tagsHead({ title, description, url, dados }: { title: string; description: string; url: string; dados: unknown }) {
-  const imagem = `${SITE}/images/og-image.jpg`;
+function tagsHead({
+  title,
+  description,
+  url,
+  dados,
+  imagem = `${SITE}/images/og-image.jpg`,
+  imagemAlt = EMPRESA,
+}: {
+  title: string;
+  description: string;
+  url: string;
+  dados: unknown;
+  imagem?: string;
+  imagemAlt?: string;
+}) {
   return [
     `<title>${esc(title)}</title>`,
     `<meta name="description" content="${esc(description)}" />`,
@@ -114,7 +127,7 @@ function tagsHead({ title, description, url, dados }: { title: string; descripti
     `<meta property="og:image" content="${imagem}" />`,
     '<meta property="og:image:width" content="1200" />',
     '<meta property="og:image:height" content="630" />',
-    `<meta property="og:image:alt" content="${EMPRESA}" />`,
+    `<meta property="og:image:alt" content="${esc(imagemAlt)}" />`,
     '<meta name="twitter:card" content="summary_large_image" />',
     `<meta name="twitter:title" content="${esc(title)}" />`,
     `<meta name="twitter:description" content="${esc(description)}" />`,
@@ -185,7 +198,7 @@ export function headOnde() {
 
 const DIAGNOSTICO_TITLE = 'Diagnóstico de licitações grátis por CNPJ | Ágil CM';
 const DIAGNOSTICO_DESCRICAO =
-  'Digite o CNPJ e veja em quais licitações de Minas Gerais dos últimos 12 meses sua empresa ficou do 2º ao 5º lugar, por quanto perdeu e o que fazer para vencer. Grátis e na hora.';
+  'Digite o CNPJ e veja em quais licitações de Minas Gerais dos últimos 12 meses sua empresa ficou do 2º ao 5º lugar e por quanto perdeu. Grátis e na hora.';
 
 /** <head> da página "Diagnóstico de licitações": título, descrição, canônico e dados estruturados */
 export function headDiagnostico() {
@@ -224,7 +237,14 @@ export function headDiagnostico() {
       },
     ],
   };
-  return tagsHead({ title: DIAGNOSTICO_TITLE, description: DIAGNOSTICO_DESCRICAO, url: URL_DIAGNOSTICO, dados });
+  return tagsHead({
+    title: DIAGNOSTICO_TITLE,
+    description: DIAGNOSTICO_DESCRICAO,
+    url: URL_DIAGNOSTICO,
+    dados,
+    imagem: `${SITE}/images/og-diagnostico.jpg`,
+    imagemAlt: 'Diagnóstico de licitações grátis por CNPJ: quanto sua empresa deixou de ganhar em licitações',
+  });
 }
 
 /** sitemap.xml com as páginas públicas (as áreas internas ficam de fora) */

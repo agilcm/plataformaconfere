@@ -126,7 +126,17 @@ Os dados ficam em `public/dados-eleicao/eleicoes-mg.dat` (JSON em gzip). Para at
 
 ## Contador de visitas
 
-O build inclui o Cloudflare Web Analytics (sem cookies) quando a variável `CF_WEB_ANALYTICS_TOKEN` está definida em **Settings → Secrets and variables → Actions → Variables**. Ele entra na página inicial e em Licitações; a área Privado fica de fora. Sem a variável, nada é incluído.
+O build inclui o Cloudflare Web Analytics (sem cookies) quando a variável `CF_WEB_ANALYTICS_TOKEN` está definida em **Settings → Secrets and variables → Actions → Variables**. Ele entra nas páginas públicas (início, Licitações, serviços, Onde já atuamos e Diagnóstico); Privado, Dados, Eleição e DocPref ficam de fora. Sem a variável, nada é incluído.
+
+## De onde veio o contato (divulgação)
+
+Para saber qual divulgação trouxe cada contato, use links marcados: `https://www.agilcm.com.br/?origem=instagram`,
+`.../diagnostico-licitacoes/?origem=whatsapp-grupos`, ou com UTM (`?utm_source=facebook&utm_campaign=dezembro`). Sem
+marca, vale o site de onde a pessoa clicou (Instagram, Facebook, Google…). A origem fica guardada na sessão do navegador
+e vai no fim da mensagem do WhatsApp — "(Origem: instagram)" — e no campo "Origem" do e-mail do formulário
+(`src/lib/origem.ts`). Não usa cookies nem manda nada a terceiros.
+
+A página do diagnóstico tem imagem própria para a prévia do link no WhatsApp e nas redes (`public/images/og-diagnostico.jpg`).
 
 ## Monitor de pregões (Telegram)
 

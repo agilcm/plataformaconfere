@@ -1,3 +1,4 @@
+import './lib/origem.ts';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import ServicoPage from './pages/ServicoPage.tsx';
 import { PAGINAS_SERVICO, paginaServico } from './data/paginasServico.ts';

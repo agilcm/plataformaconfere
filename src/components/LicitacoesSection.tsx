@@ -43,21 +43,37 @@ export default function LicitacoesSection({ onContact }: Props) {
               Assessoria em Licitações Públicas: sua empresa vendendo para o governo
             </h2>
             <p className="mt-4 text-lg text-slate-600 leading-relaxed">
-              Prefeituras e órgãos públicos compram de tudo, o ano inteiro. Cuidamos da burocracia, dos documentos e do pregão
-              para sua empresa disputar e vencer com segurança, dentro da Lei 14.133/2021.
+              Prefeituras e órgãos públicos compram de tudo, o ano inteiro. Cuidamos da burocracia, dos documentos e do pregão para sua empresa disputar e
+              vencer com segurança, dentro da Lei 14.133/2021.
             </p>
 
             <div className="mt-6 p-5 rounded-2xl bg-[#0F2053] text-white">
               <p className="text-base font-bold">Por que com a Ágil CM?</p>
               <p className="mt-1 text-base text-white/85 leading-relaxed">
-                Nós também vendemos para o poder público. Conhecemos na prática os editais, os portais e o que derruba uma
-                proposta.
+                Nós também vendemos para o poder público. Conhecemos na prática os editais, os portais e o que derruba uma proposta.
               </p>
             </div>
 
+            <a
+              href={ROUTES.diagnostico}
+              className="group mt-5 block p-5 rounded-2xl border-2 border-[#0E7A3F]/30 bg-[#EEF8F1] hover:border-[#0E7A3F] transition-colors"
+            >
+              <span className="inline-flex items-center gap-2 text-sm font-bold text-[#0E7A3F]">
+                <Icon name="search" className="w-4 h-4" />
+                Grátis, na hora, sem cadastro
+              </span>
+              <span className="mt-1 block text-lg font-bold text-[#0F2053]">Quanto sua empresa deixou de ganhar em licitações?</span>
+              <span className="mt-1 block text-base text-slate-700 leading-relaxed">
+                Digite o CNPJ e veja em quais licitações de Minas Gerais dos últimos 12 meses ela ficou do 2º ao 5º lugar e por quanto perdeu.
+              </span>
+              <span className="mt-2 inline-flex items-center gap-2 text-base font-bold text-[#0E7A3F] underline underline-offset-4">
+                Fazer o diagnóstico grátis
+                <Icon name="arrow" className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </a>
+
             <div className="mt-5 mb-6 p-4 rounded-2xl bg-[#F2F7FC] border border-[#0478CA]/15 text-base text-slate-700">
-              <strong className="text-[#0F2053]">Como cobramos:</strong> mensalidade fixa pela operação, mais taxa de êxito
-              sobre os contratos ganhos.
+              <strong className="text-[#0F2053]">Como cobramos:</strong> mensalidade fixa pela operação, mais taxa de êxito sobre os contratos ganhos.
             </div>
 
             <button
@@ -68,10 +84,16 @@ export default function LicitacoesSection({ onContact }: Props) {
               Quero vender para o governo
               <Icon name="arrow" className="w-5 h-5" />
             </button>
-            <a href={rotaServico('assessoria-licitacoes')} className="mt-3 inline-flex items-center gap-2 self-start text-base font-bold text-[#0369B3] hover:text-[#03609F] underline underline-offset-4">
+            <a
+              href={rotaServico('assessoria-licitacoes')}
+              className="mt-3 inline-flex items-center gap-2 self-start text-base font-bold text-[#0369B3] hover:text-[#03609F] underline underline-offset-4"
+            >
               Saiba mais sobre a assessoria em licitações
             </a>
-            <a href={ROUTES.licitacoes} className="mt-2 inline-flex items-center gap-2 self-start text-base font-bold text-[#0369B3] hover:text-[#03609F] underline underline-offset-4">
+            <a
+              href={ROUTES.licitacoes}
+              className="mt-2 inline-flex items-center gap-2 self-start text-base font-bold text-[#0369B3] hover:text-[#03609F] underline underline-offset-4"
+            >
               Ver editais abertos em MG e na Zona da Mata
             </a>
           </div>
@@ -81,7 +103,10 @@ export default function LicitacoesSection({ onContact }: Props) {
             <h3 className="text-xl font-bold text-[#0F2053] mb-5">Cuidamos de tudo, do edital ao empenho</h3>
             <ol className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
               {STEPS.map((s, i) => (
-                <li key={s.title} className="flex flex-col p-5 rounded-2xl border border-slate-200 bg-white hover:border-[#0478CA]/40 hover:shadow-md hover:shadow-[#0F2053]/5 transition-all">
+                <li
+                  key={s.title}
+                  className="flex flex-col p-5 rounded-2xl border border-slate-200 bg-white hover:border-[#0478CA]/40 hover:shadow-md hover:shadow-[#0F2053]/5 transition-all"
+                >
                   <div className="flex items-center gap-3">
                     <span className="w-10 h-10 shrink-0 rounded-xl bg-[#0478CA] text-white font-bold text-lg flex items-center justify-center font-display">
                       {i + 1}
@@ -95,7 +120,7 @@ export default function LicitacoesSection({ onContact }: Props) {
           </div>
         </div>
 
-            <div className="mt-10 grid grid-cols-1 md:grid-cols-12 gap-5">
+        <div className="mt-10 grid grid-cols-1 md:grid-cols-12 gap-5">
           <div className="md:col-span-8 p-6 rounded-2xl bg-[#F7FAFD] border border-slate-200">
             <h3 className="text-lg font-bold text-[#0F2053] mb-4">Segmentos que atendemos</h3>
             <ul className="flex flex-wrap gap-2">

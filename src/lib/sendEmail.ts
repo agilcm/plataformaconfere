@@ -4,6 +4,7 @@
 // IMPORTANTE: no primeiro envio, o FormSubmit manda um e-mail de ativação para
 // contato@agilcm.com.br. É só clicar em "Activate Form" uma vez e pronto.
 import { COMPANY_PROFILE } from '../data/servicesData.ts';
+import { origemTexto } from './origem.ts';
 
 const ENDPOINT = `https://formsubmit.co/ajax/${COMPANY_PROFILE.email}`;
 
@@ -28,6 +29,7 @@ export async function sendEmail({ subject, name, email, message, fields = {} }: 
       Nome: name,
       'E-mail': email,
       ...fields,
+      ...(origemTexto() ? { Origem: origemTexto() } : {}),
       Mensagem: message,
     }),
   });

@@ -4,13 +4,17 @@ import { COMPANY_PROFILE, whatsappLink } from '../data/servicesData.ts';
 import { WhatsAppIcon } from './ui.tsx';
 import { ROUTES } from '../lib/routes.ts';
 
+// '#ancora' = seção da home; o resto são páginas
 export const NAV_LINKS = [
   { href: '#terceirizacao', label: 'Terceirização' },
   { href: '#prefeituras', label: 'Prefeituras' },
   { href: '#rh-dp', label: 'RH e DP' },
+  { href: ROUTES.diagnostico, label: 'Diagnóstico grátis' },
+  { href: ROUTES.ondeAtuamos, label: 'Onde atuamos' },
   { href: '#simular-orcamento', label: 'Pedir Orçamento' },
   { href: '#contato', label: 'Contato' },
 ];
+const hrefNav = (base: string, href: string) => (href.startsWith('#') ? base + href : href);
 
 export const LICITACOES_PAGE = ROUTES.licitacoes;
 
@@ -140,7 +144,7 @@ export default function Header({ page = 'home' }: HeaderProps) {
           className="hidden xl:flex items-center justify-center gap-5 py-3 border-t border-slate-100 text-[14px] font-semibold text-slate-700"
         >
           {NAV_LINKS.map((l) => (
-            <a key={l.href} href={base + l.href} className="hover:text-[#0369B3] transition-colors whitespace-nowrap">
+            <a key={l.href} href={hrefNav(base, l.href)} className="hover:text-[#0369B3] transition-colors whitespace-nowrap">
               {l.label}
             </a>
           ))}
@@ -175,7 +179,7 @@ export default function Header({ page = 'home' }: HeaderProps) {
             {NAV_LINKS.map((l) => (
               <a
                 key={l.href}
-                href={base + l.href}
+                href={hrefNav(base, l.href)}
                 onClick={() => setOpen(false)}
                 className="px-2 py-3 text-lg font-semibold text-[#0F2053] border-b border-slate-100 last:border-0"
               >

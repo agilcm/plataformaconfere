@@ -56,7 +56,7 @@ export default function Footer({ page = 'home' }: { page?: 'home' | 'licitacoes'
                   Consulta CNPJ
                 </a>
               </li>
-              {NAV_LINKS.map((l) => (
+              {NAV_LINKS.filter((l) => l.href.startsWith('#')).map((l) => (
                 <li key={l.href}>
                   <a href={base + l.href} className="hover:text-white">
                     {l.label}

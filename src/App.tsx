@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import Header from './components/Header.tsx';
 import Hero from './components/Hero.tsx';
+import ProvaSocial from './components/ProvaSocial.tsx';
 import OperationalHub from './components/OperationalHub.tsx';
 import LicitacoesSection from './components/LicitacoesSection.tsx';
 import RhDpSection from './components/RhDpSection.tsx';
@@ -42,6 +43,7 @@ export default function App() {
       <Header />
       <main id="conteudo">
         <Hero />
+        <ProvaSocial />
         <OperationalHub onQuote={goToQuote} />
         <QuoteCalculator preselectedServiceId={quoteServiceId} />
         <PrefeiturasSection onContact={goToContact} />

@@ -1,3 +1,4 @@
+import './lib/origem.ts';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import OndeAtuamosPage from './pages/OndeAtuamosPage.tsx';
 import './index.css';
