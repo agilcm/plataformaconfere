@@ -53,6 +53,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Recuperar a lista anterior (para os sócios, se o Drive bloquear o arquivo por cota)
+        uses: actions/cache/restore@v4
+        with:
+          path: cnpj-problematico.bin
+          key: cnpj-problematico-${{ github.run_id }}
+          restore-keys: cnpj-problematico-
       - name: Ler a base do CNPJ da Receita e separar os CNPJs problemáticos
         run: node scripts/cnpj-problematico.mjs
         env:

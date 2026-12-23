@@ -326,6 +326,19 @@ async function daReceita() {
   }
 }
 
+/** Sócios por CNPJ básico da lista publicada antes (cnpj-problematico.bin restaurado do cache do Actions), se houver */
+async function sociosDaListaAnterior() {
+  const out = new Map();
+  if (!fs.existsSync(SAIDA)) return out;
+  try {
+    const dados = JSON.parse(zlib.gunzipSync(await decifrar(fs.readFileSync(SAIDA), await chaveDaSenha(process.env.PRIVADO_SENHA))).toString('utf8'));
+    for (const e of dados.empresas || []) if (e.socios?.length) out.set(String(e.cnpj).slice(0, 8), e.socios);
+  } catch (e) {
+    console.log(`Lista anterior ilegível (${e.message}); seguindo sem sócios.`);
+  }
+  return out;
+}
+
 /**
  * Fonte 2: o cnpj.db (a mesma base em SQLite, ~43 GB) no Google Drive, o mesmo do workflow Cadastro CNPJ, lido em
  * sequência pelo link, sem baixar inteiro. O GitHub não alcança o servidor da Receita; o Drive, sim.
@@ -410,20 +423,31 @@ async function doDrive() {
   const basicos = new Set(escolhidos.map((e) => e.basico));
   for (const b of empresas.keys()) if (!basicos.has(b)) empresas.delete(b);
   const socios = new Map();
-  await varrer(
-    T,
-    fSoc.de,
-    fSoc.ate + 1,
-    (n, b) => {
-      for (const { valores } of linhasDaPagina(b).linhas) {
-        if (tabelaDaLinha(valores) !== 'socios') continue;
-        const v = socioSemCnpj(valores);
-        if (basicos.has(String(v[0]))) juntarSocio(socios, texto(v));
-      }
-    },
-    'sócios',
-    url,
-  );
+  try {
+    await varrer(
+      T,
+      fSoc.de,
+      fSoc.ate + 1,
+      (n, b) => {
+        for (const { valores } of linhasDaPagina(b).linhas) {
+          if (tabelaDaLinha(valores) !== 'socios') continue;
+          const v = socioSemCnpj(valores);
+          if (basicos.has(String(v[0]))) juntarSocio(socios, texto(v));
+        }
+      },
+      'sócios',
+      url,
+    );
+  } catch (e) {
+    // o Drive bloqueia o arquivo por cota se ele for baixado demais; os sócios mudam pouco de um mês para o outro:
+    // usa os da lista anterior (restaurada do cache), para não perder o resto da lista nova
+    if (!e.cota) throw e;
+    const anteriores = await sociosDaListaAnterior();
+    for (const [b8, lista] of anteriores) if (basicos.has(b8)) socios.set(b8, lista);
+    console.log(
+      `::warning::O Drive bloqueou o arquivo por cota na leitura dos sócios; usados os sócios da lista anterior (${socios.size} de ${basicos.size} empresas).`,
+    );
+  }
   return { base, fonte: 'cnpj.db do Google Drive', anos, escolhidos, simples, empresas, socios, cnae, natureza, qualificacao };
 }
 
