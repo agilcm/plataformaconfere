@@ -1,0 +1,41 @@
+name: Avisos das licitações
+# Licitações Ágil pelo Telegram (scripts/avisos-licitacoes.mjs): todo dia útil às 7h17, a agenda da véspera (disputa
+# marcada, prazo do portal, entrega de pedido, ata que vence); na segunda-feira, também as atas que vencem em até 60
+# dias com saldo a pedir. Lê do site as listas cifradas com a senha das listas.
+# Segredos: PRIVADO_SENHA, TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID (os mesmos dos outros avisos).
+on:
+  schedule:
+    - cron: '17 10 * * 1-5' # 7h17 em Brasília
+  workflow_dispatch:
+    inputs:
+      semanal:
+        description: 'Mandar também o aviso das atas vencendo (como na segunda-feira)'
+        type: boolean
+        default: false
+      teste:
+        description: 'Só mandar uma mensagem de teste no Telegram'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avisos-licitacoes
+  cancel-in-progress: false
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Montar e mandar os avisos
+        run: node scripts/avisos-licitacoes.mjs ${{ inputs.semanal && '--semanal' || '' }} ${{ inputs.teste && '--teste' || '' }}
+        env:
+          PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

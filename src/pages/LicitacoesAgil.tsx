@@ -1,8 +1,12 @@
 // Licitações Ágil: a plataforma de controle das licitações da AGIL (área da equipe, atrás do login do Privado).
 //   Painel         o que fazer agora: prazos dos portais, pedidos para entregar, notas a corrigir, atas vencendo e os
 //                  e-mails a verificar (monitor de e-mail)
+//   Agenda         o que tem data: prazos e disputas dos portais, entregas de pedidos e atas que vencem
+//                  (src/lib/privado/agenda.js; aviso na véspera pelo Telegram, scripts/avisos-licitacoes.mjs)
 //   Em disputa     as licitações em andamento nos portais (AMM Licita e Licitar Digital), pelos e-mails que eles mandam
 //                  (src/lib/privado/portal.js)
+//   Antes do lance preço de referência (o que ganhou o mesmo item na Zona da Mata, prospeccao/precos.bin) e o checklist
+//                  "Vale a pena participar?" (distância, frete, prazo, amostra, ME/EPP, histórico do órgão)
 //   Licitações     um processo ganho por linha: HOMOLOGADO ou EM PROCESSO
 //   Atas e saldos  avisos (ata vencendo, ata parada, pedido atrasado), saldo das atas valendo e o que cada órgão pede
 //                  na nota
@@ -21,6 +25,10 @@ import type { Leitura as LeituraDrive } from '../lib/privado/organizar.ts';
 import { avisosDaCentral, conferirEmpenhos, ESTADOS_PREGAO, montarCentral, SITUACOES_EMPENHO, SITUACOES_ITEM } from '../lib/privado/central.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
 import { EVENTOS_PORTAL, montarDisputas } from '../lib/privado/portal.js';
+import { montarAgenda } from '../lib/privado/agenda.js';
+import { distanciaKm } from '../lib/filtrosEditais.js';
+import { consertarAcentos } from '../lib/privado/texto.js';
+import { COMPANY_PROFILE } from '../data/servicesData.ts';
 import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
 import { Cadeado, useClientesCifrados, type EstadoCofre } from './prospeccaoUi.tsx';
@@ -329,6 +337,31 @@ interface Disputa {
   situacao: 'prazo' | 'sessao' | 'andamento' | 'ganhou' | 'parado';
   link: string;
 }
+interface CustoItem {
+  chave: string;
+  custo: number;
+  fornecedor?: string;
+  data?: string;
+}
+interface CustosDados {
+  versao: number;
+  atualizadoEm: string;
+  itens: CustoItem[];
+}
+type MapaCustos = Map<string, CustoItem>;
+interface PrecosDados {
+  versao: number;
+  atualizadoEm: string;
+  desde: string;
+  ate: string;
+  abrangencia: string;
+  /** [órgão, município, data, portal, id, modalidade] */
+  licitacoes: [string, string, string, string, string, string][];
+  /** [razão social, cidade, porte] */
+  empresas: [string, string, string][];
+  /** [licitação, descrição, valor unitário, quantidade, vencedora, participantes] */
+  itens: [number, string, number, number | null, number, number | null][];
+}
 interface AlertasDados {
   versao: number;
   atualizadoEm: string;
@@ -554,7 +587,7 @@ function comparar(a: string | number | null | undefined, b: string | number | nu
   return dir === 'asc' ? r : -r;
 }
 
-type Aba = 'painel' | 'disputa' | 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'pasta';
+type Aba = 'painel' | 'agenda' | 'disputa' | 'lance' | 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'pasta';
 
 export default function LicitacoesAgil() {
   const [leitura, setLeitura] = useState<Leitura | null>(null);
@@ -568,6 +601,9 @@ export default function LicitacoesAgil() {
   const cofreControle = useClientesCifrados<ControleDados>('controle');
   const cofreEmpenhos = useClientesCifrados<EmpenhosDados>('empenhos');
   const cofreAlertas = useClientesCifrados<AlertasDados>('alertas');
+  const cofrePrecos = useClientesCifrados<PrecosDados>('precos');
+  const cofreCustos = useClientesCifrados<CustosDados>('custos');
+  const custos: MapaCustos = useMemo(() => new Map((cofreCustos.dados?.itens || []).map((c) => [c.chave, c])), [cofreCustos.dados]);
   const listas: Listas = {
     notas: cofreNotas,
     pedidos: cofrePedidos,
@@ -584,6 +620,10 @@ export default function LicitacoesAgil() {
       const r = await fetch(`${import.meta.env.BASE_URL}privado/leitura.json?t=${Date.now()}`, { cache: 'no-store' });
       if (!r.ok) throw new Error(String(r.status));
       const l = (await r.json()) as Leitura;
+      for (const p of l.resultado.processos) {
+        p.objeto = consertarAcentos(p.objeto);
+        for (const it of p.itens) it.descricao = consertarAcentos(it.descricao);
+      }
       setLeitura(l);
       salvarHistorico(l.resultado.processos, (p: Processo) => vigencia(p).situacao);
     } catch {
@@ -643,7 +683,13 @@ export default function LicitacoesAgil() {
     return avisos.filter((a) => !a.pedido || !porId.has(a.pedido) || !notaProvavelDe(porId.get(a.pedido) as Pedido, provaveis));
   }, [avisos, pedidos, provaveis]);
   const resumo = useMemo(() => resumoDoPainel(processos, central, notas, conferencia), [processos, central, notas, conferencia]);
+  const reequilibrio = useMemo(() => itensParaReequilibrio(processos, central, custos), [processos, central, custos]);
   const pedidosAbertos = resolver.abertos.length;
+  const agenda = useMemo(
+    () => montarAgenda({ disputas, pedidos: pedidos.filter((pd) => !notaProvavelDe(pd, provaveis)), central, processos }) as ItemAgenda[],
+    [disputas, pedidos, provaveis, central, processos],
+  );
+  const agendaSemana = agenda.filter((e) => e.atrasado || new Date(e.data).getTime() - Date.now() < 7 * 864e5).length;
   const urgentes = avisosVisiveis.filter((a) => a.nivel === 'alto').length;
   const prazosAbertos = disputas.filter((d) => d.situacao === 'prazo').length;
   const disputasAtivas = disputas.filter((d) => d.situacao === 'prazo' || d.situacao === 'sessao' || d.situacao === 'andamento').length;
@@ -658,9 +704,11 @@ export default function LicitacoesAgil() {
 
   const abas: [Aba, string, string, string | number | null][] = [
     ['painel', 'Painel', 'chart', prazosAbertos + resolver.abertos.length + resolver.empenhos.length + resolver.novos || null],
+    ['agenda', 'Agenda', 'calendar', agendaSemana || null],
     ['disputa', 'Em disputa', 'gavel', disputasAtivas || null],
+    ['lance', 'Antes do lance', 'calc', null],
     ['inicial', 'Licitações', 'doc', numeros.licitacoes],
-    ['acompanhamento', 'Atas e saldos', 'calendar', urgentes || null],
+    ['acompanhamento', 'Atas e saldos', 'bank', urgentes || null],
     ['itens', 'Itens', 'box', numeros.itens],
     ['pedidos', 'Pedidos', 'clock', pedidosAbertos || null],
     ['notas', 'Notas', 'receipt', resumo.notasCorrigir || null],
@@ -724,11 +772,11 @@ export default function LicitacoesAgil() {
                 aria-selected={aba === id}
                 aria-controls={`painel-${id}`}
                 onClick={() => setAba(id)}
-                className={`flex-1 min-w-[8rem] inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[15px] font-bold cursor-pointer whitespace-nowrap ${
+                className={`flex-1 min-w-[7.5rem] inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[15px] font-bold cursor-pointer whitespace-nowrap ${
                   aba === id ? 'bg-white text-[#0F2053] shadow-sm' : 'text-slate-600 hover:text-[#0F2053]'
                 }`}
               >
-                <Icon name={icone} className="w-5 h-5" />
+                <Icon name={icone} className="w-5 h-5 shrink-0" />
                 {label}
                 {n != null && (
                   <span
@@ -736,7 +784,7 @@ export default function LicitacoesAgil() {
                       (id === 'painel' && (prazosAbertos || resolver.abertos.some((pd) => central?.pedidos.get(pd.id)?.situacao === 'atrasado'))) ||
                       id === 'acompanhamento'
                         ? 'bg-red-100 text-red-800'
-                        : ['painel', 'disputa', 'pasta', 'pedidos', 'notas'].includes(id)
+                        : ['painel', 'agenda', 'disputa', 'pasta', 'pedidos', 'notas'].includes(id)
                           ? 'bg-amber-100 text-amber-900'
                           : 'bg-slate-100 text-slate-600'
                     }`}
@@ -752,6 +800,7 @@ export default function LicitacoesAgil() {
             {aba === 'painel' && (
               <Painel
                 resumo={resumo}
+                reequilibrio={reequilibrio}
                 disputas={disputas}
                 resolver={resolver}
                 listas={listas}
@@ -762,7 +811,9 @@ export default function LicitacoesAgil() {
                 marcarVisto={marcarVisto}
               />
             )}
+            {aba === 'agenda' && <Agenda agenda={agenda} verPedido={verPedido} verItens={verItens} irPara={setAba} />}
             {aba === 'disputa' && <EmDisputa disputas={disputas} listas={listas} verItens={verItens} />}
+            {aba === 'lance' && <AntesDoLance precos={cofrePrecos} processos={processos} notas={notas} central={central} />}
             {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} />}
             {aba === 'acompanhamento' && (
               <Acompanhamento
@@ -770,6 +821,7 @@ export default function LicitacoesAgil() {
                 central={central}
                 avisos={avisosVisiveis}
                 abertos={resolver.abertos}
+                custos={custos}
                 listas={listas}
                 pedidos={pedidos}
                 verItens={verItens}
@@ -777,7 +829,14 @@ export default function LicitacoesAgil() {
               />
             )}
             {aba === 'itens' && (
-              <ItensGanhos processos={processos} processo={processoItens} limparProcesso={() => setProcessoItens('')} central={central} listas={listas} />
+              <ItensGanhos
+                processos={processos}
+                processo={processoItens}
+                limparProcesso={() => setProcessoItens('')}
+                central={central}
+                listas={listas}
+                custos={custos}
+              />
             )}
             {aba === 'pedidos' && (
               <Pedidos
@@ -1178,12 +1237,14 @@ function ItensGanhos({
   limparProcesso,
   central,
   listas,
+  custos,
 }: {
   processos: Processo[];
   processo: string;
   limparProcesso: () => void;
   central: Central | null;
   listas: Listas;
+  custos: MapaCustos;
 }) {
   const [busca, setBusca] = useState('');
   const [situacao, setSituacao] = useState<'' | Situacao>('');
@@ -1369,7 +1430,10 @@ function ItensGanhos({
                   <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
                     {qtd(it.quantidade)} {it.medida}
                   </td>
-                  <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">{moeda(it.unitario)}</td>
+                  <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
+                    {moeda(it.unitario)}
+                    <CustoDoItem custo={custos.get(chaveDoItem(p, it))} unitario={it.unitario} />
+                  </td>
                   <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap font-semibold">{moeda(it.subtotal)}</td>
                   <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
                     {c ? (
@@ -1927,6 +1991,7 @@ function Acompanhamento({
   central,
   avisos,
   abertos,
+  custos,
   listas,
   pedidos,
   verItens,
@@ -1937,6 +2002,7 @@ function Acompanhamento({
   avisos: AvisoCentral[];
   /** pedidos sem nota (os mesmos do painel) */
   abertos: Pedido[];
+  custos: MapaCustos;
   listas: Listas;
   pedidos: Pedido[];
   verItens: (chave: string) => void;
@@ -2078,6 +2144,11 @@ function Acompanhamento({
                 <Cabecalho id="ultima" ordem={ordem} ordenar={ordenar}>
                   Último movimento
                 </Cabecalho>
+                {custos.size > 0 && (
+                  <th scope="col" className="p-3 text-right" title="Lucro previsto: (preço da ata − custo) × quantidade ganha, nos itens com custo na planilha">
+                    Margem
+                  </th>
+                )}
                 <th scope="col" className="p-3">
                   <span className="sr-only">Ações</span>
                 </th>
@@ -2107,6 +2178,11 @@ function Acompanhamento({
                     {c.ultima ? dataBR(c.ultima) : <span className="text-slate-400">nenhum</span>}
                     {c.diasSemPedido != null && <span className="block text-xs text-slate-500">há {c.diasSemPedido} dias</span>}
                   </td>
+                  {custos.size > 0 && (
+                    <td className="p-3 text-right tabular-nums whitespace-nowrap">
+                      <MargemDoProcesso m={margemDoProcesso(p, custos)} />
+                    </td>
+                  )}
                   <td className="p-3">
                     <button
                       type="button"
@@ -2216,6 +2292,7 @@ const linkDoEmail = (a: Alerta) => a.link || (a.conversa ? `https://mail.google.
 
 function Painel({
   resumo,
+  reequilibrio,
   disputas,
   resolver,
   listas,
@@ -2226,6 +2303,7 @@ function Painel({
   marcarVisto,
 }: {
   resumo: ResumoPainel;
+  reequilibrio: Reequilibrio[];
   disputas: Disputa[];
   resolver: AResolverDados;
   listas: Listas;
@@ -2341,6 +2419,37 @@ function Painel({
         </div>
       )}
 
+      {reequilibrio.length > 0 && (
+        <div className={`${cartao} border-red-300`}>
+          <h2 className="text-xl font-bold font-display text-[#0F2053]">Custo acima do preço da ata</h2>
+          <p className="mt-1 text-[15px] text-slate-600">
+            Nestes itens o custo que está na planilha de custos já passou do preço registrado. Dá para pedir ao órgão o reequilíbrio econômico-financeiro: a
+            carta sai pronta, é só conferir, assinar e juntar as notas de compra e as cotações.
+          </p>
+          <ul className="mt-3 divide-y divide-slate-100">
+            {reequilibrio.map((r) => (
+              <li key={r.p.chave} className="py-3 flex flex-wrap items-start justify-between gap-3">
+                <span className="min-w-[16rem] flex-1">
+                  <strong className="text-[15px] text-[#0F2053]">
+                    {r.p.orgao} · {rotuloProcesso(r.p.processo)}
+                  </strong>
+                  {r.itens.map(({ it, custo }) => (
+                    <span key={`${it.lote}-${it.descricao}`} className="block text-sm text-slate-700">
+                      Lote {it.lote}: {it.descricao.slice(0, 70)}
+                      {it.descricao.length > 70 ? '…' : ''} · ata {moeda(it.unitario)} · custo {moeda(custo.custo)} (
+                      <strong className="text-red-700">+{Math.round(((custo.custo - (it.unitario || 0)) / (it.unitario || 1)) * 1000) / 10}%</strong>)
+                    </span>
+                  ))}
+                </span>
+                <button type="button" onClick={() => abrirCartaReequilibrio(r)} className={`${botao} bg-[#0F2053] text-white hover:bg-[#0478CA]`}>
+                  Carta de reequilíbrio
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {resumo.vencendo.length > 0 && (
         <div className={cartao}>
           <h2 className="text-xl font-bold font-display text-[#0F2053]">Atas vencendo com saldo</h2>
@@ -2368,6 +2477,672 @@ function Painel({
       <AResolver r={resolver} listas={listas} central={central} verPedido={verPedido} marcarVisto={marcarVisto} />
     </section>
   );
+}
+
+// ---------------------------------------------------------------- Agenda
+
+interface ItemAgenda {
+  data: string;
+  dia: string;
+  tipo: 'prazo' | 'disputa' | 'entrega' | 'ata';
+  titulo: string;
+  detalhe: string;
+  orgao: string;
+  processo: string;
+  chave: string;
+  link: string;
+  atrasado: boolean;
+}
+const TIPO_AGENDA: Record<ItemAgenda['tipo'], [string, string]> = {
+  prazo: ['Prazo no portal', 'bg-red-100 text-red-800'],
+  disputa: ['Disputa', 'bg-sky-100 text-sky-900'],
+  entrega: ['Entrega', 'bg-amber-100 text-amber-900'],
+  ata: ['Ata vence', 'bg-violet-100 text-violet-800'],
+};
+const DIAS_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const hojeBrasilia = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+
+function Agenda({
+  agenda,
+  verPedido,
+  verItens,
+  irPara,
+}: {
+  agenda: ItemAgenda[];
+  verPedido: (id: string) => void;
+  verItens: (chave: string) => void;
+  irPara: (a: Aba) => void;
+}) {
+  const [tipo, setTipo] = useState<'' | ItemAgenda['tipo']>('');
+  const hoje = hojeBrasilia();
+  const amanha = new Date(Date.parse(`${hoje}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
+  const lista = agenda.filter((e) => !tipo || e.tipo === tipo);
+  const grupos = new Map<string, ItemAgenda[]>();
+  for (const e of lista) {
+    const k = e.atrasado ? 'atrasado' : e.dia < hoje ? 'passou' : e.dia;
+    if (k === 'passou') continue;
+    grupos.set(k, [...(grupos.get(k) || []), e]);
+  }
+  const titulo = (k: string) =>
+    k === 'atrasado' ? 'Atrasado' : k === hoje ? 'Hoje' : k === amanha ? 'Amanhã' : `${DIAS_SEMANA[new Date(`${k}T12:00:00Z`).getUTCDay()]}, ${dataBR(k)}`;
+  return (
+    <section aria-label="Agenda" className="space-y-4">
+      <div className={cartao}>
+        <h2 className="text-xl font-bold font-display text-[#0F2053]">Agenda das licitações</h2>
+        <p className="mt-1 text-[15px] text-slate-600">
+          Tudo que tem data: prazos e disputas que os portais avisam por e-mail, entregas dos pedidos sem nota e atas que vencem com saldo. Nos dias úteis às
+          7h17 chega no Telegram o que é de amanhã (na sexta, até segunda) e, na segunda-feira, as atas que vencem em até 60 dias com saldo.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo de compromisso">
+        {[['', 'Tudo'] as const, ...Object.entries(TIPO_AGENDA).map(([k, [n]]) => [k, n] as const)].map(([k, rotulo]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={tipo === k}
+            onClick={() => setTipo(k as typeof tipo)}
+            className={`px-3.5 py-2 rounded-full text-sm font-semibold border cursor-pointer ${
+              tipo === k ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0F2053]'
+            }`}
+          >
+            {rotulo} ·{' '}
+            {k ? agenda.filter((e) => e.tipo === k && (e.atrasado || e.dia >= hoje)).length : agenda.filter((e) => e.atrasado || e.dia >= hoje).length}
+          </button>
+        ))}
+      </div>
+      {!grupos.size && <p className={`${cartao} text-slate-600`}>Nada marcado.</p>}
+      {[...grupos].map(([k, itens]) => (
+        <div key={k} className={`${cartao} ${k === 'atrasado' ? 'border-red-300' : k === hoje || k === amanha ? 'border-[#0478CA]/40' : ''}`}>
+          <h3 className={`text-lg font-bold ${k === 'atrasado' ? 'text-red-700' : 'text-[#0F2053]'}`}>{titulo(k)}</h3>
+          <ul className="mt-2 divide-y divide-slate-100">
+            {itens.map((e) => {
+              const [rotulo, cor] = TIPO_AGENDA[e.tipo];
+              const h = /T12:00:00-03:00$/.test(e.data) ? '' : new Date(e.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+              return (
+                <li key={`${e.tipo}|${e.data}|${e.chave}|${e.titulo}`} className="py-2.5 flex flex-wrap items-start justify-between gap-3">
+                  <span className="min-w-[16rem] flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      {h && <span className="tabular-nums font-bold text-[#0F2053]">{h}</span>}
+                      <span className={`px-2 py-0.5 rounded-lg text-xs font-bold ${cor}`}>{rotulo}</span>
+                      <strong className="text-[15px] text-[#0F2053]">{e.titulo}</strong>
+                      {k === 'atrasado' && <span className="text-xs font-bold text-red-700">desde {dataBR(e.dia)}</span>}
+                    </span>
+                    <span className="mt-0.5 block text-sm text-slate-700">
+                      {e.orgao}
+                      {e.processo ? ` · ${e.processo}` : ''}
+                      {e.detalhe ? ` · ${e.detalhe}` : ''}
+                    </span>
+                  </span>
+                  <span className="flex gap-3 text-sm">
+                    {e.tipo === 'entrega' && (
+                      <button type="button" onClick={() => verPedido(e.chave)} className="font-bold text-[#0369B3] underline cursor-pointer">
+                        Ver o pedido
+                      </button>
+                    )}
+                    {e.tipo === 'ata' && (
+                      <button type="button" onClick={() => verItens(e.chave)} className="font-bold text-[#0369B3] underline cursor-pointer">
+                        Ver os itens
+                      </button>
+                    )}
+                    {(e.tipo === 'prazo' || e.tipo === 'disputa') && (
+                      <>
+                        {e.link && (
+                          <a href={e.link} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
+                            Abrir
+                          </a>
+                        )}
+                        <button type="button" onClick={() => irPara('disputa')} className="font-bold text-[#0369B3] underline cursor-pointer">
+                          Ver a disputa
+                        </button>
+                      </>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- Antes do lance (preço de referência e vale a pena?)
+
+const ASTOLFO_DUTRA = '3104601';
+const mediana = (v: number[]) => {
+  if (!v.length) return 0;
+  const o = [...v].sort((a, b) => a - b);
+  const m = Math.floor(o.length / 2);
+  return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2;
+};
+const precoUnit = (v: number) =>
+  v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: v < 1 ? 4 : 2 });
+
+function AntesDoLance({ precos, processos, notas, central }: { precos: Cofre<PrecosDados>; processos: Processo[]; notas: Nota[]; central: Central | null }) {
+  const [vista, setVista] = useState<'preco' | 'vale'>('preco');
+  return (
+    <section aria-label="Antes do lance" className="space-y-4">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Ferramenta">
+        {(
+          [
+            ['preco', 'Preço de referência'],
+            ['vale', 'Vale a pena participar?'],
+          ] as const
+        ).map(([k, rotulo]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={vista === k}
+            onClick={() => setVista(k)}
+            className={`px-4 py-2.5 rounded-xl text-[15px] font-bold border-2 cursor-pointer ${
+              vista === k ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-200 text-[#0F2053] hover:border-[#0478CA]'
+            }`}
+          >
+            {rotulo}
+          </button>
+        ))}
+      </div>
+      {vista === 'preco' ? <PrecoReferencia precos={precos} processos={processos} /> : <ValeAPena processos={processos} notas={notas} central={central} />}
+    </section>
+  );
+}
+
+function PrecoReferencia({ precos, processos }: { precos: Cofre<PrecosDados>; processos: Processo[] }) {
+  const [busca, setBusca] = useState('');
+  const [meses, setMeses] = useState(12);
+  const [cidade, setCidade] = useState('');
+  const dados = precos.dados;
+  const normal = useMemo(() => (dados ? dados.itens.map((it) => semAcento(it[1])) : []), [dados]);
+  const palavras = semAcento(busca)
+    .split(/[^a-z0-9,.]+/)
+    .filter((w) => w.length >= 2);
+  const corte = new Date(Date.now() - meses * 30.4 * 864e5).toISOString().slice(0, 10);
+  const achados = useMemo(() => {
+    if (!dados || !palavras.length) return [];
+    const out: { it: PrecosDados['itens'][number]; lic: PrecosDados['licitacoes'][number] }[] = [];
+    dados.itens.forEach((it, i) => {
+      if (!palavras.every((w) => normal[i].includes(w))) return;
+      const lic = dados.licitacoes[it[0]];
+      if (!lic || lic[2] < corte || (cidade && lic[1] !== cidade)) return;
+      out.push({ it, lic });
+    });
+    return out.sort((a, b) => b.lic[2].localeCompare(a.lic[2]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dados, normal, palavras.join(' '), corte, cidade]);
+  const valores = achados.map((x) => x.it[2]);
+  const cidades = useMemo(() => [...new Set(achados.map((x) => x.lic[1]))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [achados]);
+  // o que a própria Ágil ganhou com a mesma descrição
+  const meus = useMemo(() => {
+    if (!palavras.length) return [];
+    return processos
+      .flatMap((p) => p.itens.map((it) => ({ p, it })))
+      .filter(({ it }) => palavras.every((w) => semAcento(it.descricao).includes(w)))
+      .sort((a, b) => String(b.p.dataHomologacao || b.p.dataTermo || '').localeCompare(String(a.p.dataHomologacao || a.p.dataTermo || '')));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [processos, palavras.join(' ')]);
+  return (
+    <div className="space-y-4">
+      <div className={cartao}>
+        <h2 className="text-xl font-bold font-display text-[#0F2053]">Preço de referência</h2>
+        <p className="mt-1 text-[15px] text-slate-600">
+          Quanto ganhou o mesmo item nas licitações da Zona da Mata (resultado registrado no PNCP e atas do Portal de Compras Públicas), para não dar lance
+          baixo nem alto demais. Escreva as palavras do item, como "arroz 5kg" ou "papel a4".
+          {dados && (
+            <>
+              {' '}
+              Base com {dados.itens.length.toLocaleString('pt-BR')} itens ganhos em {dados.licitacoes.length.toLocaleString('pt-BR')} licitações, de{' '}
+              {dataBR(dados.desde)} a {dataBR(dados.ate)}.
+            </>
+          )}
+        </p>
+      </div>
+      <div className="flex flex-col lg:flex-row gap-3">
+        <div className="flex-1">
+          <Busca valor={busca} mudar={setBusca} rotulo="Palavras do item (ex.: arroz 5kg)" />
+        </div>
+        <select aria-label="Período" value={meses} onChange={(e) => setMeses(Number(e.target.value))} className={seletor}>
+          <option value={12}>Últimos 12 meses</option>
+          <option value={6}>Últimos 6 meses</option>
+          <option value={3}>Últimos 3 meses</option>
+        </select>
+        <select aria-label="Cidade" value={cidade} onChange={(e) => setCidade(e.target.value)} className={seletor}>
+          <option value="">Todas as cidades</option>
+          {cidades.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </div>
+      {precos.estado === 'sem' && (
+        <p className={`${cartao} text-slate-600`}>A base de preços está sendo montada pela atualização completa do PNCP e aparece aqui quando ela terminar.</p>
+      )}
+      {(precos.estado === 'bloqueado' || precos.estado === 'senha') && <Cadeado estado={precos.estado} oQue="A base de preços" />}
+      {palavras.length > 0 && dados && (
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          {(
+            [
+              ['Vitórias achadas', valores.length.toLocaleString('pt-BR')],
+              ['Menor preço', valores.length ? precoUnit(Math.min(...valores)) : '—'],
+              ['Mediana', valores.length ? precoUnit(mediana(valores)) : '—'],
+              ['Média', valores.length ? precoUnit(valores.reduce((s, v) => s + v, 0) / valores.length) : '—'],
+              ['Maior preço', valores.length ? precoUnit(Math.max(...valores)) : '—'],
+            ] as const
+          ).map(([k, v]) => (
+            <div key={k} className="p-4 rounded-2xl bg-white border border-slate-200">
+              <p className="text-sm text-slate-500">{k}</p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-[#0F2053]">{v}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      {palavras.length > 0 && meus.length > 0 && (
+        <div className={cartao}>
+          <h3 className="text-lg font-bold text-[#0F2053]">O que a Ágil já ganhou</h3>
+          <ul className="mt-2 divide-y divide-slate-100 text-sm">
+            {meus.slice(0, 12).map(({ p, it }, i) => (
+              <li key={`${p.chave}-${i}`} className="py-2 flex flex-wrap justify-between gap-3">
+                <span className="min-w-[16rem] flex-1">
+                  <span className="block text-slate-800">{it.descricao}</span>
+                  <span className="block text-slate-500">
+                    {p.orgao} · {rotuloProcesso(p.processo)} · {dataBR(dataDoTermo(p) || '')}
+                  </span>
+                </span>
+                <span className="tabular-nums font-bold text-[#0F2053] whitespace-nowrap">
+                  {precoUnit(it.unitario || 0)} <span className="font-normal text-slate-500">× {qtd(it.quantidade)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {palavras.length > 0 && dados && (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-left text-slate-600">
+              <tr>
+                <th className="p-3">Data</th>
+                <th className="p-3">Item</th>
+                <th className="p-3 text-right">Preço unitário</th>
+                <th className="p-3 text-right">Qtd.</th>
+                <th className="p-3">Órgão</th>
+                <th className="p-3">Quem ganhou</th>
+              </tr>
+            </thead>
+            <tbody>
+              {achados.slice(0, 150).map(({ it, lic }, i) => {
+                const emp = dados.empresas[it[4]];
+                return (
+                  <tr key={i} className="border-t border-slate-100 align-top">
+                    <td className="p-3 tabular-nums whitespace-nowrap">{dataBR(lic[2])}</td>
+                    <td className="p-3 min-w-[18rem]">{it[1]}</td>
+                    <td className="p-3 text-right tabular-nums font-bold text-[#0F2053] whitespace-nowrap">{precoUnit(it[2])}</td>
+                    <td className="p-3 text-right tabular-nums">{it[3] != null ? qtd(it[3]) : '—'}</td>
+                    <td className="p-3 min-w-[12rem]">
+                      {lic[0]}
+                      <span className="block text-xs text-slate-500">
+                        {lic[1]} · {lic[3]}
+                      </span>
+                    </td>
+                    <td className="p-3 min-w-[12rem]">
+                      {emp?.[0] || '—'}
+                      <span className="block text-xs text-slate-500">
+                        {[emp?.[1], emp?.[2], it[5] ? `${it[5]} na disputa` : ''].filter(Boolean).join(' · ')}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!achados.length && (
+                <tr>
+                  <td colSpan={6} className="p-4 text-slate-600">
+                    Nenhum item ganho com essas palavras no período. Tente menos palavras ("arroz" em vez de "arroz tipo 1 5kg").
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          {achados.length > 150 && <p className="p-3 text-sm text-slate-500">Mostrando os 150 mais recentes de {achados.length.toLocaleString('pt-BR')}.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SimNao({ v, mudar, opcoes }: { v: string; mudar: (x: never) => void; opcoes: [string, string][] }) {
+  return (
+    <span className="flex flex-wrap gap-2">
+      {opcoes.map(([k, r]) => (
+        <button
+          key={k}
+          type="button"
+          aria-pressed={v === k}
+          onClick={() => mudar(k as never)}
+          className={`px-3 py-2 rounded-lg text-sm font-semibold border cursor-pointer ${v === k ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700'}`}
+        >
+          {r}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+interface Avaliacao {
+  em: string;
+  cidade: string;
+  valor: number;
+  veredito: string;
+  margemLiquida: number;
+}
+const AVALIACOES = 'agilcm:vale-a-pena';
+function ValeAPena({ processos, notas, central }: { processos: Processo[]; notas: Nota[]; central: Central | null }) {
+  const [geo, setGeo] = useState<{ coords: Record<string, [number, number]>; cidades: [string, string][] } | null>(null);
+  const [cidade, setCidade] = useState('');
+  const [valor, setValor] = useState('');
+  const [entregas, setEntregas] = useState('4');
+  const [porKm, setPorKm] = useState('2,00');
+  const [prazo, setPrazo] = useState('');
+  const [amostra, setAmostra] = useState<'' | 'sim' | 'nao'>('');
+  const [exclusivo, setExclusivo] = useState<'' | 'sim' | 'nao'>('');
+  const [margem, setMargem] = useState('15');
+  const [paga, setPaga] = useState<'' | 'sim' | 'nao' | 'nao-sei'>('');
+  const [salvas, setSalvas] = useState<Avaliacao[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(AVALIACOES) || '[]') as Avaliacao[];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    import('../data/coordenadasMunicipios.js').then((m) =>
+      setGeo({ coords: m.COORDS as unknown as Record<string, [number, number]>, cidades: m.CIDADES_MG as [string, string][] }),
+    );
+  }, []);
+  const num = (s: string) => Number(String(s).replace(/\./g, '').replace(',', '.')) || 0;
+  const ibge = geo?.cidades.find(([n]) => semAcento(n) === semAcento(cidade))?.[1];
+  const reta = geo && ibge ? (distanciaKm(geo.coords[ASTOLFO_DUTRA], geo.coords[ibge]) as number | null) : null;
+  const km = reta != null ? Math.round(reta * 1.25) : null;
+  const vValor = num(valor);
+  const frete = km != null ? km * 2 * Math.max(1, num(entregas)) * num(porKm) : 0;
+  const fretePct = vValor > 0 ? (frete / vValor) * 100 : 0;
+  const margemLiquida = num(margem) - fretePct;
+  // histórico da Ágil com órgãos da cidade
+  const daCidade = useMemo(() => {
+    if (!cidade) return null;
+    const c = semAcento(cidade);
+    const ps = processos.filter((p) => semAcento(p.orgao).endsWith(c) || semAcento(p.orgao).includes(` ${c}`));
+    const ns = notas.filter((n) => semAcento(n.orgao || '').includes(c));
+    const atrasos = ps.reduce((s, p) => s + (central?.processos.get(p.chave)?.acima ? 1 : 0), 0);
+    return { licitacoes: ps.length, ganho: soma(ps, (p) => p.valorAgil), notas: ns.length, faturado: soma(ns, (n) => n.total), atrasos };
+  }, [cidade, processos, notas, central]);
+  const alertas: string[] = [];
+  const pontos: string[] = [];
+  if (km != null && km > 250) alertas.push(`fica longe: cerca de ${km} km de estrada`);
+  if (num(prazo) > 0 && num(prazo) < 5 && km != null && km > 150) alertas.push(`prazo de entrega curto (${num(prazo)} dias) para a distância`);
+  if (amostra === 'sim' && km != null && km > 200) alertas.push('pede amostra e fica longe (custo e tempo de levar)');
+  if (paga === 'nao') alertas.push('o órgão não costuma pagar em dia');
+  if (exclusivo === 'sim') pontos.push('exclusivo para ME/EPP: menos concorrência');
+  if (daCidade && daCidade.notas > 0) pontos.push(`a Ágil já forneceu na cidade (${daCidade.notas} notas, ${moeda(daCidade.faturado)})`);
+  const veredito =
+    !vValor || km == null
+      ? ''
+      : margemLiquida < 3 || paga === 'nao'
+        ? 'Não vale a pena'
+        : margemLiquida < 8 || alertas.length
+          ? 'Avaliar com cuidado'
+          : 'Vale a pena';
+  const corVeredito =
+    veredito === 'Vale a pena'
+      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+      : veredito === 'Avaliar com cuidado'
+        ? 'bg-amber-50 border-amber-300 text-amber-900'
+        : 'bg-red-50 border-red-300 text-red-900';
+  const salvar = () => {
+    const nova = [{ em: new Date().toISOString(), cidade, valor: vValor, veredito, margemLiquida: Math.round(margemLiquida * 10) / 10 }, ...salvas].slice(
+      0,
+      30,
+    );
+    setSalvas(nova);
+    try {
+      localStorage.setItem(AVALIACOES, JSON.stringify(nova));
+    } catch {
+      /* sem armazenamento */
+    }
+  };
+  const campo = 'w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-[15px] focus:outline-none focus:border-[#0478CA]';
+  return (
+    <div className="grid lg:grid-cols-[1fr_22rem] gap-4">
+      <div className={`${cartao} space-y-4`}>
+        <div>
+          <h2 className="text-xl font-bold font-display text-[#0F2053]">Vale a pena participar?</h2>
+          <p className="mt-1 text-[15px] text-slate-600">
+            Preencha o que o edital diz. A distância é calculada de Astolfo Dutra (linha reta × 1,25, perto do que se roda na estrada) e o frete conta ida e
+            volta em cada entrega.
+          </p>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <label className="block">
+            <span className="text-sm font-bold text-slate-700">Cidade do órgão</span>
+            <input list="cidades-mg" value={cidade} onChange={(e) => setCidade(e.target.value)} placeholder="Ex.: Ubá" className={`mt-1 ${campo}`} />
+            <datalist id="cidades-mg">
+              {geo?.cidades.map(([n]) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
+            {km != null && <span className="mt-1 block text-sm text-slate-600">≈ {km.toLocaleString('pt-BR')} km de estrada</span>}
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold text-slate-700">Valor que vai disputar (R$)</span>
+            <input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Ex.: 25.000" className={`mt-1 ${campo}`} />
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold text-slate-700">Entregas previstas</span>
+            <input inputMode="numeric" value={entregas} onChange={(e) => setEntregas(e.target.value)} className={`mt-1 ${campo}`} />
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold text-slate-700">Custo do frete por km rodado (R$)</span>
+            <input inputMode="decimal" value={porKm} onChange={(e) => setPorKm(e.target.value)} className={`mt-1 ${campo}`} />
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold text-slate-700">Prazo de entrega (dias)</span>
+            <input inputMode="numeric" value={prazo} onChange={(e) => setPrazo(e.target.value)} placeholder="Ex.: 5" className={`mt-1 ${campo}`} />
+          </label>
+          <label className="block">
+            <span className="text-sm font-bold text-slate-700">Margem que você colocaria no preço (%)</span>
+            <input inputMode="decimal" value={margem} onChange={(e) => setMargem(e.target.value)} className={`mt-1 ${campo}`} />
+          </label>
+        </div>
+        <div className="grid sm:grid-cols-3 gap-4">
+          <div>
+            <p className="text-sm font-bold text-slate-700 mb-1">Pede amostra?</p>
+            <SimNao
+              v={amostra}
+              mudar={setAmostra}
+              opcoes={[
+                ['sim', 'Sim'],
+                ['nao', 'Não'],
+              ]}
+            />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-slate-700 mb-1">Exclusivo para ME/EPP?</p>
+            <SimNao
+              v={exclusivo}
+              mudar={setExclusivo}
+              opcoes={[
+                ['sim', 'Sim'],
+                ['nao', 'Não'],
+              ]}
+            />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-slate-700 mb-1">O órgão paga em dia?</p>
+            <SimNao
+              v={paga}
+              mudar={setPaga}
+              opcoes={[
+                ['sim', 'Sim'],
+                ['nao', 'Não'],
+                ['nao-sei', 'Não sei'],
+              ]}
+            />
+          </div>
+        </div>
+      </div>
+      <div className="space-y-4">
+        <div className={`p-5 rounded-2xl border-2 ${veredito ? corVeredito : 'bg-white border-slate-200 text-slate-600'}`}>
+          <p className="text-sm font-bold uppercase tracking-wide opacity-80">Resultado</p>
+          <p className="mt-1 text-2xl font-bold font-display">{veredito || 'Preencha a cidade e o valor'}</p>
+          {veredito && (
+            <ul className="mt-3 space-y-1 text-[15px]">
+              <li>
+                Frete estimado: <strong>{moeda(frete)}</strong> ({fretePct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do valor)
+              </li>
+              <li>
+                Margem depois do frete: <strong>{margemLiquida.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</strong>
+              </li>
+              {alertas.map((a) => (
+                <li key={a}>⚠️ {a}</li>
+              ))}
+              {pontos.map((a) => (
+                <li key={a}>✅ {a}</li>
+              ))}
+            </ul>
+          )}
+          {veredito && (
+            <button type="button" onClick={salvar} className={`${botao} mt-4 bg-[#0F2053] text-white hover:bg-[#0478CA]`}>
+              Guardar esta avaliação
+            </button>
+          )}
+        </div>
+        {daCidade && (daCidade.licitacoes > 0 || daCidade.notas > 0) && (
+          <div className={cartao}>
+            <p className="text-sm font-bold text-slate-700">Histórico da Ágil em {cidade}</p>
+            <p className="mt-1 text-sm text-slate-600">
+              {daCidade.licitacoes} licitações ganhas ({moeda(daCidade.ganho)}) · {daCidade.notas} notas emitidas ({moeda(daCidade.faturado)})
+            </p>
+          </div>
+        )}
+        {salvas.length > 0 && (
+          <div className={cartao}>
+            <p className="text-sm font-bold text-slate-700">Avaliações guardadas neste computador</p>
+            <ul className="mt-2 divide-y divide-slate-100 text-sm">
+              {salvas.map((a) => (
+                <li key={a.em} className="py-1.5 flex justify-between gap-2">
+                  <span>
+                    {dataBR(a.em)} · {a.cidade} · {moeda(a.valor)}
+                  </span>
+                  <strong>{a.veredito}</strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Custos, margem e reequilíbrio
+
+/** Chave do item na planilha de custos: processo e lote */
+const chaveDoItem = (p: Processo, it: Item) => `${p.chave}|${it.lote ?? ''}`;
+function CustoDoItem({ custo, unitario }: { custo?: CustoItem; unitario: number | null }) {
+  if (!custo || !unitario) return null;
+  const m = (unitario - custo.custo) / unitario;
+  return (
+    <span
+      className={`block text-xs ${m < 0 ? 'text-red-700 font-bold' : 'text-slate-500'}`}
+      title={custo.fornecedor ? `Fornecedor: ${custo.fornecedor}` : undefined}
+    >
+      custo {moeda(custo.custo)} · {m < 0 ? 'prejuízo' : 'margem'} {Math.round(m * 1000) / 10}%
+    </span>
+  );
+}
+interface Margem {
+  comCusto: number;
+  itens: number;
+  lucro: number;
+  ganho: number;
+}
+function margemDoProcesso(p: Processo, custos: MapaCustos): Margem {
+  let comCusto = 0;
+  let lucro = 0;
+  let ganho = 0;
+  for (const it of p.itens) {
+    const c = custos.get(chaveDoItem(p, it));
+    if (!c || !it.unitario || !it.quantidade) continue;
+    comCusto++;
+    lucro += (it.unitario - c.custo) * it.quantidade;
+    ganho += it.unitario * it.quantidade;
+  }
+  return { comCusto, itens: p.itens.length, lucro: Math.round(lucro * 100) / 100, ganho };
+}
+function MargemDoProcesso({ m }: { m: Margem }) {
+  if (!m.comCusto) return <span className="text-slate-400">sem custo</span>;
+  return (
+    <>
+      <span className={m.lucro < 0 ? 'font-bold text-red-700' : 'font-semibold text-emerald-800'}>{moeda(m.lucro)}</span>
+      <span className="block text-xs text-slate-500">
+        {m.ganho ? `${Math.round((m.lucro / m.ganho) * 1000) / 10}%` : ''} · {m.comCusto} de {m.itens} itens
+      </span>
+    </>
+  );
+}
+interface Reequilibrio {
+  p: Processo;
+  c: ProcessoCentral;
+  itens: { it: Item; custo: CustoItem }[];
+}
+/** Itens das atas valendo cujo custo passou do preço registrado */
+function itensParaReequilibrio(processos: Processo[], central: Central | null, custos: MapaCustos): Reequilibrio[] {
+  if (!central || !custos.size) return [];
+  const out: Reequilibrio[] = [];
+  for (const p of processos) {
+    const c = central.processos.get(p.chave);
+    if (!c || p.situacao !== 'homologado' || c.v.situacao === 'vencido' || c.v.situacao === 'sem-data') continue;
+    const itens = p.itens
+      .map((it) => ({ it, custo: custos.get(chaveDoItem(p, it)) as CustoItem }))
+      .filter(({ it, custo }) => custo && it.unitario && custo.custo > it.unitario);
+    if (itens.length) out.push({ p, c, itens });
+  }
+  return out;
+}
+const escHtml = (s: string) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+/** Carta de pedido de reequilíbrio econômico-financeiro, pronta para conferir, imprimir (ou salvar em PDF) e assinar */
+function abrirCartaReequilibrio(r: Reequilibrio) {
+  const hoje = new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const edital = r.p.edital ? ` (${editalDe(r.p)})` : '';
+  const linhas = r.itens
+    .map(({ it, custo }) => {
+      const pct = Math.round(((custo.custo - (it.unitario || 0)) / (it.unitario || 1)) * 1000) / 10;
+      return `<tr><td>${escHtml(String(it.lote ?? ''))}</td><td>${escHtml(it.descricao)}</td><td>${escHtml(it.medida || '')}</td><td class="n">${moeda(it.unitario)}</td><td class="n">${moeda(custo.custo)}</td><td class="n">+${pct}%</td><td class="n">${moeda(custo.custo)}</td></tr>`;
+    })
+    .join('');
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Pedido de reequilíbrio - ${escHtml(r.p.orgao)} - ${escHtml(rotuloProcesso(r.p.processo))}</title>
+<style>body{font-family:Arial,sans-serif;font-size:12pt;line-height:1.5;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#111}h1{font-size:13pt;text-align:center;margin:1.5rem 0}
+table{width:100%;border-collapse:collapse;font-size:10pt;margin:1rem 0}td,th{border:1px solid #888;padding:4px 6px;vertical-align:top}th{background:#eee}.n{text-align:right;white-space:nowrap}
+.dica{background:#fff7d6;border:1px solid #e0c060;padding:.6rem .8rem;font-size:10pt;margin-bottom:1.5rem}@media print{.dica,button{display:none}}</style></head><body>
+<p class="dica">Confira os valores, ajuste o texto se precisar e imprima (ou salve em PDF). Junte as notas fiscais de compra de antes e de agora e as cotações de fornecedores. <button onclick="print()">Imprimir</button></p>
+<p>${escHtml(COMPANY_PROFILE.cityShort)}, ${hoje}.</p>
+<p>À<br><strong>${escHtml(r.p.orgao)}</strong><br>Setor de Licitações e Contratos</p>
+<p><strong>Assunto:</strong> pedido de reequilíbrio econômico-financeiro da ata de registro de preços do processo ${escHtml(rotuloProcesso(r.p.processo))}${escHtml(edital)}.</p>
+<h1>PEDIDO DE REEQUILÍBRIO ECONÔMICO-FINANCEIRO</h1>
+<p><strong>AGIL CM SOLUCOES INTEGRADAS LTDA</strong>, inscrita no CNPJ sob o nº ${escHtml(COMPANY_PROFILE.cnpj)}, com sede na ${escHtml(COMPANY_PROFILE.street)}, ${escHtml(COMPANY_PROFILE.district)}, ${escHtml(COMPANY_PROFILE.city)}, CEP ${escHtml(COMPANY_PROFILE.postalCode)}, detentora da ata de registro de preços decorrente do processo ${escHtml(rotuloProcesso(r.p.processo))}${escHtml(edital)}, vem, respeitosamente, com fundamento no art. 124, inciso II, alínea "d", da Lei nº 14.133/2021, requerer o reequilíbrio econômico-financeiro dos itens abaixo.</p>
+<p>Depois da apresentação da proposta, o custo de aquisição destes itens subiu de forma imprevisível e alheia à vontade da empresa, a ponto de superar o próprio preço registrado. Mantido o preço atual, o fornecimento passa a ser feito com prejuízo, o que inviabiliza a execução como foi pactuada.</p>
+<table><thead><tr><th>Lote</th><th>Item</th><th>Un.</th><th>Preço registrado</th><th>Custo atual de compra</th><th>Variação</th><th>Novo preço pedido</th></tr></thead><tbody>${linhas}</tbody></table>
+<p>O "novo preço pedido" acima repete o custo atual de compra; acrescente as despesas, os tributos e a margem que constaram na proposta original antes de enviar.</p>
+<p>Para comprovar o aumento, seguem anexas as notas fiscais de compra da época da proposta e as atuais, além de cotações de fornecedores. Enquanto o pedido é analisado, a empresa permanece à disposição para prestar os esclarecimentos que forem necessários.</p>
+<p>Nestes termos, pede deferimento.</p>
+<p style="margin-top:3rem">______________________________________<br>${escHtml(COMPANY_PROFILE.representative)}<br>${escHtml(COMPANY_PROFILE.representativeRole)}<br>AGIL CM SOLUCOES INTEGRADAS LTDA · CNPJ ${escHtml(COMPANY_PROFILE.cnpj)}</p>
+</body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) return alert('O navegador bloqueou a janela da carta. Libere as janelas deste site e tente de novo.');
+  w.document.write(html);
+  w.document.close();
 }
 
 // ---------------------------------------------------------------- Em disputa (avisos dos portais)
