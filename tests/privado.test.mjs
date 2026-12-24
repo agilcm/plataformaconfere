@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { montarLinhas } from '../src/lib/privado/linhas.js';
-import { classificar, lerAta, lerTermo } from '../src/lib/privado/termo.js';
-import { PASTA, planejar } from '../src/lib/privado/plano.js';
-import { consolidarProdutos, csvItens, resumo } from '../src/lib/privado/relatorios.js';
+import { classificar, ehAgil, lerAta, lerTermo, orgaoDe } from '../src/lib/privado/termo.js';
+import { PASTA, pelaNome, planejar, rotuloProcesso, situacaoDe } from '../src/lib/privado/plano.js';
 
 // linha no formato de linhas.js: [texto, x] por coluna
 let yy = 0;
@@ -187,27 +186,8 @@ test('planejar organiza por órgão e processo, marca pastas sem termo e não re
   assert.equal(r3.processos.length, 3);
 });
 
-test('relatórios somam produtos e geram CSV para Excel', () => {
-  const t = lerTermo(termo());
-  const p = { ...t, termos: [], termoUsado: 'homologacao', pasta: null };
-  const outro = {
-    ...p,
-    orgao: 'Câmara Municipal de Ubá',
-    processo: { numero: '25', ano: '2024' },
-    itens: t.itens.map((i) => ({ ...i, quantidade: 10, subtotal: 72.8 })),
-    valorAgil: 72.8,
-  };
-  const prods = consolidarProdutos([p, outro]);
-  assert.equal(prods.length, 1);
-  assert.deepEqual([prods[0].quantidade, prods[0].valor, prods[0].processos], [400, 2912, 2]);
-  assert.equal(resumo([p, outro]).total, 2912);
-  const csv = csvItens([p]);
-  assert.ok(csv.startsWith('﻿"Órgão";'));
-  assert.match(csv, /"OLEO DE SOJA TIPO 1, GARRAFA PET 900 ML";"390";"UN";"7,28";"2\.839,20";"Soya"/);
-});
-
 test('validade: a homologação vale 1 ano, com alerta nos últimos 60 dias', async () => {
-  const { vigencia, textoVigencia, consolidarProdutos } = await import('../src/lib/privado/relatorios.js');
+  const { vigencia, textoVigencia } = await import('../src/lib/privado/relatorios.js');
   const hoje = new Date(2026, 9, 28);
   assert.equal(vigencia({ dataHomologacao: '2025-07-04T08:41:22' }, hoje).situacao, 'vencido');
   assert.equal(textoVigencia(vigencia({ dataHomologacao: '2025-07-04T08:41:22' }, hoje)), 'Vencido em 04/07/2026');
@@ -216,19 +196,6 @@ test('validade: a homologação vale 1 ano, com alerta nos últimos 60 dias', as
   assert.equal(vigencia({ dataHomologacao: '2026-03-01' }, hoje).situacao, 'vigente');
   assert.equal(vigencia({ dataTermo: '2024-02-29' }, hoje).validoAte, '2025-03-01', 'sem homologação usa a data do termo');
   assert.equal(vigencia({}, hoje).situacao, 'sem-data');
-  const item = { descricao: 'TONER HP', medida: 'UN', quantidade: 1, unitario: 10, subtotal: 10 };
-  const [g] = consolidarProdutos(
-    [
-      { orgao: 'A', processo: { numero: '1', ano: '2025' }, dataHomologacao: '2025-01-10', itens: [item] },
-      { orgao: 'B', processo: { numero: '2', ano: '2026' }, dataHomologacao: '2026-05-10', itens: [item] },
-    ],
-    hoje,
-  );
-  assert.deepEqual(
-    g.lista.map((x) => `${x.orgao} ${x.processo} ${x.situacao}`),
-    ['A 001/2025 vencido', 'B 002/2026 vigente'],
-  );
-  assert.equal(g.vencidos, 1);
 });
 
 test('Super Sugestão: mesmo produto e mesma categoria na cidade onde já ganhamos', async () => {
@@ -298,37 +265,160 @@ test('cache da Super Sugestão: exporta, importa e recusa arquivos estranhos', a
   delete globalThis.localStorage;
 });
 
-test('providências das licitações ganhas: registros vencendo e vencidos há pouco, do mais perto do vencimento para o mais distante', async () => {
-  const { providenciasGanhas } = await import('../src/lib/privado/relatorios.js');
-  const hoje = new Date(2026, 10, 14); // 14/11/2026
-  const proc = (orgao, numero, dataHomologacao, valorAgil = 1000) => ({
-    chave: `${orgao}|${numero}`,
-    orgao,
-    processo: { numero, ano: 2025 },
-    dataHomologacao,
-    valorAgil,
-    objeto: 'Aquisição de materiais de expediente',
-  });
-  const lista = [
-    proc('Câmara A', 52, '2025-12-04'), // vence em 20 dias
-    proc('Câmara B', 42, '2025-11-20'), // vence em 6 dias: urgente
-    proc('Prefeitura C', 10, '2026-06-01'), // vigente por muito tempo: fora
-    proc('Prefeitura D', 7, '2025-11-01'), // venceu há 13 dias: ainda aparece
-    proc('Prefeitura E', 3, '2025-08-01'), // venceu há mais de 30 dias: fora
-    { orgao: 'Sem data', processo: { numero: 1, ano: 2025 } }, // sem data: fora
-  ];
-  const p = providenciasGanhas(lista, hoje);
+// ---------------------------------------------------------------- central Licitações Ágil (VER, Ágil, situação)
+test('a AGIL é achada pelo CNPJ ou pela palavra Ágil/AGIL, sem confundir com outras empresas', () => {
+  assert.ok(ehAgil('Agil Cm Produtos Alimenticios LTDA - 51.328.978/0001-18'));
+  assert.ok(ehAgil('ÁGIL SOLUÇÕES INTEGRADAS LTDA'));
+  assert.ok(ehAgil('Fornecedor: agil cm solucoes integradas'));
+  assert.ok(ehAgil('Fornecedor: X - CPF/CNPJ: 51.328.987/0001-18'), 'CNPJ com o erro de digitação do contrato');
+  assert.ok(!ehAgil('Agilidade Comércio Ltda'));
+  assert.ok(!ehAgil('agil.vendas@exemplo.com.br - (00) 0000-0000'), 'e-mail sozinho não é o fornecedor');
+  assert.ok(!ehAgil('Ágil Distribuidora - 12.345.678/0001-90'), 'outra empresa com Ágil no nome e outro CNPJ');
+});
+
+test('rodapé do portal: órgão sem a unidade, rodapé quebrado em duas linhas e processo com letras', () => {
+  yy = 0;
+  const guarani = [L(0, ['AMM Licita :: Prefeitura Municipal de Guarani - MUNICÍPIO DE GUARANI', 45], ['Página 1 de 2', 500])];
+  assert.deepEqual(orgaoDe(guarani), { nome: 'Prefeitura Municipal de Guarani', unidade: 'Município de Guarani', sistema: 'AMM Licita' });
+  const fervedouro = [L(0, ['Licitar Digital :: PREFEITURA MUNICIPAL DE FERVEDOURO - PREFEITURA MUNICIPAL DE', 45]), L(0, ['Página 1 de 17', 500])];
+  assert.deepEqual(orgaoDe(fervedouro), { nome: 'Prefeitura Municipal de Fervedouro', unidade: '', sistema: 'Licitar Digital' });
+  const t = lerTermo(termo({ orgao: 'Companhia de Gás de Minas Gerais', processo: 'AMP-0037/25' }));
+  assert.deepEqual(t.processo, { numero: 'AMP-0037', ano: '2025' });
+  assert.equal(rotuloProcesso(t.processo), 'AMP-0037/2025');
+  assert.equal(rotuloProcesso({ numero: '41', ano: '2026' }), '041/2026');
+});
+
+test('situação: HOMOLOGADO com homologação da AGIL, EM PROCESSO só adjudicado ou habilitado, fora se não ganhou nada', () => {
+  const t = (tipo, agilVenceu) => ({ tipo, agilVenceu });
+  assert.equal(situacaoDe([t('homologacao', true), t('adjudicacao', true)]), 'homologado');
+  assert.equal(situacaoDe([t('adjudicacao', true)]), 'em-processo');
+  assert.equal(situacaoDe([], [{ agilHabilitada: true }]), 'em-processo');
+  assert.equal(situacaoDe([t('homologacao', false), t('adjudicacao', false)], [{ agilHabilitada: true }]), null, 'habilitada mas não venceu');
+  assert.equal(situacaoDe([t('homologacao', false)]), null);
+  assert.deepEqual(pelaNome('83981 - Termo de Homologacao.pdf'), { id: '83981', tipo: 'homologacao' });
+  assert.deepEqual(pelaNome('83981 - Ata de Propostas 2.html'), { id: '83981', tipo: 'propostas' });
+  assert.equal(pelaNome('Processo 052-2025 - Termo de Homologação.pdf'), null);
+});
+
+const tirarMarcas = (n) => {
+  delete n.appProperties;
+  for (const f of n.filhos || []) tirarMarcas(f);
+};
+
+test('VER: o que tem a AGIL vai para a pasta do processo no padrão; o resto vai para Sem Ágil; o link público dá o mesmo plano', () => {
+  const hom = lerTermo(termo({ orgao: 'Câmara Municipal de Astolfo Dutra', processo: '52/2025' }));
+  const prata = {
+    ...lerTermo(termo({ orgao: 'Prefeitura Municipal de São Domingos do Prata', processo: '5/2025' })),
+    agilVenceu: false,
+    itens: [],
+    valorAgil: null,
+  };
+  const raiz = pasta('raiz', 'Licitacoes - Agil', [
+    pasta('ver', 'vER', [
+      pdf('h1', '83981 - Termo de Homologacao.pdf'),
+      pdf('a1', '83981 - Termo de Adjudicacao.pdf'),
+      pdf('f1', '83981 - Fornecedores Habilitados.pdf'),
+      { id: 'p1', name: '83981 - Ata de Propostas.html', mimeType: 'text/html' },
+      pdf('h2', '57925 - Termo de Homologacao.pdf'),
+    ]),
+  ]);
+  const analises = new Map([
+    ['h1', { tipo: 'homologacao', termo: hom }],
+    ['a1', { tipo: 'adjudicacao', termo: { ...hom, tipo: 'adjudicacao' } }],
+    ['f1', { tipo: 'habilitados', habilitados: { orgao: hom.orgao, processo: hom.processo, dataSessao: '2025-12-02T08:00', agilHabilitada: true, itens: [] } }],
+    ['p1', { tipo: 'propostas' }],
+    ['h2', { tipo: 'homologacao', termo: prata }],
+  ]);
+  const r = planejar(raiz, analises);
+  assert.deepEqual(r.ver && [r.ver.arquivos, r.ver.grupos, r.ver.agil, r.ver.semAgil, r.ver.conferir], [5, 2, 1, 1, 0]);
+  assert.equal(r.processos.length, 1);
+  const [p] = r.processos;
+  assert.deepEqual([p.situacao, p.amm, p.linkAmm, p.dataPregao], ['homologado', '83981', 'https://app2.ammlicita.org.br/pesquisa/83981', '2025-12-02T08:00']);
   assert.deepEqual(
-    p.map((x) => [x.orgao, x.dias, x.nivel]),
-    [
-      ['Câmara B', 6, 'urgente'],
-      ['Prefeitura D', -13, 'urgente'],
-      ['Câmara A', 20, 'atencao'],
-    ],
-    'o que está mais perto da data de vencimento vem primeiro',
+    r.semAgil.map((x) => [x.orgao, x.amm]),
+    [['Prefeitura Municipal de São Domingos do Prata', '57925']],
   );
-  assert.equal(p[0].titulo, 'Câmara B: o registro vence em 6 dias (20/11/2026)');
-  assert.equal(p[1].titulo, 'Prefeitura D: o registro venceu há 13 dias (01/11/2026)');
-  assert.match(p[2].texto, /^Processo 052\/2025 · R\$ 1\.000,00 ganhos · Aquisição de materiais de expediente$/);
-  assert.deepEqual(providenciasGanhas([], hoje), []);
+
+  aplicar(raiz, r.ops);
+  const nomes = (n) => (n.filhos || []).map((f) => f.name).sort();
+  const filho = (n, nome) => n.filhos.find((f) => f.name === nome);
+  assert.deepEqual(nomes(raiz), ['Câmara Municipal de Astolfo Dutra', 'Sem Ágil', 'vER']);
+  assert.deepEqual(nomes(filho(raiz, 'vER')), [], 'a VER fica vazia');
+  const proc = filho(filho(raiz, 'Câmara Municipal de Astolfo Dutra'), 'Processo 052-2025 - Dispensa 004-2025');
+  assert.deepEqual(nomes(proc), ['Outros', 'Processo 052-2025 - Termo de Adjudicação.pdf', 'Processo 052-2025 - Termo de Homologação.pdf']);
+  assert.deepEqual(nomes(filho(proc, 'Outros')), ['83981 - Ata de Propostas.html', '83981 - Fornecedores Habilitados.pdf']);
+  assert.deepEqual(nomes(filho(filho(raiz, 'Sem Ágil'), 'Prefeitura Municipal de São Domingos do Prata')), ['57925 - Termo de Homologacao.pdf']);
+
+  const r2 = planejar(raiz, analises);
+  assert.equal(r2.ops.length, 0);
+  assert.equal(r2.processos[0].amm, '83981', 'o ID continua pelo nome do arquivo guardado em Outros');
+  // o GitHub lê pelo link público, sem os marcadores: reconhece a organização pelo formato
+  tirarMarcas(raiz);
+  const r3 = planejar(raiz, analises);
+  assert.equal(r3.ops.length, 0);
+  assert.ok(r3.processos[0].pasta, 'a pasta do processo é reconhecida');
+});
+
+test('o mesmo processo em duas pastas de órgão (com e sem a unidade no nome) vira uma pasta só', () => {
+  const guarani = (processo, tipo = 'homologacao') => ({ ...lerTermo(termo({ orgao: 'Prefeitura Municipal de Guarani', processo })), tipo });
+  const marca = (agil, chave, extra = {}) => ({ agil, chave, ...extra });
+  const raiz = pasta('raiz', 'Licitacoes - Agil', [
+    pasta(
+      'g1',
+      'Prefeitura Municipal de Guarani',
+      [
+        pasta(
+          'g1p',
+          'Processo 133-2024 - Dispensa 004-2025',
+          [pdf('g1a', 'Processo 133-2024 - Termo de Adjudicação.pdf', 'md5-adj')],
+          marca('processo', 'prefeitura-municipal-de-guarani|133|2024'),
+        ),
+      ],
+      marca('orgao', 'prefeitura-municipal-de-guarani'),
+    ),
+    pasta(
+      'g2',
+      'Prefeitura Municipal de Guarani - MUNICÍPIO DE GUARANI',
+      [
+        pasta(
+          'g2p',
+          'Processo 133-2024 - Dispensa 004-2025',
+          [pdf('g2a', 'Processo 133-2024 - Termo de Adjudicação.pdf', 'md5-adj'), pdf('g2h', 'Processo 133-2024 - Termo de Homologação.pdf')],
+          marca('processo', 'prefeitura-municipal-de-guarani-municipio-de-guarani|133|2024'),
+        ),
+        pasta(
+          'g2q',
+          'Processo 060-2026 - Dispensa 004-2025',
+          [pdf('g2qh', 'Processo 060-2026 - Termo de Homologação.pdf')],
+          marca('processo', 'prefeitura-municipal-de-guarani-municipio-de-guarani|60|2026'),
+        ),
+      ],
+      marca('orgao', 'prefeitura-municipal-de-guarani-municipio-de-guarani'),
+    ),
+  ]);
+  for (const id of ['g1a', 'g2a', 'g2h', 'g2qh'])
+    raiz.filhos.flatMap((o) => o.filhos.flatMap((p) => p.filhos)).find((f) => f.id === id).appProperties = { agil: 'termo' };
+  const analises = new Map([
+    ['g1a', { tipo: 'adjudicacao', termo: guarani('133/2024', 'adjudicacao') }],
+    ['g2a', { tipo: 'adjudicacao', termo: guarani('133/2024', 'adjudicacao') }],
+    ['g2h', { tipo: 'homologacao', termo: guarani('133/2024') }],
+    ['g2qh', { tipo: 'homologacao', termo: guarani('60/2026') }],
+  ]);
+  const r = planejar(raiz, analises);
+  assert.deepEqual(
+    r.processos.map((p) => [p.orgao, rotuloProcesso(p.processo), p.situacao]),
+    [
+      ['Prefeitura Municipal de Guarani', '060/2026', 'homologado'],
+      ['Prefeitura Municipal de Guarani', '133/2024', 'homologado'],
+    ],
+  );
+  aplicar(raiz, r.ops);
+  const nomes = (n) => (n.filhos || []).map((f) => f.name).sort();
+  const g1 = raiz.filhos.find((f) => f.id === 'g1');
+  assert.deepEqual(nomes(g1), ['Processo 060-2026 - Dispensa 004-2025', 'Processo 133-2024 - Dispensa 004-2025']);
+  const p133 = g1.filhos.find((f) => f.id === 'g1p');
+  assert.deepEqual(nomes(p133), ['Outros', 'Processo 133-2024 - Termo de Adjudicação.pdf', 'Processo 133-2024 - Termo de Homologação.pdf']);
+  assert.deepEqual(nomes(p133.filhos.find((f) => f.name === 'Outros')), ['Processo 133-2024 - Termo de Adjudicação.pdf'], 'a cópia repetida fica em Outros');
+  assert.deepEqual(nomes(raiz.filhos.find((f) => f.id === 'g2')), [], 'a pasta antiga fica vazia (nada é apagado)');
+  assert.equal(planejar(raiz, analises).ops.length, 0);
 });

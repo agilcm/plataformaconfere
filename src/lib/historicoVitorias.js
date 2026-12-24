@@ -2,6 +2,7 @@
 //   - a leitura da pasta do Privado que o GitHub publica com o site a cada 3 horas (privado/leitura.json);
 //   - o guardado neste navegador (ao abrir o Privado ou importar um cache);
 //   - o histórico embutido no site (src/data/historicoPadrao.json), se as outras não estiverem disponíveis.
+import { rotuloProcesso } from './privado/plano.js';
 import { vigencia } from './privado/relatorios.js';
 
 const CHAVE = 'agilcm:historico-vitorias';
@@ -21,7 +22,7 @@ export function historicoDeProcessos(processos, situacaoDe, atualizadoEm = new D
     processos: processos.map((p) => ({
       orgao: p.orgao,
       cidade: cidadeDoOrgao(p.orgao),
-      processo: `${String(Number(p.processo.numero)).padStart(3, '0')}/${p.processo.ano}`,
+      processo: rotuloProcesso(p.processo),
       data: p.dataHomologacao || p.dataTermo || null,
       situacao: situacaoDe ? situacaoDe(p) : '',
       itens: p.itens.map((i) => ({ descricao: i.descricao, quantidade: i.quantidade, medida: i.medida, unitario: i.unitario })),

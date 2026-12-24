@@ -1,11 +1,11 @@
 // Área Privado: um login só para todas as ferramentas da equipe. Quem entra escolhe a área:
-//   Licitações Ágil     /privado/#licitacoes-agil  licitações ganhas, contratos e produtos (pasta do Drive)
+//   Licitações Ágil     /privado/#licitacoes-agil  central das licitações ganhas, itens e notas emitidas (pasta do Drive)
 //   Possíveis clientes  /privado/#possiveis-clientes  empresas da região que disputaram e perderam licitações
 //   DocPref             /docpref/       fiscalização dos documentos das prestadoras
 //   Consulta CNPJ       /consulta-cnpj/ CNPJs, empresas da região e CNPJ problemático
 // O login vale para a aba do navegador inteira: quem entrou numa área abre as outras sem digitar de novo.
 // Atenção: num site estático o login só esconde a tela. O que é sigiloso (Possíveis clientes, empresas da região, CNPJ
-// problemático) vai cifrado com a senha do Privado (src/lib/cofre.js) e só abre com ela.
+// problemático, notas emitidas) vai cifrado com a senha do Privado (src/lib/cofre.js) e só abre com ela.
 import { useState, type FormEvent, type ReactNode } from 'react';
 import Header from './Header.tsx';
 import { Container, Icon } from './ui.tsx';
@@ -18,7 +18,7 @@ export const AREAS_PRIVADO: { id: AreaId; titulo: string; desc: string; href: st
   {
     id: 'licitacoes',
     titulo: 'Licitações Ágil',
-    desc: 'Licitações ganhas, contratos, vigências, produtos e relatórios, lidos da pasta do Drive',
+    desc: 'Central das licitações ganhas: processos homologados e em processo, itens ganhos e notas emitidas',
     href: `${ROUTES.privado}#licitacoes-agil`,
     icon: 'gavel',
   },

@@ -264,7 +264,7 @@ export default function CotacaoFluxo({
               <a href={ROUTES.privado} className="font-bold underline">
                 área Privado
               </a>{' '}
-              (botão "Configurações").
+              (Licitações Ágil → aba "Pasta do Drive").
             </p>
           )}
         </div>

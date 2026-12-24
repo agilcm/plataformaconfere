@@ -87,7 +87,7 @@ export type EstadoCofre = 'bloqueado' | 'abrindo' | 'senha' | 'ok' | 'sem' | 'er
  * (prospeccao/problematicos.bin).
  * Quem já entrou no Privado nesta aba do navegador abre direto; os outros digitam a senha.
  */
-export function useClientesCifrados<T extends { empresas: unknown[] }>(arquivo: 'clientes' | 'cadastro' | 'problematicos' = 'clientes') {
+export function useClientesCifrados<T>(arquivo: 'clientes' | 'cadastro' | 'problematicos' | 'notas' = 'clientes') {
   const [dados, setDados] = useState<T | null>(null);
   const [estado, setEstado] = useState<EstadoCofre>('abrindo');
   const abrir = useCallback(

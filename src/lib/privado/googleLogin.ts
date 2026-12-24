@@ -13,11 +13,21 @@ export function lerClientId(): string {
   }
 }
 
+/** Guarda o Client ID neste navegador (não é segredo; vazio apaga). */
+export function salvarClientId(id: string) {
+  try {
+    if (id.trim()) localStorage.setItem(CHAVE_CLIENT, id.trim());
+    else localStorage.removeItem(CHAVE_CLIENT);
+  } catch {
+    /* sem armazenamento: vale só enquanto a página estiver aberta */
+  }
+}
+
 /** Conecta ao Google se ainda não estiver conectado; devolve o e-mail da conta. */
 export async function garantirGoogle(): Promise<string> {
   if (conectado()) return (await usuario()).email;
   const clientId = lerClientId();
-  if (!clientId) throw new Error('Falta configurar o login do Google: entre na área Privado, abra "Configurações" e informe o Client ID.');
+  if (!clientId) throw new Error('Falta configurar o login do Google: entre no Privado, abra Licitações Ágil → Pasta do Drive e informe o Client ID.');
   await conectar(clientId);
   return (await usuario()).email;
 }

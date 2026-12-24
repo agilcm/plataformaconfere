@@ -367,7 +367,7 @@ export default function SuperSugestaoPanel({
           className={`mt-3 p-3 rounded-xl text-sm ${google.erro ? 'bg-red-50 border border-red-200 text-red-800' : 'bg-[#F2F7FC] border border-slate-200 text-slate-700'}`}
         >
           {google.msg ||
-            'A Super Sugestão Google precisa do login do Google com a conta que tem as planilhas de custo. Configure o Client ID uma vez na área Privado (botão "Configurações").'}
+            'A Super Sugestão Google precisa do login do Google com a conta que tem as planilhas de custo. Configure o Client ID uma vez no Privado (Licitações Ágil → aba "Pasta do Drive").'}
         </p>
       )}
 

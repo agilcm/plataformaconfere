@@ -1,12 +1,10 @@
-// Leitura da pasta de licitações no Drive, análise dos PDFs e execução do plano de organização.
-import { AGIL_CNPJ_RAIZ } from '../../data/privadoConfig.ts';
+// Leitura da pasta de licitações no Drive, análise dos PDFs e execução do plano de organização (no navegador,
+// com o login do Google). As leituras que o GitHub Actions já fez (privado/analises.json) são aproveitadas:
+// só os arquivos novos desde a última atualização do site são baixados e lidos aqui.
+import { analisarPdf as analisarComPdfjs, analiseSemBaixar, VERSAO_LEITOR } from './analise.js';
 import { atualizar, baixar, criarPasta, lixeira, listarFilhos, obter, salvarTexto, type ArquivoDrive } from './drive.ts';
-import { linhasDoPdf } from './pdfTexto.js';
 import { NOME_DADOS, PASTA, planejar } from './plano.js';
-import { classificar, lerAta, lerTermo } from './termo.js';
 
-/** Suba este número quando o leitor de termos mudar: os PDFs são lidos de novo. */
-const VERSAO_LEITOR = 1;
 const LIMITE_PDF = 40 * 1024 * 1024;
 
 export interface No extends ArquivoDrive {
@@ -15,8 +13,9 @@ export interface No extends ArquivoDrive {
 
 export interface Analise {
   v: number;
-  tipo: 'homologacao' | 'adjudicacao' | 'ata' | 'outro' | 'ilegivel' | 'nao-pdf';
+  tipo: 'homologacao' | 'adjudicacao' | 'habilitados' | 'propostas' | 'ata' | 'outro' | 'ilegivel' | 'nao-pdf';
   termo?: any;
+  habilitados?: any;
   ata?: any;
   erro?: string;
 }
@@ -35,7 +34,8 @@ export interface Operacao {
 
 interface Historico {
   quando: string;
-  movidos: { id: string; nomeAntes?: string; de: string; para: string; props?: string[] }[];
+  // props: valores de antes das marcas trocadas (null = não tinha); lista = formato antigo (todas eram novas)
+  movidos: { id: string; nomeAntes?: string; de: string; para: string; props?: string[] | Record<string, string | null> }[];
   criadas: string[];
 }
 
@@ -47,7 +47,6 @@ interface Dados {
 
 export type Progresso = (etapa: string, feito?: number, total?: number) => void;
 
-const ehPdf = (f: ArquivoDrive) => f.mimeType === 'application/pdf' || /\.pdf$/i.test(f.name);
 const CACHE_LOCAL = 'agilcm:privado:analises';
 
 async function comLimite<T>(lista: T[], n: number, fn: (x: T, i: number) => Promise<void>) {
@@ -73,17 +72,19 @@ function pdfjs() {
 }
 
 async function analisarPdf(bytes: Uint8Array): Promise<Analise> {
-  const lib = await pdfjs();
-  // o pdf.js toma posse do buffer: cada leitura recebe uma cópia
-  const inicio = await linhasDoPdf(lib, bytes.slice(), { maxPaginas: 2 });
-  if (!inicio.linhas.length) return { v: VERSAO_LEITOR, tipo: 'ilegivel' };
-  const tipo = classificar(inicio.linhas);
-  if (tipo === 'homologacao' || tipo === 'adjudicacao') {
-    const tudo = inicio.paginas > 2 ? await linhasDoPdf(lib, bytes.slice()) : inicio;
-    return { v: VERSAO_LEITOR, tipo, termo: lerTermo(tudo.linhas, { cnpjRaiz: AGIL_CNPJ_RAIZ }) };
+  return (await analisarComPdfjs(await pdfjs(), bytes)) as Analise;
+}
+
+/** Leituras publicadas pelo GitHub Actions com o site (por id do arquivo, com o md5 de quando foi lido) */
+async function analisesPublicadas(): Promise<Record<string, { md5: string | null; a: Analise }>> {
+  try {
+    const r = await fetch(`${import.meta.env.BASE_URL}privado/analises.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) return {};
+    const j = await r.json();
+    return j.versaoLeitor === VERSAO_LEITOR ? j.arquivos || {} : {};
+  } catch {
+    return {};
   }
-  if (tipo === 'ata') return { v: VERSAO_LEITOR, tipo, ata: lerAta(inicio.linhas) };
-  return { v: VERSAO_LEITOR, tipo: 'outro' };
 }
 
 export interface Leitura {
@@ -142,13 +143,21 @@ export async function lerPasta(raizId: string, progresso: Progresso): Promise<Le
     }
   }
   const local = lerCacheLocal();
+  progresso('Buscando as leituras que o site já fez…');
+  const publicadas = await analisesPublicadas();
 
   const analises = new Map<string, Analise>();
   const pdfs = todos.filter((f) => f.mimeType !== PASTA && f.name !== NOME_DADOS);
   const aLer: No[] = [];
   for (const f of pdfs) {
-    if (!ehPdf(f)) {
-      analises.set(f.id, { v: VERSAO_LEITOR, tipo: 'nao-pdf' });
+    const semBaixar = analiseSemBaixar(f.name, f.mimeType) as Analise | null;
+    if (semBaixar) {
+      analises.set(f.id, semBaixar);
+      continue;
+    }
+    const pub = publicadas[f.id];
+    if (pub && pub.a?.v === VERSAO_LEITOR && (!pub.md5 || !f.md5Checksum || pub.md5 === f.md5Checksum)) {
+      analises.set(f.id, pub.a);
       continue;
     }
     const k = f.md5Checksum || f.id;
@@ -158,7 +167,7 @@ export async function lerPasta(raizId: string, progresso: Progresso): Promise<Le
   }
 
   let lidos = 0;
-  await comLimite(aLer, 3, async (f) => {
+  await comLimite(aLer, 4, async (f) => {
     let a: Analise;
     try {
       if (Number(f.size || 0) > LIMITE_PDF) a = { v: VERSAO_LEITOR, tipo: 'outro', erro: 'PDF grande demais para ler no navegador' };
@@ -200,9 +209,16 @@ export async function executar(l: Leitura, progresso: Progresso): Promise<{ feit
   const erros: string[] = [];
   const falhou = new Set<string>();
   let feitas = 0;
+  const nos = new Map<string, No>();
+  (function guardar(n: No) {
+    nos.set(n.id, n);
+    for (const f of n.filhos || []) guardar(f);
+  })(l.raiz);
+  const marcasAntes = (id: string, props?: Record<string, string>) =>
+    props ? Object.fromEntries(Object.keys(props).map((k) => [k, nos.get(id)?.appProperties?.[k] ?? null])) : undefined;
 
-  for (const [i, o] of ops.entries()) {
-    progresso('Organizando', i + 1, ops.length);
+  // pastas primeiro, na ordem (uma depende da outra); depois os arquivos, 4 de cada vez
+  const fazer = async (o: Operacao) => {
     try {
       if (o.op === 'criar') {
         if (falhou.has(o.pai!)) throw new Error('pasta acima não foi criada');
@@ -211,15 +227,29 @@ export async function executar(l: Leitura, progresso: Progresso): Promise<{ feit
         hist.criadas.push(p.id);
       } else {
         if (falhou.has(o.para!)) throw new Error('pasta de destino não foi criada');
+        const antes = marcasAntes(o.id!, o.props);
         await atualizar(o.id!, { nome: o.nome, de: real(o.de), para: real(o.para), appProperties: o.props });
-        hist.movidos.push({ id: o.id!, nomeAntes: o.nome ? o.nomeAntes : undefined, de: real(o.de), para: real(o.para), props: o.props ? Object.keys(o.props) : undefined });
+        hist.movidos.push({ id: o.id!, nomeAntes: o.nome ? o.nomeAntes : undefined, de: real(o.de), para: real(o.para), props: antes });
       }
       feitas++;
     } catch (e) {
       if (o.ref) falhou.add(o.ref);
       erros.push(`${o.op === 'criar' ? `Criar pasta "${o.nome}"` : `Mover "${o.nomeAntes || o.id}"`}: ${(e as Error).message}`);
-      if ((e as { status?: number }).status === 401) break;
+      if ((e as { status?: number }).status === 401) throw e;
     }
+    progresso('Organizando', feitas + erros.length, ops.length);
+  };
+  try {
+    // renomear pasta de órgão (de === para) vem antes de criar as pastas novas
+    for (const o of ops.filter((x) => x.op === 'mover' && x.de === x.para)) await fazer(o);
+    for (const o of ops.filter((x) => x.op === 'criar')) await fazer(o);
+    await comLimite(
+      ops.filter((x) => x.op === 'mover' && x.de !== x.para),
+      4,
+      fazer,
+    );
+  } catch {
+    /* login do Google expirou: grava o que já foi feito para poder desfazer */
   }
   progresso('Salvando o resumo na pasta…');
   await gravarDados(l, { ...l.dados, historico: hist });
@@ -233,16 +263,16 @@ export async function desfazer(l: Leitura, progresso: Progresso): Promise<{ feit
   const erros: string[] = [];
   let feitas = 0;
   const movidos = [...h.movidos].reverse();
-  for (const [i, m] of movidos.entries()) {
-    progresso('Desfazendo', i + 1, movidos.length);
+  await comLimite(movidos, 4, async (m) => {
     try {
-      const props = m.props ? Object.fromEntries(m.props.map((k) => [k, null])) : undefined;
+      const props = Array.isArray(m.props) ? Object.fromEntries(m.props.map((k) => [k, null])) : m.props;
       await atualizar(m.id, { nome: m.nomeAntes, de: m.para, para: m.de, appProperties: props });
       feitas++;
     } catch (e) {
       erros.push(`${m.nomeAntes || m.id}: ${(e as Error).message}`);
     }
-  }
+    progresso('Desfazendo', feitas + erros.length, movidos.length);
+  });
   // pastas criadas pela organização: vão para a lixeira só se ficaram vazias
   for (const id of [...h.criadas].reverse()) {
     try {

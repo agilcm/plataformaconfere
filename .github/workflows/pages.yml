@@ -53,6 +53,12 @@ jobs:
             privado-cache.json
             public/privado/leitura.json
           key: privado-${{ github.run_id }}
+      - name: Abrir os dados da equipe (notas emitidas) e cifrar com a senha do Privado
+        # os selos (dados/privado/*.equipe) só abrem com a chave que sai da senha; publica também a chave pública
+        continue-on-error: true
+        env:
+          PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}
+        run: node scripts/equipe.mjs publicar
       - name: Atualizar a página "Onde já atuamos" (órgãos atendidos, sem valores)
         # sem leitura nova, vale o resumo que já está no repositório
         continue-on-error: true
