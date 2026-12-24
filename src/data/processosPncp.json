@@ -1,4 +1,1313 @@
 {
-  "_sobre": "Compras do PNCP já achadas para processos da AGIL sem o ID do portal no nome dos arquivos (dados públicos). Chave: órgão|número|ano.",
-  "compras": {}
+  "_sobre": "Compras do PNCP já achadas para os processos da AGIL (dados públicos): ID da compra, data da sessão, link do sistema de origem e o preço unitário estimado de cada lote ganho (estimados: lote do termo → valor; o lote é o número do item no PNCP; conferido: a soma bate com o estimado do termo). Chave: órgão|número|ano.",
+  "compras": {
+    "camara-municipal-de-astolfo-dutra|23|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:32:59.264Z",
+      "id": "26115212000108-1-000004/2025",
+      "cnpj": "26.115.212/0001-08",
+      "ano": 2025,
+      "seq": 4,
+      "sessao": "2025-05-27T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/63345",
+      "estimados": {
+        "1": 575.55,
+        "3": 1.57,
+        "4": 718.72,
+        "6": 21.33,
+        "16": 11.18,
+        "17": 9.13,
+        "18": 400.33,
+        "20": 96.33,
+        "21": 96.33,
+        "22": 96.33,
+        "23": 96.33
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:32:59.909Z"
+    },
+    "camara-municipal-de-astolfo-dutra|52|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:46.118Z",
+      "id": "26115212000108-1-000048/2025",
+      "cnpj": "26.115.212/0001-08",
+      "ano": 2025,
+      "seq": 48,
+      "sessao": "2025-12-02T08:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/83981",
+      "estimados": {
+        "4": 7.67,
+        "9": 66.48,
+        "13": 5.77,
+        "16": 109.95,
+        "17": 109.95,
+        "18": 109.95,
+        "19": 109.95
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:46.750Z"
+    },
+    "camara-municipal-de-faria-lemos|5|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:46.295Z",
+      "id": "26114819000173-1-000004/2025",
+      "cnpj": "26.114.819/0001-73",
+      "ano": 2025,
+      "seq": 4,
+      "sessao": "2025-02-20T08:59:00",
+      "origem": "app2.licitardigital.com.br/pesquisa/53059",
+      "estimados": {
+        "3": 86.29
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:46.922Z"
+    },
+    "camara-municipal-de-pedro-leopoldo|8|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:45.975Z",
+      "id": "20131090000167-1-000012/2025",
+      "cnpj": "20.131.090/0001-67",
+      "ano": 2025,
+      "seq": 12,
+      "sessao": "2025-07-10T08:00:00",
+      "origem": "https://app2.licitardigital.com.br/pesquisa/68014",
+      "estimados": {
+        "15": 14.93,
+        "18": 75.95,
+        "19": 31.91,
+        "25": 16.36,
+        "26": 61.3,
+        "47": 151.62
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:46.911Z"
+    },
+    "camara-municipal-de-rodeiro|11|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:09:47.080Z",
+      "id": "26119990000175-1-000002/2024",
+      "cnpj": "26.119.990/0001-75",
+      "ano": 2024,
+      "seq": 2,
+      "sessao": "2024-07-12T08:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/35298",
+      "estimados": {
+        "3": 13.36,
+        "9": 2.85,
+        "27": 2.31,
+        "34": 6.26,
+        "37": 11.8,
+        "41": 10.33,
+        "42": 39.17,
+        "44": 12.93
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:47.863Z"
+    },
+    "camara-municipal-de-rodeiro|22|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:46.924Z",
+      "id": "26119990000175-1-000003/2025",
+      "cnpj": "26.119.990/0001-75",
+      "ano": 2025,
+      "seq": 3,
+      "sessao": "2025-07-09T08:59:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/68152",
+      "estimados": {
+        "19": 42.04
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:47.558Z"
+    },
+    "camara-municipal-de-rodeiro|34|2026": {
+      "ok": true,
+      "em": "2026-12-24T20:09:45.973Z",
+      "id": "26119990000175-1-000035/2026",
+      "cnpj": "26.119.990/0001-75",
+      "ano": 2026,
+      "seq": 35,
+      "sessao": "2026-09-17T07:59:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/112660",
+      "estimados": {
+        "2": 2.59
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:46.613Z"
+    },
+    "camara-municipal-de-rodeiro|42|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:45.977Z",
+      "id": "26119990000175-1-000047/2025",
+      "cnpj": "26.119.990/0001-75",
+      "ano": 2025,
+      "seq": 47,
+      "sessao": "2025-12-19T09:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/86217",
+      "estimados": {
+        "10": 55.25,
+        "16": 80.33,
+        "17": 69.85
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:46.615Z"
+    },
+    "camara-municipal-de-santa-margarida|5|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:47.384Z",
+      "id": "01632853000109-1-000004/2025",
+      "cnpj": "01.632.853/0001-09",
+      "ano": 2025,
+      "seq": 4,
+      "sessao": "2025-02-12T08:00:00",
+      "origem": "app2.licitardigital.com.br/pesquisa/53104",
+      "estimados": {
+        "3": 6935.56
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:47.861Z"
+    },
+    "camara-municipal-de-sete-lagoas|31|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:09:47.223Z",
+      "id": "19781236000130-1-000031/2024",
+      "cnpj": "19.781.236/0001-30",
+      "ano": 2024,
+      "seq": 31,
+      "sessao": "2024-07-29T09:00:00",
+      "origem": "app2.licitardigital.com.br/pesquisa/36115",
+      "estimados": {
+        "22": 1648
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:48.017Z"
+    },
+    "camara-municipal-de-uba|18|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:09:47.540Z",
+      "id": "20353488000148-1-000020/2024",
+      "cnpj": "20.353.488/0001-48",
+      "ano": 2024,
+      "seq": 20,
+      "sessao": "2024-07-01T09:01:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/33419",
+      "estimados": {
+        "13": 92.94,
+        "18": 172.72
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:48.175Z"
+    },
+    "camara-municipal-de-uba|25|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:09:47.526Z",
+      "id": "20353488000148-1-000027/2024",
+      "cnpj": "20.353.488/0001-48",
+      "ano": 2024,
+      "seq": 27,
+      "sessao": "2024-09-26T09:01:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/42135",
+      "estimados": {
+        "2": 17.32,
+        "8": 41.18,
+        "19": 300.84,
+        "25": 48.53,
+        "26": 246.99,
+        "36": 4023.33
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:48.312Z"
+    },
+    "prefeitura-municipal-de-aiuruoca|18|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:48.328Z",
+      "id": "18008896000110-1-000021/2025",
+      "cnpj": "18.008.896/0001-10",
+      "ano": 2025,
+      "seq": 21,
+      "sessao": "2025-05-05T13:00:00",
+      "origem": "app2.licitardigital.com.br/pesquisa/57863",
+      "estimados": {
+        "7": 124.19
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:48.978Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|107|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:09:50.645Z",
+      "id": "17702507000190-1-000050/2024",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2024,
+      "seq": 50,
+      "sessao": "2024-09-23T12:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/42822",
+      "estimados": {
+        "1": 108.8
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:51.127Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|120|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:09:50.191Z",
+      "id": "17702507000190-1-000058/2024",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2024,
+      "seq": 58,
+      "sessao": "2024-10-24T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/44744",
+      "estimados": {
+        "13": 23.5,
+        "14": 23.9,
+        "15": 25.5,
+        "16": 22.16,
+        "17": 31.77,
+        "18": 29.9,
+        "19": 27.5,
+        "27": 2.4,
+        "47": 7.52,
+        "48": 7.52,
+        "49": 29.31,
+        "65": 29.95,
+        "66": 15.43,
+        "79": 55.2,
+        "98": 119,
+        "110": 29.07,
+        "112": 8.75
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:51.782Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|125|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:09:50.338Z",
+      "id": "17702507000190-1-000060/2024",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2024,
+      "seq": 60,
+      "sessao": "2024-11-01T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/45329",
+      "estimados": {
+        "1": 53.53,
+        "3": 60.93,
+        "5": 74.97
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:50.965Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|129|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:09:50.054Z",
+      "id": "17702507000190-1-000062/2024",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2024,
+      "seq": 62,
+      "sessao": "2024-11-08T11:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/46052",
+      "estimados": {
+        "11": 189,
+        "12": 364.54,
+        "18": 202.37
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:50.699Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|135|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:48.798Z",
+      "id": "17702507000190-1-000037/2025",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2025,
+      "seq": 37,
+      "sessao": "2025-08-25T09:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/73217",
+      "estimados": {
+        "1": 20.4,
+        "2": 73.84,
+        "3": 10.92,
+        "6": 111.82,
+        "21": 39.14,
+        "23": 425,
+        "25": 105.15,
+        "40": 1.62,
+        "41": 45.96,
+        "45": 50.17,
+        "46": 50.32
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:49.575Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|150|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:09:49.747Z",
+      "id": "17702507000190-1-000067/2024",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2024,
+      "seq": 67,
+      "sessao": "2025-01-07T13:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/49842",
+      "estimados": {
+        "7": 698.5
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:50.369Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|180|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:48.501Z",
+      "id": "17702507000190-1-000051/2025",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2025,
+      "seq": 51,
+      "sessao": "2025-12-17T09:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/85760",
+      "estimados": {
+        "3": 15.41
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:49.282Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|36|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:10:20.317Z",
+      "id": "17702507000190-1-000024/2024",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2024,
+      "seq": 24,
+      "sessao": "2024-05-20T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/28338",
+      "estimados": {
+        "3": 4.39,
+        "40": 7.93
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:10:21.266Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|36|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:48.931Z",
+      "id": "17702507000190-1-000009/2025",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2025,
+      "seq": 9,
+      "sessao": "2025-05-07T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/59969",
+      "estimados": {
+        "2": 26.57,
+        "6": 311.9,
+        "12": 323.23,
+        "31": 33.57,
+        "34": 50.23,
+        "37": 34.9,
+        "42": 88.23,
+        "43": 176.57,
+        "53": 1599.9,
+        "55": 483.23,
+        "59": 26.57,
+        "60": 35.23,
+        "66": 58.23,
+        "67": 58.23,
+        "68": 24.9
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:50.010Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|3|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:49.600Z",
+      "id": "17702507000190-1-000006/2025",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2025,
+      "seq": 6,
+      "sessao": "2025-04-07T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/51408",
+      "estimados": {
+        "27": 10.1
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:50.584Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|62|2026": {
+      "ok": true,
+      "em": "2026-12-24T20:09:48.649Z",
+      "id": "17702507000190-1-000019/2026",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2026,
+      "seq": 19,
+      "sessao": "2026-06-17T13:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/103158",
+      "estimados": {
+        "1": 27.21,
+        "2": 126.38,
+        "4": 124.31,
+        "5": 33.28,
+        "7": 54.97,
+        "9": 132.84
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:49.125Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|74|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:09:48.790Z",
+      "id": "17702507000190-1-000015/2025",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2025,
+      "seq": 15,
+      "sessao": "2025-05-19T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/61985",
+      "estimados": {
+        "2": 182.8,
+        "4": 116.55,
+        "12": 59.78,
+        "17": 69.35,
+        "22": 33.35,
+        "32": 30.89
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:49.567Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|93|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:10:19.782Z",
+      "id": "17702507000190-1-000039/2024",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2024,
+      "seq": 39,
+      "sessao": "2024-09-09T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/40781",
+      "estimados": {
+        "23": 3.05,
+        "24": 15.6,
+        "27": 28.26,
+        "28": 21.8
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:10:20.556Z"
+    },
+    "prefeitura-municipal-de-astolfo-dutra|97|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:09:50.989Z",
+      "id": "17702507000190-1-000045/2024",
+      "cnpj": "17.702.507/0001-90",
+      "ano": 2024,
+      "seq": 45,
+      "sessao": "2024-09-12T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/41043",
+      "estimados": {
+        "1": 30,
+        "2": 90,
+        "10": 17,
+        "11": 11.63
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:09:51.470Z"
+    },
+    "prefeitura-municipal-de-dom-silverio|123|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:10:21.403Z",
+      "id": "18297226000161-1-000040/2025",
+      "cnpj": "18.297.226/0001-61",
+      "ano": 2025,
+      "seq": 40,
+      "sessao": "2025-10-22T09:00:00",
+      "origem": "https://app2.licitardigital.com.br/pesquisa/79584",
+      "estimados": {
+        "101": 65.6166,
+        "123": 533.58
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:10:23.433Z"
+    },
+    "prefeitura-municipal-de-dores-do-turvo|146|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:10:17.901Z",
+      "id": "18128249000142-1-000110/2025",
+      "cnpj": "18.128.249/0001-42",
+      "ano": 2025,
+      "seq": 110,
+      "sessao": "2025-12-01T12:30:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/83728",
+      "estimados": {
+        "12": 71,
+        "17": 19,
+        "20": 19,
+        "22": 12,
+        "23": 12,
+        "24": 12,
+        "25": 12,
+        "26": 12,
+        "29": 71,
+        "31": 102,
+        "38": 82
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:30:24.060Z"
+    },
+    "prefeitura-municipal-de-fervedouro|41|2026": {
+      "ok": true,
+      "em": "2026-12-24T20:10:23.837Z",
+      "id": "26139790000184-1-000031/2026",
+      "cnpj": "26.139.790/0001-84",
+      "ano": 2026,
+      "seq": 31,
+      "sessao": "2026-06-18T08:30:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/103144",
+      "estimados": {
+        "11": 31
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:10:24.775Z"
+    },
+    "prefeitura-municipal-de-fortuna-de-minas|28|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:10:41.644Z",
+      "id": "18116145000118-1-000066/2024",
+      "cnpj": "18.116.145/0001-18",
+      "ano": 2024,
+      "seq": 66,
+      "sessao": "2024-09-23T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/40302",
+      "estimados": {
+        "72": 92.53
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:10:43.537Z"
+    },
+    "prefeitura-municipal-de-goiana|92|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:10:51.345Z",
+      "id": "01611137000145-1-000083/2024",
+      "cnpj": "01.611.137/0001-45",
+      "ano": 2024,
+      "seq": 83,
+      "sessao": "2024-12-06T08:55:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/48005",
+      "estimados": {
+        "24": 31.7,
+        "28": 27.08,
+        "29": 4.58,
+        "82": 4.5,
+        "96": 1133.33
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:10:52.956Z"
+    },
+    "prefeitura-municipal-de-guarani|133|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:14:50.164Z",
+      "id": "18338160000100-1-000004/2024",
+      "cnpj": "18.338.160/0001-00",
+      "ano": 2024,
+      "seq": 4,
+      "sessao": "2024-11-18T08:30:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/45889",
+      "estimados": {
+        "46": 3.37,
+        "89": 43.04,
+        "149": 213.18
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:14:52.307Z"
+    },
+    "prefeitura-municipal-de-guarani|45|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:30:24.831Z",
+      "id": "18338160000100-1-000062/2025",
+      "cnpj": "18.338.160/0001-00",
+      "ano": 2025,
+      "seq": 62,
+      "sessao": "2025-05-29T08:15:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/64110",
+      "estimados": {
+        "5": 143.9,
+        "6": 159.53,
+        "15": 258.97,
+        "18": 241.02,
+        "37": 214.97
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:30:25.612Z"
+    },
+    "prefeitura-municipal-de-guarani|60|2026": {
+      "ok": true,
+      "em": "2026-12-24T20:14:22.771Z",
+      "id": "18338160000100-1-000080/2026",
+      "cnpj": "18.338.160/0001-00",
+      "ano": 2026,
+      "seq": 80,
+      "sessao": "2026-06-15T08:30:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/101407",
+      "estimados": {
+        "8": 765.23,
+        "12": 412.03
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:14:23.414Z"
+    },
+    "prefeitura-municipal-de-lagoa-da-prata|103|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:15:34.634Z",
+      "id": "18318618000160-1-000268/2024",
+      "cnpj": "18.318.618/0001-60",
+      "ano": 2024,
+      "seq": 268,
+      "sessao": "2024-11-18T14:00:00",
+      "origem": "app2.licitardigital.com.br/pesquisa/46157",
+      "estimados": {
+        "1": 23.03,
+        "14": 914.33,
+        "20": 485.78,
+        "23": 190.33,
+        "24": 76.33
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:15:35.425Z"
+    },
+    "prefeitura-municipal-de-pedra-bonita|147|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:15:47.781Z",
+      "id": "01640429000106-1-000209/2025",
+      "cnpj": "01.640.429/0001-06",
+      "ano": 2025,
+      "seq": 209,
+      "sessao": "2025-09-02T08:30:00",
+      "origem": "https://app2.licitardigital.com.br/pesquisa/74035",
+      "estimados": {
+        "28": 93.74
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:15:48.742Z"
+    },
+    "prefeitura-municipal-de-pedro-leopoldo|34|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:15:28.719Z",
+      "id": "23456650000141-1-000077/2025",
+      "cnpj": "23.456.650/0001-41",
+      "ano": 2025,
+      "seq": 77,
+      "sessao": "2025-10-02T13:30:00",
+      "origem": "",
+      "estimados": {
+        "7": 5.15,
+        "13": 0.31,
+        "19": 104.95
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:15:29.511Z"
+    },
+    "prefeitura-municipal-de-ponte-nova|133|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:16:14.030Z",
+      "id": "23804149000129-1-000132/2025",
+      "cnpj": "23.804.149/0001-29",
+      "ano": 2025,
+      "seq": 132,
+      "sessao": "2025-10-14T13:00:00",
+      "origem": "https://app2.licitardigital.com.br/pesquisa/78594",
+      "estimados": {
+        "5": 622.7796,
+        "6": 959.9222,
+        "7": 263.885
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:16:14.692Z"
+    },
+    "prefeitura-municipal-de-presidente-prudente|7371|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:33:06.891Z",
+      "id": "55356653000108-1-000334/2024",
+      "cnpj": "55.356.653/0001-08",
+      "ano": 2024,
+      "seq": 334,
+      "sessao": "2024-09-12T09:00:00",
+      "origem": "app2.licitardigital.com.br/pesquisa/40849",
+      "estimados": {
+        "2": 1190,
+        "9": 2464.41,
+        "10": 4008.7
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:33:07.378Z"
+    },
+    "prefeitura-municipal-de-rodeiro|21|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:18:08.925Z",
+      "id": "18128256000144-1-000017/2025",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2025,
+      "seq": 17,
+      "sessao": "2025-05-19T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/61853",
+      "estimados": {
+        "43": 37.43,
+        "44": 26.49
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:18:11.027Z"
+    },
+    "prefeitura-municipal-de-rodeiro|28|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:17:43.044Z",
+      "id": "18128256000144-1-000024/2025",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2025,
+      "seq": 24,
+      "sessao": "2025-06-05T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/63153",
+      "estimados": {
+        "8": 6.6,
+        "25": 196.06,
+        "26": 96.19,
+        "31": 8.74,
+        "33": 188.86,
+        "35": 3.89,
+        "37": 5.12,
+        "39": 39.69,
+        "52": 42.75,
+        "54": 17.34,
+        "56": 4.42,
+        "58": 7.64,
+        "61": 12.13,
+        "62": 17.41,
+        "66": 4.72,
+        "67": 20.38,
+        "71": 23,
+        "74": 19.91,
+        "76": 26.06,
+        "78": 28.16,
+        "79": 26.47,
+        "85": 34.44,
+        "88": 15.5,
+        "123": 27.88
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:17:46.087Z"
+    },
+    "prefeitura-municipal-de-rodeiro|50|2026": {
+      "ok": true,
+      "em": "2026-12-24T20:16:49.387Z",
+      "id": "18128256000144-1-000045/2026",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2026,
+      "seq": 45,
+      "sessao": "2026-06-02T09:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/101319",
+      "estimados": {
+        "5": 7.4,
+        "13": 1.3,
+        "14": 3.55,
+        "15": 1.6,
+        "38": 3.54,
+        "58": 1.58,
+        "66": 115.82,
+        "67": 90.41
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:16:52.452Z"
+    },
+    "prefeitura-municipal-de-rodeiro|64|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:11:26.334Z",
+      "id": "18128256000144-1-000054/2024",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2024,
+      "seq": 54,
+      "sessao": "2024-08-30T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/39761",
+      "estimados": {
+        "77": 19.51,
+        "82": 23
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:11:28.096Z"
+    },
+    "prefeitura-municipal-de-rodeiro|74|2026": {
+      "ok": true,
+      "em": "2026-12-24T20:16:30.195Z",
+      "id": "18128256000144-1-000060/2026",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2026,
+      "seq": 60,
+      "sessao": "2026-07-10T09:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/105438",
+      "estimados": {
+        "1": 23.26,
+        "2": 20.5
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:16:30.685Z"
+    },
+    "prefeitura-municipal-de-rodeiro|78|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:11:16.517Z",
+      "id": "18128256000144-1-000063/2025",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2025,
+      "seq": 63,
+      "sessao": "2025-09-09T09:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/74753",
+      "estimados": {
+        "6": 50.69,
+        "13": 53.06,
+        "17": 374.17
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:11:17.330Z"
+    },
+    "prefeitura-municipal-de-rodeiro|7|2026": {
+      "ok": true,
+      "em": "2026-12-24T20:17:00.046Z",
+      "id": "18128256000144-1-000007/2026",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2026,
+      "seq": 7,
+      "sessao": "2026-01-30T08:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/89239",
+      "estimados": {
+        "7": 556.71,
+        "8": 1112.84
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:17:00.526Z"
+    },
+    "prefeitura-municipal-de-rodeiro|80|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:11:25.410Z",
+      "id": "18128256000144-1-000066/2024",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2024,
+      "seq": 66,
+      "sessao": "2024-10-09T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/43364",
+      "estimados": {
+        "4": 7.57,
+        "13": 4.08,
+        "19": 10.34,
+        "48": 34.98,
+        "50": 32.36,
+        "52": 13.79,
+        "53": 5.93,
+        "71": 9.03,
+        "82": 7.23,
+        "86": 24.02,
+        "88": 4.62
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:11:27.334Z"
+    },
+    "prefeitura-municipal-de-rodeiro|80|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:17:36.141Z",
+      "id": "18128256000144-1-000065/2025",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2025,
+      "seq": 65,
+      "sessao": "2025-09-18T09:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/75389",
+      "estimados": {
+        "5": 6701.89
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:17:36.785Z"
+    },
+    "prefeitura-municipal-de-rodeiro|93|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:11:07.529Z",
+      "id": "18128256000144-1-000075/2025",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2025,
+      "seq": 75,
+      "sessao": "2025-10-20T09:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/79311",
+      "estimados": {
+        "2": 41.55,
+        "3": 4.95,
+        "6": 29.75,
+        "7": 44.48,
+        "8": 24.73,
+        "9": 25.2,
+        "10": 33.93,
+        "12": 13.41,
+        "14": 40.19,
+        "23": 22.46,
+        "24": 83,
+        "30": 201.15,
+        "33": 397.92,
+        "38": 7.92,
+        "70": 21.95,
+        "86": 31.8,
+        "95": 44.23,
+        "127": 50.21,
+        "129": 44.98,
+        "131": 3.53,
+        "132": 426.43,
+        "134": 27.9,
+        "137": 78.25,
+        "139": 23.8,
+        "145": 29.38,
+        "169": 11.25,
+        "202": 176.49,
+        "207": 29.87,
+        "214": 66.26,
+        "215": 71.39,
+        "221": 41.66,
+        "222": 267.67,
+        "236": 41.72,
+        "237": 62.45,
+        "238": 54.23,
+        "239": 62.82,
+        "242": 7.72,
+        "243": 58.11,
+        "260": 7.83,
+        "269": 7.88,
+        "272": 1.48,
+        "274": 34.76,
+        "277": 3.3
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:11:10.790Z"
+    },
+    "prefeitura-municipal-de-rodeiro|94|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:17:30.078Z",
+      "id": "18128256000144-1-000076/2025",
+      "cnpj": "18.128.256/0001-44",
+      "ano": 2025,
+      "seq": 76,
+      "sessao": "2025-10-28T09:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/79471",
+      "estimados": {
+        "5": 51.8,
+        "6": 50.33,
+        "31": 38.67,
+        "37": 121.67,
+        "40": 57.11,
+        "59": 40.37,
+        "85": 6.76,
+        "91": 37.94,
+        "94": 172.49,
+        "121": 1.98,
+        "137": 188.47
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:17:31.999Z"
+    },
+    "prefeitura-municipal-de-santa-barbara|76|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:18:16.237Z",
+      "id": "19391945000100-1-000069/2025",
+      "cnpj": "19.391.945/0001-00",
+      "ano": 2025,
+      "seq": 69,
+      "sessao": "2025-05-07T08:00:00",
+      "origem": "app2.licitardigital.com.br/pesquisa/61337",
+      "estimados": {
+        "2": 182.91,
+        "3": 28.65
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:18:16.735Z"
+    },
+    "prefeitura-municipal-de-sao-pedro-dos-ferros|167|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:18:49.516Z",
+      "id": "19243500000182-1-000115/2025",
+      "cnpj": "19.243.500/0001-82",
+      "ano": 2025,
+      "seq": 115,
+      "sessao": "2025-10-07T12:30:00",
+      "origem": "https://app2.licitardigital.com.br/pesquisa/77994",
+      "estimados": {
+        "5": 153.38,
+        "7": 103.6,
+        "13": 60.53,
+        "14": 850,
+        "17": 60.53,
+        "18": 56.07,
+        "24": 85.28,
+        "29": 48.45,
+        "31": 48.89,
+        "32": 50.63,
+        "40": 42.65,
+        "47": 436.63,
+        "49": 32.42,
+        "50": 414.44,
+        "51": 29.71,
+        "52": 32.59,
+        "53": 228.59,
+        "55": 52.08,
+        "56": 63.36
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:18:50.480Z"
+    },
+    "prefeitura-municipal-de-sericita|392|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:18:40.388Z",
+      "id": "19243518000184-1-000023/2025",
+      "cnpj": "19.243.518/0001-84",
+      "ano": 2025,
+      "seq": 23,
+      "sessao": "2025-04-09T09:00:00",
+      "origem": "app2.licitardigital.com.br/pesquisa/57731",
+      "estimados": {
+        "148": 0.35
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:18:43.000Z"
+    },
+    "prefeitura-municipal-de-sete-lagoas|225|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:18:50.109Z",
+      "id": "24996969000122-1-000092/2024",
+      "cnpj": "24.996.969/0001-22",
+      "ano": 2024,
+      "seq": 92,
+      "sessao": "2024-09-12T08:30:00",
+      "origem": "https://app2.licitardigital.com.br/pesquisa/40329",
+      "estimados": {
+        "38": 491.73,
+        "39": 485.33,
+        "73": 34.3,
+        "77": 7.21,
+        "04": 27.11,
+        "09": 9.02
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:18:51.216Z"
+    },
+    "prefeitura-municipal-de-uba|102|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:12:04.093Z",
+      "id": "18128207000101-1-000135/2025",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2025,
+      "seq": 135,
+      "sessao": "2025-05-14T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/61168",
+      "estimados": {
+        "15": 216.66,
+        "16": 268.59,
+        "20": 40.99
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:12:04.740Z"
+    },
+    "prefeitura-municipal-de-uba|105|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:19:41.086Z",
+      "id": "18128207000101-1-000165/2025",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2025,
+      "seq": 165,
+      "sessao": "2025-05-27T14:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/63095",
+      "estimados": {
+        "36": 18.08
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:19:43.145Z"
+    },
+    "prefeitura-municipal-de-uba|10|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:20:05.771Z",
+      "id": "18128207000101-1-000011/2025",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2025,
+      "seq": 11,
+      "sessao": "2025-02-13T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/52628",
+      "estimados": {
+        "2": 9.05
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:20:06.305Z"
+    },
+    "prefeitura-municipal-de-uba|130|2026": {
+      "ok": true,
+      "em": "2026-12-24T20:19:16.953Z",
+      "id": "18128207000101-1-000138/2026",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2026,
+      "seq": 138,
+      "sessao": "2026-06-10T08:30:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/102098",
+      "estimados": {
+        "72": 7.89
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:19:18.561Z"
+    },
+    "prefeitura-municipal-de-uba|271|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:12:07.446Z",
+      "id": "18128207000101-1-000309/2025",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2025,
+      "seq": 309,
+      "sessao": "2025-10-10T09:01:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/78187",
+      "estimados": {
+        "2": 68.43,
+        "3": 66.97,
+        "4": 65.87,
+        "5": 51.2,
+        "6": 51.2,
+        "7": 56.97,
+        "11": 30.03,
+        "17": 28.23,
+        "20": 7.43,
+        "23": 19.5,
+        "24": 18.09,
+        "38": 52.53
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:12:08.268Z"
+    },
+    "prefeitura-municipal-de-uba|272|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:12:08.977Z",
+      "id": "18128207000101-1-000355/2024",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2024,
+      "seq": 355,
+      "sessao": "2024-11-12T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/46189",
+      "estimados": {
+        "18": 127.4
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:12:09.611Z"
+    },
+    "prefeitura-municipal-de-uba|297|2024": {
+      "ok": true,
+      "em": "2026-12-24T20:20:41.352Z",
+      "id": "18128207000101-1-000326/2024",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2024,
+      "seq": 326,
+      "sessao": "2024-10-24T09:00:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/44536",
+      "estimados": {
+        "1": 7.07
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:20:41.848Z"
+    },
+    "prefeitura-municipal-de-uba|340|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:11:35.005Z",
+      "id": "18128207000101-1-000404/2025",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2025,
+      "seq": 404,
+      "sessao": "2026-01-20T13:30:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/86989",
+      "estimados": {
+        "12": 3.08,
+        "16": 6.64,
+        "46": 108.89
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:11:35.835Z"
+    },
+    "prefeitura-municipal-de-uba|35|2026": {
+      "ok": true,
+      "em": "2026-12-24T20:19:22.474Z",
+      "id": "18128207000101-1-000065/2026",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2026,
+      "seq": 65,
+      "sessao": "2026-04-01T09:00:00",
+      "origem": "https://app2.ammlicita.org.br/pesquisa/94850",
+      "estimados": {
+        "18": 16.79,
+        "25": 156.31,
+        "26": 227.99,
+        "69": 0.29
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:19:24.223Z"
+    },
+    "prefeitura-municipal-de-uba|86|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:31:46.413Z",
+      "id": "18128207000101-1-000114/2025",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2025,
+      "seq": 114,
+      "sessao": "2025-04-23T09:00:00",
+      "origem": "",
+      "estimados": {
+        "13": 124.32,
+        "22": 44.98,
+        "23": 632.18,
+        "24": 40.55,
+        "25": 70.52,
+        "26": 107.34,
+        "27": 1317.57,
+        "76": 38.7,
+        "87": 12.69,
+        "92": 39.4,
+        "96": 221.97,
+        "104": 162.32,
+        "109": 102.17,
+        "118": 245.75,
+        "121": 178.1,
+        "122": 652.55,
+        "137": 32.78,
+        "139": 63.05
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:31:48.586Z"
+    },
+    "prefeitura-municipal-de-uba|96|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:19:53.381Z",
+      "id": "18128207000101-1-000132/2025",
+      "cnpj": "18.128.207/0001-01",
+      "ano": 2025,
+      "seq": 132,
+      "sessao": "2025-05-09T13:30:00",
+      "origem": "app2.ammlicita.org.br/pesquisa/61165",
+      "estimados": {
+        "9": 20.12,
+        "10": 17.5,
+        "14": 128.23,
+        "17": 27.38,
+        "19": 4.95,
+        "22": 6.59,
+        "28": 4.28,
+        "34": 22.34
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:19:54.175Z"
+    },
+    "saae-de-abre-campo|6|2025": {
+      "ok": true,
+      "em": "2026-12-24T20:12:04.544Z",
+      "id": "20516886000138-1-000006/2025",
+      "cnpj": "20.516.886/0001-38",
+      "ano": 2025,
+      "seq": 6,
+      "sessao": "2025-03-17T13:00:00",
+      "origem": "app2.licitardigital.com.br/pesquisa/56193",
+      "estimados": {
+        "1": 4.5,
+        "2": 6.51,
+        "3": 4.58,
+        "6": 3.48,
+        "7": 4.6,
+        "8": 9.93,
+        "9": 27.96,
+        "10": 16.59,
+        "11": 1.7,
+        "12": 78.2,
+        "13": 2.53
+      },
+      "conferido": true,
+      "emItens": "2026-12-24T20:12:05.035Z"
+    }
+  }
 }

@@ -13,6 +13,8 @@
 //   Itens          um item ganho por linha, com PEDIDO, Falta Pedir e SITUAÇÃO (src/lib/privado/central.js)
 //   Pedidos        os pedidos lidos do e-mail (AF, OF, OC, solicitação de empenho), ligados ao processo e à nota
 //   Notas          as notas fiscais emitidas, ligadas ao processo e conferidas com o empenho
+//   Relatórios     preço inicial (estimado pelo órgão) x valor ganho: desconto por órgão, edital, tipo de produto e item,
+//                  com Excel e versão para imprimir (RelatoriosLicitacoes.tsx, src/lib/privado/descontos.js)
 //   Drive          a pasta "Licitacoes - Agil": a VER, a organização no Drive e o que precisa de atenção
 // Os processos vêm de privado/leitura.json, que o GitHub Actions grava a cada 3 horas lendo a pasta pelo link público
 // (scripts/privado-dados.mjs). Só os termos (documentos públicos) passam por lá; notas e pedidos vão cifrados.
@@ -32,6 +34,8 @@ import { COMPANY_PROFILE } from '../data/servicesData.ts';
 import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
 import { Cadeado, useClientesCifrados, type EstadoCofre } from './prospeccaoUi.tsx';
+import RelatoriosLicitacoes from './RelatoriosLicitacoes.tsx';
+import { desconto, porcento } from '../lib/privado/descontos.js';
 
 type Situacao = 'homologado' | 'em-processo';
 interface Item {
@@ -40,6 +44,8 @@ interface Item {
   quantidade: number | null;
   medida?: string;
   unitario: number | null;
+  /** preço unitário estimado pelo órgão (PNCP), quando achado */
+  estimado?: number | null;
   subtotal: number | null;
   marca?: string;
   fabricante?: string;
@@ -72,6 +78,8 @@ interface Processo {
   dataAdjudicacao: string | null;
   valorAgil: number | null;
   estimadoAgil: number | null;
+  /** a soma dos estimados do PNCP bate com o estimado do termo */
+  estimadosConferidos?: boolean;
   somaItens: number;
   conferido: boolean | null;
   itens: Item[];
@@ -587,7 +595,7 @@ function comparar(a: string | number | null | undefined, b: string | number | nu
   return dir === 'asc' ? r : -r;
 }
 
-type Aba = 'painel' | 'agenda' | 'disputa' | 'lance' | 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'pasta';
+type Aba = 'painel' | 'agenda' | 'disputa' | 'lance' | 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'relatorios' | 'pasta';
 
 export default function LicitacoesAgil() {
   const [leitura, setLeitura] = useState<Leitura | null>(null);
@@ -712,6 +720,7 @@ export default function LicitacoesAgil() {
     ['itens', 'Itens', 'box', numeros.itens],
     ['pedidos', 'Pedidos', 'clock', pedidosAbertos || null],
     ['notas', 'Notas', 'receipt', resumo.notasCorrigir || null],
+    ['relatorios', 'Relatórios', 'desconto', null],
     ['pasta', 'Drive', 'sheet', atencao || null],
   ];
 
@@ -772,7 +781,7 @@ export default function LicitacoesAgil() {
                 aria-selected={aba === id}
                 aria-controls={`painel-${id}`}
                 onClick={() => setAba(id)}
-                className={`flex-1 min-w-[7.5rem] inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[15px] font-bold cursor-pointer whitespace-nowrap ${
+                className={`flex-[1_0_auto] inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[15px] font-bold cursor-pointer whitespace-nowrap ${
                   aba === id ? 'bg-white text-[#0F2053] shadow-sm' : 'text-slate-600 hover:text-[#0F2053]'
                 }`}
               >
@@ -851,6 +860,7 @@ export default function LicitacoesAgil() {
               />
             )}
             {aba === 'notas' && <NotasEmitidas listas={listas} central={central} processos={processos} conferencia={conferencia} />}
+            {aba === 'relatorios' && <RelatoriosLicitacoes processos={processos} verItens={verItens} />}
             {aba === 'pasta' && <PastaDrive leitura={leitura} recarregar={carregar} />}
           </div>
 
@@ -1007,16 +1017,16 @@ function Inicial({
                 ordem={ordem}
                 ordenar={ordenar}
                 direita
-                dica="Valor estimado (de referência) dos lotes que a Ágil ganhou, como está no termo"
+                dica="Preço inicial: o valor estimado (de referência) dos lotes que a Ágil ganhou, como está no termo"
               >
-                Estimado
+                Preço inicial (estimado)
               </Cabecalho>
               <Cabecalho
                 id="contrato"
                 ordem={ordem}
                 ordenar={ordenar}
                 direita
-                dica="Valor homologado para a Ágil: a soma do que ela ganhou no processo (é o valor do contrato ou da ata)"
+                dica="Valor homologado para a Ágil: a soma do que ela ganhou no processo (é o valor do contrato ou da ata). Embaixo, o desconto sobre o preço inicial (quanto menor, melhor a margem)"
               >
                 Ganho (homologado)
               </Cabecalho>
@@ -1075,7 +1085,10 @@ function Inicial({
                       <span className="block text-xs text-slate-500 tabular-nums">{p.cnpjOrgao || '—'}</span>
                     </td>
                     <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap">{moeda(p.estimadoAgil)}</td>
-                    <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap font-bold text-[#0F2053]">{moeda(p.valorAgil)}</td>
+                    <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap font-bold text-[#0F2053]">
+                      {moeda(p.valorAgil)}
+                      <DescontoPequeno d={desconto(p.estimadoAgil, p.valorAgil)} />
+                    </td>
                     <td className="px-2.5 py-3 whitespace-nowrap">
                       <Entregue c={c} />
                     </td>
@@ -1111,7 +1124,21 @@ function Inicial({
                   {lista.length} {lista.length === 1 ? 'licitação' : 'licitações'}
                 </td>
                 <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista, (p) => p.estimadoAgil))}</td>
-                <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista, (p) => p.valorAgil))}</td>
+                <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap">
+                  {moeda(soma(lista, (p) => p.valorAgil))}
+                  <DescontoPequeno
+                    d={desconto(
+                      soma(
+                        lista.filter((p) => p.estimadoAgil && p.valorAgil != null),
+                        (p) => p.estimadoAgil,
+                      ),
+                      soma(
+                        lista.filter((p) => p.estimadoAgil && p.valorAgil != null),
+                        (p) => p.valorAgil,
+                      ),
+                    )}
+                  />
+                </td>
                 <td colSpan={2} />
               </tr>
             </tfoot>
@@ -1154,6 +1181,21 @@ function Detalhe({ p, verItens, c, custos }: { p: Processo; verItens: () => void
             <strong className="block text-amber-800">A soma dos itens ({moeda(p.somaItens)}) não bate com o total do termo: confira.</strong>
           )}
         </p>
+        {p.estimadoAgil != null && p.valorAgil != null && p.estimadoAgil > 0 && (
+          <p className="mt-1 text-sm text-slate-700">
+            Preço inicial (estimado) {moeda(p.estimadoAgil)} → ganho <strong>{moeda(p.valorAgil)}</strong>
+            {(() => {
+              const d = desconto(p.estimadoAgil, p.valorAgil);
+              return d == null ? null : d < 0 ? (
+                <strong className="text-red-700">: {porcento(-d)} acima do estimado</strong>
+              ) : (
+                <>
+                  : <strong>{porcento(d)}</strong> abaixo do estimado ({moeda(Math.round((p.estimadoAgil - p.valorAgil) * 100) / 100)})
+                </>
+              );
+            })()}
+          </p>
+        )}
         {m && (
           <p className="mt-1 text-sm text-slate-700">
             {m.comCusto ? (
@@ -1454,6 +1496,11 @@ function ItensGanhos({
                   </td>
                   <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
                     {moeda(it.unitario)}
+                    {it.estimado != null && it.unitario != null && (
+                      <span className="block text-xs text-slate-500" title="Preço unitário estimado pelo órgão (PNCP) e o desconto da Ágil sobre ele">
+                        inicial {moeda(it.estimado)} · {textoDesconto(desconto(it.estimado, it.unitario))}
+                      </span>
+                    )}
                     <CustoDoItem custo={custos.get(chaveDoItem(p, it))} unitario={it.unitario} />
                   </td>
                   <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap font-semibold">{moeda(it.subtotal)}</td>
@@ -1910,6 +1957,19 @@ function SituacaoItemSelo({ s }: { s: LinhaCentral['situacao'] }) {
   return (
     <span className={`inline-block px-2 py-0.5 rounded-lg text-xs font-bold leading-snug ${CORES_ITEM[s.id]} ${s.vencendo ? 'ring-2 ring-amber-400' : ''}`}>
       {s.texto}
+    </span>
+  );
+}
+
+/** "25,3% abaixo" do preço inicial (ou "acima", quando ganhou acima do estimado) */
+const textoDesconto = (d: number | null) => (d == null ? '' : d < 0 ? `${porcento(-d)} acima` : `${porcento(d)} abaixo`);
+
+/** Desconto sobre o preço inicial, pequeno, embaixo de um valor */
+function DescontoPequeno({ d }: { d: number | null }) {
+  if (d == null) return null;
+  return (
+    <span className={`block text-xs font-semibold ${d < 0 ? 'text-red-700' : 'text-slate-500'}`} title="Desconto sobre o preço inicial (estimado)">
+      {d < 0 ? `${porcento(-d)} acima do estimado` : `${porcento(d)} abaixo do estimado`}
     </span>
   );
 }
@@ -2781,8 +2841,13 @@ function PrecoReferencia({ precos, processos }: { precos: Cofre<PrecosDados>; pr
                     {p.orgao} · {rotuloProcesso(p.processo)} · {dataBR(dataDoTermo(p) || '')}
                   </span>
                 </span>
-                <span className="tabular-nums font-bold text-[#0F2053] whitespace-nowrap">
+                <span className="tabular-nums font-bold text-[#0F2053] whitespace-nowrap text-right">
                   {precoUnit(it.unitario || 0)} <span className="font-normal text-slate-500">× {qtd(it.quantidade)}</span>
+                  {it.estimado != null && it.unitario != null && (
+                    <span className="block text-xs font-normal text-slate-500">
+                      preço inicial {precoUnit(it.estimado)} · {textoDesconto(desconto(it.estimado, it.unitario))}
+                    </span>
+                  )}
                 </span>
               </li>
             ))}

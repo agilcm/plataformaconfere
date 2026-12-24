@@ -2,7 +2,7 @@
 // O arquivo é um zip "sem compressão" com o XML mínimo do formato Office Open XML.
 
 /**
- * @typedef {{ titulo: string, largura?: number, tipo?: 'texto' | 'numero' | 'moeda' | 'data' | 'dataHora' }} Coluna
+ * @typedef {{ titulo: string, largura?: number, tipo?: 'texto' | 'numero' | 'moeda' | 'data' | 'dataHora' | 'porcentagem' }} Coluna
  * @typedef {{ nome: string, colunas: Coluna[], linhas: any[][] }} Aba
  * Uma célula pode ser uma fórmula: { f: 'SUM(B2:B9)' } (sem o "="), com o formato da coluna, ter formato próprio:
  * { v: 16.4, tipo: 'numero' } / { f: '...', tipo: 'numero' }, ou ser um link clicável: { texto: 'Abrir conversa', link: 'https://…' }.
@@ -87,8 +87,9 @@ export const letra = (i) => {
   return s;
 };
 
-// estilos (cellXfs): 0 padrão, 1 cabeçalho, 2 moeda, 3 data, 4 data e hora, 5 número, 6 link (azul sublinhado)
-const ESTILO = { texto: 0, moeda: 2, data: 3, dataHora: 4, numero: 5 };
+// estilos (cellXfs): 0 padrão, 1 cabeçalho, 2 moeda, 3 data, 4 data e hora, 5 número, 6 link (azul sublinhado),
+// 7 porcentagem (o valor é a fração: 0,253 aparece como 25,3%)
+const ESTILO = { texto: 0, moeda: 2, data: 3, dataHora: 4, numero: 5, porcentagem: 7 };
 const ESTILO_LINK = 6;
 
 /** Data ISO ("2025-07-04T08:41") -> número de série do Excel, no horário local do texto */
@@ -124,7 +125,8 @@ function planilha(aba) {
         const n = serial(v);
         if (n != null) return `<c r="${ref}" s="${ESTILO[tipo]}"><v>${n}</v></c>`;
       }
-      if ((tipo === 'moeda' || tipo === 'numero') && typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}" s="${ESTILO[tipo]}"><v>${v}</v></c>`;
+      if ((tipo === 'moeda' || tipo === 'numero' || tipo === 'porcentagem') && typeof v === 'number' && Number.isFinite(v))
+        return `<c r="${ref}" s="${ESTILO[tipo]}"><v>${v}</v></c>`;
       return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
     });
     return `<row r="${r + 1}">${cells.join('')}</row>`;
@@ -156,21 +158,22 @@ const relsDosLinks = (links) =>
 export const ESTILOS =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
   '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-  '<numFmts count="3"><numFmt numFmtId="164" formatCode="&quot;R$&quot; #,##0.00"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/>' +
-  '<numFmt numFmtId="166" formatCode="dd/mm/yyyy hh:mm"/></numFmts>' +
+  '<numFmts count="4"><numFmt numFmtId="164" formatCode="&quot;R$&quot; #,##0.00"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/>' +
+  '<numFmt numFmtId="166" formatCode="dd/mm/yyyy hh:mm"/><numFmt numFmtId="167" formatCode="0.0%"/></numFmts>' +
   '<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>' +
   '<font><u/><sz val="11"/><color rgb="FF0563C1"/><name val="Calibri"/></font></fonts>' +
   '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
   '<fill><patternFill patternType="solid"><fgColor rgb="FF0F2053"/><bgColor indexed="64"/></patternFill></fill></fills>' +
   '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
   '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-  '<cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+  '<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
   '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>' +
   '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
   '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
   '<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
   '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
-  '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
+  '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+  '<xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>' +
   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
   '</styleSheet>';
 
