@@ -1,4 +1,10 @@
 {
   "sobre": "Chaves públicas dos logins do Privado (não são segredo). A publicação do site sela a chave das listas da equipe para cada uma (public/privado/ponte.json): quem entra no Privado com esse login abre Possíveis clientes, Consulta CNPJ e as notas sem a senha das listas. A chave vem do código LISTAS: (tela do Privado quando as listas não abrem) ou do código NOVO-LOGIN (Esqueci a senha); grave com: node scripts/equipe.mjs liberar <código>.",
-  "logins": []
+  "logins": [
+    {
+      "nome": "login do Privado",
+      "chave": "wu2GzG1TVNHOxIJcy+1rklkkV+rXURIN2fCAEPhW3ig=",
+      "desde": "2026-12-24"
+    }
+  ]
 }
