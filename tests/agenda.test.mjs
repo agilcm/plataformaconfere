@@ -23,6 +23,8 @@ const central = {
     ['p1', { situacao: 'aberto', prazo: '2026-12-22' }],
     ['p2', { situacao: 'atrasado', prazo: '2026-12-10' }],
     ['p3', { situacao: 'faturado', prazo: '2026-12-22' }],
+    // prazo passou, mas o pedido é mais novo que as notas lidas: a central não diz atrasado e a agenda não alarma
+    ['p4', { situacao: 'aberto', prazo: '2026-11-20' }],
   ]),
   processos: new Map([
     ['ata-1', { saldo: 500, v: { validoAte: '2027-01-20', dias: 33 } }],
@@ -34,6 +36,7 @@ const pedidos = [
   { id: 'p1', orgao: 'Prefeitura Municipal de Vila Teste', documento: { tipo: 'AF', numero: '10/2026' }, total: 120, empenho: ['10/2026'] },
   { id: 'p2', orgao: 'Câmara Municipal de Vila Teste', documento: { tipo: 'OF', numero: '7' }, total: 50, empenho: [] },
   { id: 'p3', orgao: 'Prefeitura Municipal de Vila Teste', documento: { tipo: 'AF', numero: '11/2026' }, total: 99, empenho: [] },
+  { id: 'p4', orgao: 'Prefeitura Municipal de Vila Teste', documento: { tipo: 'AF', numero: '12/2026' }, total: 10, empenho: [] },
 ];
 const processos = [
   { chave: 'ata-1', situacao: 'homologado', orgao: 'Prefeitura Municipal de Vila Teste', processo: { numero: '050', ano: '2026' } },

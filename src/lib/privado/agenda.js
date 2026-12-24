@@ -62,6 +62,7 @@ export function montarAgenda({ disputas = [], pedidos = [], central = null, proc
   for (const pd of pedidos) {
     const s = central?.pedidos?.get(pd.id);
     if (!s || (s.situacao !== 'aberto' && s.situacao !== 'atrasado') || !s.prazo) continue;
+    if (s.situacao === 'aberto' && dia(s.prazo) < limite) continue;
     por({
       data: quando(dia(s.prazo)),
       dia: dia(s.prazo),
@@ -72,7 +73,8 @@ export function montarAgenda({ disputas = [], pedidos = [], central = null, proc
       processo: pd.processo || '',
       chave: pd.id,
       link: '',
-      atrasado: dia(s.prazo) < hoje,
+      // atrasada é o que a central diz (pedido mais novo que as notas lidas não conta como atraso)
+      atrasado: s.situacao === 'atrasado',
     });
   }
   for (const p of processos) {
