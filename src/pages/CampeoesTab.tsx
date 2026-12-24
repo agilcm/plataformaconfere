@@ -10,13 +10,14 @@ import { AvisoCarregando, brl, campo, chip, LinhaLicitacao, valorLance, NotaFont
 
 interface Vitoria {
   lic: number;
-  item: string;
+  /** sem número quando a vitória junta vários itens de uma licitação (outros portais) */
+  item?: string;
   desc: string;
-  /** null quando a vitória junta vários itens de uma licitação (outros portais) */
-  valor: number | null;
-  total: number | null;
-  /** empresas que disputaram o item; null quando o PNCP só diz a vencedora (outros portais) */
-  participantes: number | null;
+  /** sem valor quando a vitória junta vários itens de uma licitação (outros portais) */
+  valor?: number | null;
+  total?: number | null;
+  /** empresas que disputaram o item; não vem quando o PNCP só diz a vencedora (outros portais) */
+  participantes?: number | null;
   lote?: boolean;
   /** outros portais: itens ganhos nesta licitação (desc traz o nome de alguns) */
   itens?: number;

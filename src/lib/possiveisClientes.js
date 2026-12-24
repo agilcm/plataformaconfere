@@ -222,7 +222,8 @@ const encurtar = (o, max) => {
     .trim();
   return t.length > max ? `${t.slice(0, max).replace(/\s+\S*$/, '')}…` : t;
 };
-const objetoCurto = (o) => encurtar(o, 300);
+// o objeto só entra na busca e na planilha (o cartão mostra o órgão e o link do PNCP)
+const objetoCurto = (o) => encurtar(o, 160);
 /** Itens ganhos por uma empresa nos campeões: a vitória dos outros portais junta os itens de uma licitação */
 export const itensGanhos = (e) => e.vitorias.reduce((s, v) => s + (v.itens || 1), 0);
 
@@ -231,7 +232,8 @@ export const itensGanhos = (e) => e.vitorias.reduce((s, v) => s + (v.itens || 1)
  *   cache.compras  atas do Portal de Compras Públicas (todos os lances: sabe quantas empresas disputaram);
  *   cache.pncp     resultado de cada item registrado no PNCP pelos outros portais (só a vencedora e o valor homologado).
  *                  Para a lista caber no celular, esses entram por empresa e licitação: quantos itens ela ganhou, o total e
- *                  o nome de alguns itens ({ itens, desc } na vitória); com um item só, a vitória é como a da ata.
+ *                  o nome de alguns itens ({ lic, desc, itens, total }); com um item só, { lic, item, desc, valor, total }.
+ *                  Sem `participantes` (o PNCP não diz quantas disputaram) e sem `total` quando o órgão não informou.
  * @param {{ compras: Record<string, any>, pncp?: Record<string, any>, cnpj: Record<string, any> }} cache
  * @param {{ nome: string, uf: string }[]} cidades  as cidades escolhidas (marcadas em cada empresa)
  * @param {Record<string, any>} [meta]
@@ -301,16 +303,17 @@ export function montarCampeoes(cache, cidades, meta = {}, o = {}) {
             g.total += total;
             g.comTotal = true;
           }
-          if (g.descs.length < 4) g.descs.push(encurtar(it.d, 50).replace(/[\s…,;:.–-]+$/, ''));
+          if (g.descs.length < 3) g.descs.push(encurtar(it.d, 40).replace(/[\s…,;:.–-]+$/, ''));
         }
       for (const [cnpj, g] of porEmpresa) {
         const e = empresa(cnpj, g.nome, g.porte);
         const lic = licitacao(id, c, c.portal || 'Não informado');
         const total = g.comTotal ? Math.round(g.total * 100) / 100 : null;
+        const comTotal = total == null ? {} : { total };
         e.vitorias.push(
           g.n === 1
-            ? { lic, item: g.primeiro.item, desc: g.primeiro.desc, valor: g.primeiro.valor, total, participantes: null }
-            : { lic, item: '', desc: `${g.descs.join('; ')}${g.n > g.descs.length ? '…' : ''}`, valor: null, total, participantes: null, itens: g.n },
+            ? { lic, item: g.primeiro.item, desc: g.primeiro.desc, valor: g.primeiro.valor, ...comTotal }
+            : { lic, desc: `${g.descs.join('; ')}${g.n > g.descs.length ? '…' : ''}`, itens: g.n, ...comTotal },
         );
         if (total != null) e.total += total;
         itens += g.n;

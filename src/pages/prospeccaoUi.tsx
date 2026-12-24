@@ -49,7 +49,8 @@ export interface MetaProspeccao {
   /** licitações recentes cuja ata ainda não saiu */
   aguardandoAta?: number;
   /** Campeões: leitura dos resultados dos outros portais no PNCP (Zona da Mata) */
-  outrosPortais?: { encontradas: number; lidas: number; comVencedor: number; naFila: number };
+  /** desde: a lista passou do tamanho que abre bem no celular e esses portais entram a partir dessa data */
+  outrosPortais?: { encontradas: number; lidas: number; comVencedor: number; naFila: number; desde?: string };
   cidades: string[];
   licitacoes: Licitacao[];
 }
@@ -298,6 +299,7 @@ export function Periodo({ dados }: { dados: MetaProspeccao }) {
         <p className="mt-1">
           Outros portais: {outros.lidas} de {outros.encontradas} licitações já conferidas no PNCP ({outros.comVencedor} com vencedora registrada)
           {outros.naFila ? `; ${outros.naFila} na fila, das mais perto das cidades escolhidas para as mais longe` : ''}.
+          {outros.desde && ` Para a lista abrir rápido no celular, entram as vencedoras desses portais a partir de ${dataBR(outros.desde)}.`}
         </p>
       )}
     </div>

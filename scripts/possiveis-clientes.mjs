@@ -384,6 +384,28 @@ export function filaResultados(cache, hoje) {
     .sort((a, b) => ordemDeLeitura(a[1], b[1]));
 }
 
+/** Tamanho máximo de prospeccao/campeoes.json, em letras: a lista abre no celular */
+const LIMITE_CAMPEOES = 10e6;
+
+/**
+ * Campeões dentro do limite de tamanho: passando de `limite` letras, os resultados dos outros portais entram só a partir
+ * de uma data, a mais antiga que couber (de 30 em 30 dias). As atas do Portal de Compras Públicas entram sempre.
+ * @param {(pncp: Record<string, any>, desde: string | null) => any} montar  monta os campeões com esses resultados
+ * @returns {{ campeoes: any, json: string, desde: string | null }}  desde: null quando entram todos
+ */
+export function campeoesNoLimite(montar, pncp, hoje, limite = LIMITE_CAMPEOES) {
+  let desde = null;
+  let campeoes = montar(pncp, desde);
+  let json = JSON.stringify(campeoes);
+  for (let dias = 330; json.length > limite && dias >= 0; dias -= 30) {
+    desde = diasAntes(hoje, dias);
+    const corte = desde;
+    campeoes = montar(Object.fromEntries(Object.entries(pncp).filter(([, c]) => String(c.data) >= corte)), desde);
+    json = JSON.stringify(campeoes);
+  }
+  return { campeoes, json, desde };
+}
+
 /** Andamento da leitura dos outros portais (Zona da Mata) */
 function resumoOutros(cache, hoje) {
   const achadas = Object.keys(cache.outros || {});
@@ -557,8 +579,20 @@ async function gravarListas(cache, desde, hoje) {
       .filter(([k]) => cache.outros?.[k])
       .map(([k, r]) => [k, { ...cache.outros[k], ...r }]),
   );
-  const soZm = { ...cache, compras: Object.fromEntries(Object.entries(cache.compras).filter(([, c]) => naZonaDaMata(c))), pncp };
-  const campeoes = montarCampeoes(soZm, CIDADES_CLIENTES, metaCampeoes, { nomeCidade });
+  const soZm = { ...cache, compras: Object.fromEntries(Object.entries(cache.compras).filter(([, c]) => naZonaDaMata(c))) };
+  const { campeoes, json: jsonCampeoes } = campeoesNoLimite(
+    (p, desdeOutros) =>
+      montarCampeoes(
+        { ...soZm, pncp: p },
+        CIDADES_CLIENTES,
+        { ...metaCampeoes, outrosPortais: { ...metaCampeoes.outrosPortais, ...(desdeOutros ? { desde: desdeOutros } : {}) } },
+        { nomeCidade },
+      ),
+    pncp,
+    hoje,
+  );
+  if (campeoes.outrosPortais.desde)
+    console.log(`Campeões: para a lista caber em ${LIMITE_CAMPEOES / 1e6} MB, os outros portais entram a partir de ${campeoes.outrosPortais.desde}.`);
   fs.mkdirSync(SAIDA, { recursive: true });
   // Possíveis clientes é só da equipe: vai cifrado com a senha do Privado. Sem o segredo, a lista não é publicada.
   fs.rmSync(`${SAIDA}/clientes.json`, { force: true });
@@ -567,7 +601,7 @@ async function gravarListas(cache, desde, hoje) {
     const chave = await chaveDaSenha(process.env.PRIVADO_SENHA);
     fs.writeFileSync(`${SAIDA}/clientes.bin`, await cifrar(zlib.gzipSync(JSON.stringify(saida)), chave));
   } else console.log('::warning::Possíveis clientes não publicado: falta o segredo PRIVADO_SENHA (a senha do Privado) no GitHub.');
-  fs.writeFileSync(`${SAIDA}/campeoes.json`, JSON.stringify(campeoes));
+  fs.writeFileSync(`${SAIDA}/campeoes.json`, jsonCampeoes);
   // diagnóstico por CNPJ (página /diagnostico-licitacoes/): uma parte por começo de CNPJ, de qualquer cidade
   const partes = montarDiagnosticos(cache);
   const pastaCnpj = `${SAIDA}/cnpj`;

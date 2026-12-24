@@ -14,7 +14,7 @@ import {
   nomeSemCpf,
   textoColocacao,
 } from '../src/lib/possiveisClientes.js';
-import { filaResultados, janelasDaBusca, lerResultados, pdfDoZip, portalDaDisputa, quinzenas } from '../scripts/possiveis-clientes.mjs';
+import { campeoesNoLimite, filaResultados, janelasDaBusca, lerResultados, pdfDoZip, portalDaDisputa, quinzenas } from '../scripts/possiveis-clientes.mjs';
 
 // Ata de mentira, no formato das linhas que saem do PDF do Portal de Compras Públicas (colunas separadas por 3 espaços)
 const ATA = `ATA FINAL
@@ -514,18 +514,18 @@ test('campeões: vencedoras dos outros portais (resultado do PNCP) e filtro pelo
   assert.equal(eta.total, 9500);
   assert.deepEqual(
     eta.vitorias[0],
-    { lic: 0, item: '', desc: 'AREIA LAVADA; BRITA 1', valor: null, total: 9500, participantes: null, itens: 2 },
+    { lic: 0, desc: 'AREIA LAVADA; BRITA 1', itens: 2, total: 9500 },
     'outros portais: uma vitória por licitação, com os itens juntos (o PNCP não diz quantas disputaram)',
   );
   assert.equal(itensGanhos(eta), 2);
   assert.deepEqual(
     d.empresas.find((e) => e.cnpj === '99999999000199').vitorias[0],
-    { lic: 0, item: '2', desc: 'BRITA 1', valor: 52, total: 520, participantes: null },
+    { lic: 0, item: '2', desc: 'BRITA 1', valor: 52, total: 520 },
     'com um item só, a vitória é como a da ata',
   );
   const teta = d.empresas.find((e) => e.cnpj === '99999999000199');
   assert.deepEqual([teta.razao, teta.porte, teta.cidade], ['TETA PEDRAS LTDA', 'EMPRESA DE PEQUENO PORTE', ''], 'sem cadastro: nome e porte do PNCP');
-  assert.ok(d.licitacoes[0].objeto.length <= 301, 'o objeto vai encurtado');
+  assert.ok(d.licitacoes[0].objeto.length <= 161, 'o objeto vai encurtado');
   assert.equal(d.licitacoes[1].portal, 'Portal de Compras Públicas');
 
   assert.deepEqual(
@@ -556,6 +556,26 @@ test('campeões: vencedoras dos outros portais (resultado do PNCP) e filtro pelo
     'a busca acha o item dentro da vitória que junta vários',
   );
   assert.equal(linhasPlanilhaCampeoes(d, filtrarCampeoes(d, { q: 'caneta' }))[0].Portal, 'Portal de Compras Públicas');
+});
+
+test('campeões no limite de tamanho: os outros portais mais antigos saem primeiro; as atas ficam', () => {
+  const hoje = '2026-12-20';
+  // uma licitação de outro portal por mês, de jan a dez; a ata do Portal de Compras Públicas fica sempre
+  const pncp = Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => [`x/${i}`, { data: `2026-${String(i + 1).padStart(2, '0')}-10`, peso: 'x'.repeat(1000) }]),
+  );
+  const montar = (p, desde) => ({ ata: 'y'.repeat(2000), outros: Object.keys(p), desde });
+  const tudo = campeoesNoLimite(montar, pncp, hoje, 1e6);
+  assert.equal(tudo.desde, null, 'cabe: entram todos');
+  assert.equal(tudo.campeoes.outros.length, 12);
+  assert.equal(tudo.json, JSON.stringify(tudo.campeoes));
+  // o limite deixa o tamanho de umas 5 licitações dos outros portais (cada uma pesa ~1000 letras no exemplo, pelo nome)
+  const peso = (n) => JSON.stringify(montar(Object.fromEntries(Object.entries(pncp).slice(12 - n)), '2026-01-01')).length;
+  const r = campeoesNoLimite((p, desde) => ({ ...montar(p, desde), outros: Object.values(p).map((c) => c.peso) }), pncp, hoje, peso(5) + 5 * 1000);
+  assert.ok(r.json.length <= peso(5) + 5 * 1000);
+  assert.ok(r.desde > '2026-06-01' && r.desde < '2026-08-15', `entra a partir de ${r.desde}`);
+  assert.equal(r.campeoes.desde, r.desde, 'a data vai para a tela');
+  assert.equal(campeoesNoLimite(montar, pncp, hoje, 10).campeoes.outros.length, 0, 'nem a ata cabe: os outros portais saem todos');
 });
 
 test('outros portais: vencedora de cada item pelo resultado do PNCP, sem CPF, e fila de leitura', async () => {
