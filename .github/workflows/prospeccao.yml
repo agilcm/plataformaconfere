@@ -11,6 +11,13 @@ on:
   schedule:
     - cron: '41 */3 * * *' # 8 vezes por dia
   workflow_dispatch:
+    inputs:
+      minutos:
+        description: 'Minutos de leitura (até 330 numa atualização completa)'
+        default: '50'
+      intervalo:
+        description: 'Milissegundos entre pedidos ao PNCP nos resultados dos outros portais (padrão 500; atualização completa: 250)'
+        default: '500'
 
 permissions:
   contents: read
@@ -23,7 +30,7 @@ concurrency:
 jobs:
   ler:
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -41,10 +48,12 @@ jobs:
           restore-keys: clientes-
       - name: Ler as atas e consultar os CNPJs
         continue-on-error: true
-        timeout-minutes: 60
+        timeout-minutes: ${{ fromJSON(inputs.minutos || '50') + 10 }}
         run: node scripts/possiveis-clientes.mjs
         env:
-          CLIENTES_TEMPO_MIN: '50'
+          CLIENTES_TEMPO_MIN: ${{ inputs.minutos || '50' }}
+          CLIENTES_RESULTADOS_MS: ${{ inputs.intervalo || '500' }}
+          PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}
           # aviso de oportunidade: os mesmos segredos do alerta de editais (ou outra conversa só para a prospecção)
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.PROSPECCAO_TELEGRAM_CHAT_ID || secrets.TELEGRAM_CHAT_ID }}

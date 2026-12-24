@@ -328,7 +328,8 @@ async function lerCompra(c, hoje) {
 
 // Resultados dos outros portais: um pedido por item, numa fila própria (dois por segundo, no máximo); no 429 ("muitas
 // consultas"), a fila para 30 s. Assim não atrapalha a busca nem a leitura das atas, que têm o próprio ritmo.
-const INTERVALO_RESULTADOS = 500;
+// CLIENTES_RESULTADOS_MS: intervalo entre pedidos (padrão 500 ms; numa atualização completa, 250)
+const INTERVALO_RESULTADOS = Math.max(150, Number(process.env.CLIENTES_RESULTADOS_MS) || 500);
 let proximoResultado = 0;
 async function fetchDevagar(url, init) {
   const agora = Date.now();
@@ -554,6 +555,35 @@ function resumoDaLeitura(cache, hoje, filtro = () => true) {
   return { licitacoesNoPeriodo: noPeriodo || lidas, licitacoesLidas: lidas, aindaNaFila: naFila, aguardandoAta };
 }
 
+/**
+ * Base de preços: cada item ganho na Zona da Mata vira uma linha [licitação, descrição, valor unitário, quantidade,
+ * vencedora, participantes], com as licitações e as vencedoras em listas à parte (o arquivo fica pequeno).
+ * @param {{ licitacoes: any[], empresas: any[], atualizadoEm?: string, desde?: string, ate?: string }} campeoes
+ */
+export function montarPrecos(campeoes) {
+  const empresas = [];
+  const itens = [];
+  for (const e of campeoes.empresas || []) {
+    const i = empresas.push([e.razao || e.fantasia || '', e.cidade || '', e.porte || '']) - 1;
+    for (const v of e.vitorias || []) {
+      const valor = Number(v.valor);
+      if (!(valor > 0)) continue;
+      const qtd = Number(v.total) > 0 ? Math.round((Number(v.total) / valor) * 1000) / 1000 : null;
+      itens.push([v.lic, v.desc || '', Math.round(valor * 10000) / 10000, qtd, i, v.participantes ?? null]);
+    }
+  }
+  return {
+    versao: 1,
+    atualizadoEm: campeoes.atualizadoEm,
+    desde: campeoes.desde,
+    ate: campeoes.ate,
+    abrangencia: 'Zona da Mata',
+    licitacoes: (campeoes.licitacoes || []).map((l) => [l.orgao || '', l.municipio || '', l.data || '', l.portal || '', l.id || '', l.modalidade || '']),
+    empresas,
+    itens,
+  };
+}
+
 /** Grava as listas (com o nome de cada cidade de Minas com acento: a Receita escreve sem) */
 async function gravarListas(cache, desde, hoje) {
   const comum = {
@@ -596,13 +626,20 @@ async function gravarListas(cache, desde, hoje) {
   );
   if (campeoes.outrosPortais.desde)
     console.log(`Campeões: para a lista caber em ${LIMITE_CAMPEOES / 1e6} MB, os outros portais entram a partir de ${campeoes.outrosPortais.desde}.`);
+  // base de preços (aba Preços da Licitações Ágil): todas as vitórias da Zona da Mata, sem o corte de tamanho dos Campeões
+  const precos = montarPrecos(
+    campeoes.outrosPortais.desde ? montarCampeoes({ ...soZm, pncp }, CIDADES_CLIENTES, { ...metaCampeoes }, { nomeCidade }) : campeoes,
+  );
   fs.mkdirSync(SAIDA, { recursive: true });
   // Possíveis clientes é só da equipe: vai cifrado com a senha do Privado. Sem o segredo, a lista não é publicada.
   fs.rmSync(`${SAIDA}/clientes.json`, { force: true });
   fs.rmSync(`${SAIDA}/clientes.bin`, { force: true });
+  fs.rmSync(`${SAIDA}/precos.bin`, { force: true });
   if (process.env.PRIVADO_SENHA) {
     const chave = await chaveDaSenha(process.env.PRIVADO_SENHA);
     fs.writeFileSync(`${SAIDA}/clientes.bin`, await cifrar(zlib.gzipSync(JSON.stringify(saida)), chave));
+    fs.writeFileSync(`${SAIDA}/precos.bin`, await cifrar(zlib.gzipSync(JSON.stringify(precos), { level: 9 }), chave));
+    console.log(`Preços: ${precos.itens.length} itens ganhos em ${precos.licitacoes.length} licitações (Zona da Mata), cifrados.`);
   } else console.log('::warning::Possíveis clientes não publicado: falta o segredo PRIVADO_SENHA (a senha do Privado) no GitHub.');
   fs.writeFileSync(`${SAIDA}/campeoes.json`, jsonCampeoes);
   // diagnóstico por CNPJ (página /diagnostico-licitacoes/): uma parte por começo de CNPJ, de qualquer cidade

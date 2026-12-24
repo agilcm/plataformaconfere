@@ -747,3 +747,36 @@ test('utilidades: nome sem CPF, descrição curta e PDF dentro do zip', () => {
   assert.deepEqual(pdfDoZip(zip), conteudo);
   assert.equal(pdfDoZip(Buffer.from('nada')), null);
 });
+
+test('base de preços: uma linha por item ganho, com a quantidade tirada do total e sem valor zerado', async () => {
+  const { montarPrecos } = await import('../scripts/possiveis-clientes.mjs');
+  const p = montarPrecos({
+    atualizadoEm: '2026-12-24T00:00:00Z',
+    desde: '2025-12-24',
+    ate: '2026-12-24',
+    licitacoes: [
+      {
+        orgao: 'Prefeitura Municipal de Vila Teste',
+        municipio: 'Vila Teste',
+        data: '2026-03-02',
+        portal: 'Licitar Digital',
+        id: '1/2026/1',
+        modalidade: 'Pregão',
+      },
+    ],
+    empresas: [
+      {
+        razao: 'EMPRESA TESTE LTDA',
+        cidade: 'Vila Teste',
+        porte: 'MICRO EMPRESA',
+        vitorias: [
+          { lic: 0, item: '1', desc: 'ARROZ TIPO 1 PACOTE 5KG', valor: 20.5, total: 410, participantes: 4 },
+          { lic: 0, item: '2', desc: 'SEM VALOR', valor: 0, total: 0 },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(p.itens, [[0, 'ARROZ TIPO 1 PACOTE 5KG', 20.5, 20, 0, 4]]);
+  assert.deepEqual(p.licitacoes, [['Prefeitura Municipal de Vila Teste', 'Vila Teste', '2026-03-02', 'Licitar Digital', '1/2026/1', 'Pregão']]);
+  assert.deepEqual(p.empresas, [['EMPRESA TESTE LTDA', 'Vila Teste', 'MICRO EMPRESA']]);
+});
