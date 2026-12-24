@@ -1,11 +1,15 @@
-// Licitações Ágil: a central das licitações que a AGIL ganhou (área da equipe, atrás do login do Privado).
-//   Inicial         um processo por linha: HOMOLOGADO ou EM PROCESSO
-//   Acompanhamento  avisos (ata vencendo, ata parada, pedido atrasado ou acima do ganho), saldo das atas valendo e
-//                   o que cada órgão pede na nota
-//   Itens ganhos    um item por linha, com PEDIDO, Falta Pedir e SITUAÇÃO (src/lib/privado/central.js)
-//   Pedidos         os pedidos lidos do e-mail (AF, OF, OC, solicitação de empenho), ligados ao processo e à nota
-//   Notas emitidas  as notas fiscais emitidas, ligadas ao processo
-//   Pasta do Drive  a pasta "Licitacoes - Agil": a VER, a organização no Drive e o que precisa de atenção
+// Licitações Ágil: a plataforma de controle das licitações da AGIL (área da equipe, atrás do login do Privado).
+//   Painel         o que fazer agora: prazos dos portais, pedidos para entregar, notas a corrigir, atas vencendo e os
+//                  e-mails a verificar (monitor de e-mail)
+//   Em disputa     as licitações em andamento nos portais (AMM Licita e Licitar Digital), pelos e-mails que eles mandam
+//                  (src/lib/privado/portal.js)
+//   Licitações     um processo ganho por linha: HOMOLOGADO ou EM PROCESSO
+//   Atas e saldos  avisos (ata vencendo, ata parada, pedido atrasado), saldo das atas valendo e o que cada órgão pede
+//                  na nota
+//   Itens          um item ganho por linha, com PEDIDO, Falta Pedir e SITUAÇÃO (src/lib/privado/central.js)
+//   Pedidos        os pedidos lidos do e-mail (AF, OF, OC, solicitação de empenho), ligados ao processo e à nota
+//   Notas          as notas fiscais emitidas, ligadas ao processo e conferidas com o empenho
+//   Drive          a pasta "Licitacoes - Agil": a VER, a organização no Drive e o que precisa de atenção
 // Os processos vêm de privado/leitura.json, que o GitHub Actions grava a cada 3 horas lendo a pasta pelo link público
 // (scripts/privado-dados.mjs). Só os termos (documentos públicos) passam por lá; notas e pedidos vão cifrados.
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -16,6 +20,7 @@ import { garantirGoogle, lerClientId, salvarClientId } from '../lib/privado/goog
 import type { Leitura as LeituraDrive } from '../lib/privado/organizar.ts';
 import { avisosDaCentral, conferirEmpenhos, ESTADOS_PREGAO, montarCentral, SITUACOES_EMPENHO, SITUACOES_ITEM } from '../lib/privado/central.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
+import { EVENTOS_PORTAL, montarDisputas } from '../lib/privado/portal.js';
 import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
 import { Cadeado, useClientesCifrados, type EstadoCofre } from './prospeccaoUi.tsx';
@@ -297,6 +302,32 @@ interface Alerta {
   link?: string;
   /** o pedido que o e-mail virou, quando o PDF foi lido */
   pedido?: string;
+  /** avisos dos portais (AMM Licita, Licitar Digital): o que o código leu do e-mail */
+  portal?: string;
+  idPortal?: string;
+  processo?: string;
+  pregao?: string;
+  evento?: string;
+  prazo?: string;
+  sessao?: string;
+  lotes?: string[];
+}
+interface Disputa {
+  chave: string;
+  idPortal: string;
+  portal: string;
+  processo: string;
+  pregao: string;
+  orgao: string;
+  eventos: Alerta[];
+  ultimo: Alerta;
+  prazo: string;
+  sessao: string;
+  /** chave da licitação ganha (pasta do Drive), quando o processo já virou ata */
+  ganho: string;
+  dias: number;
+  situacao: 'prazo' | 'sessao' | 'andamento' | 'ganhou' | 'parado';
+  link: string;
 }
 interface AlertasDados {
   versao: number;
@@ -523,13 +554,13 @@ function comparar(a: string | number | null | undefined, b: string | number | nu
   return dir === 'asc' ? r : -r;
 }
 
-type Aba = 'inicial' | 'resolver' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'pasta';
+type Aba = 'painel' | 'disputa' | 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'pasta';
 
 export default function LicitacoesAgil() {
   const [leitura, setLeitura] = useState<Leitura | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
-  const [aba, setAba] = useState<Aba>('inicial');
+  const [aba, setAba] = useState<Aba>('painel');
   const [processoItens, setProcessoItens] = useState('');
   const [pedidoAberto, setPedidoAberto] = useState('');
   const cofreNotas = useClientesCifrados<NotasDados>('notas');
@@ -602,10 +633,20 @@ export default function LicitacoesAgil() {
     }));
     return conferirEmpenhos(notas, [...(cofreEmpenhos.dados?.documentos || []), ...dosPedidos], processos, cofreControle.dados) as Conferencia;
   }, [cofreNotas.dados, notas, pedidos, processos, cofreEmpenhos.dados, cofreControle.dados]);
-  const urgentes = avisos.filter((a) => a.nivel === 'alto').length;
   const alertas = useMemo(() => cofreAlertas.dados?.alertas || [], [cofreAlertas.dados]);
-  const resolver = useMemo(() => montarAResolver(pedidos, central, alertas, vistos), [pedidos, central, alertas, vistos]);
-  const pedidosAbertos = central ? [...central.pedidos.values()].filter((s) => s.situacao === 'aberto' || s.situacao === 'atrasado').length : 0;
+  // nota que cita um empenho com um dígito trocado: o pedido provavelmente já foi faturado (a nota é que precisa de correção)
+  const provaveis = useMemo(() => notasProvaveis(conferencia), [conferencia]);
+  const resolver = useMemo(() => montarAResolver(pedidos, central, alertas, vistos, provaveis), [pedidos, central, alertas, vistos, provaveis]);
+  const disputas = useMemo(() => montarDisputas(alertas, processos) as Disputa[], [alertas, processos]);
+  const avisosVisiveis = useMemo(() => {
+    const porId = new Map(pedidos.map((pd) => [pd.id, pd]));
+    return avisos.filter((a) => !a.pedido || !porId.has(a.pedido) || !notaProvavelDe(porId.get(a.pedido) as Pedido, provaveis));
+  }, [avisos, pedidos, provaveis]);
+  const resumo = useMemo(() => resumoDoPainel(processos, central, notas, conferencia), [processos, central, notas, conferencia]);
+  const pedidosAbertos = resolver.abertos.length;
+  const urgentes = avisosVisiveis.filter((a) => a.nivel === 'alto').length;
+  const prazosAbertos = disputas.filter((d) => d.situacao === 'prazo').length;
+  const disputasAtivas = disputas.filter((d) => d.situacao === 'prazo' || d.situacao === 'sessao' || d.situacao === 'andamento').length;
   const verItens = (chave: string) => {
     setProcessoItens(chave);
     setAba('itens');
@@ -616,13 +657,14 @@ export default function LicitacoesAgil() {
   };
 
   const abas: [Aba, string, string, string | number | null][] = [
-    ['inicial', 'Inicial', 'gavel', numeros.licitacoes],
-    ['resolver', 'A resolver', 'alert', resolver.abertos.length + resolver.novos || null],
-    ['acompanhamento', 'Acompanhamento', 'chart', urgentes || null],
-    ['itens', 'Itens ganhos', 'box', numeros.itens],
+    ['painel', 'Painel', 'chart', prazosAbertos + resolver.abertos.length + resolver.empenhos.length + resolver.novos || null],
+    ['disputa', 'Em disputa', 'gavel', disputasAtivas || null],
+    ['inicial', 'Licitações', 'doc', numeros.licitacoes],
+    ['acompanhamento', 'Atas e saldos', 'calendar', urgentes || null],
+    ['itens', 'Itens', 'box', numeros.itens],
     ['pedidos', 'Pedidos', 'clock', pedidosAbertos || null],
-    ['notas', 'Notas emitidas', 'receipt', null],
-    ['pasta', 'Pasta do Drive', 'doc', atencao || null],
+    ['notas', 'Notas', 'receipt', resumo.notasCorrigir || null],
+    ['pasta', 'Drive', 'sheet', atencao || null],
   ];
 
   return (
@@ -631,7 +673,7 @@ export default function LicitacoesAgil() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold font-display text-[#0F2053]">Licitações Ágil</h1>
           <p className="mt-1 text-[15px] text-slate-600">
-            Central das licitações ganhas
+            Controle das licitações: disputas, atas, pedidos e notas
             {leitura && (
               <>
                 {' '}
@@ -672,24 +714,6 @@ export default function LicitacoesAgil() {
 
       {leitura && (
         <>
-          <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-3">
-            {(
-              [
-                ['Licitações', numeros.licitacoes.toLocaleString('pt-BR'), 'col-span-2 md:col-span-1'],
-                ['Homologadas', numeros.homologados.toLocaleString('pt-BR'), ''],
-                ['Em processo', numeros.emProcesso.toLocaleString('pt-BR'), ''],
-                ['Valor total dos contratos', moeda(numeros.contratado), 'col-span-2 md:col-span-1 lg:col-span-2'],
-                ['Itens ganhos', numeros.itens.toLocaleString('pt-BR'), ''],
-                ['Órgãos', numeros.orgaos.toLocaleString('pt-BR'), ''],
-              ] as const
-            ).map(([k, v, extra]) => (
-              <div key={k} className={`p-4 rounded-2xl bg-white border border-slate-200 ${extra}`}>
-                <p className="text-sm text-slate-500">{k}</p>
-                <p className="mt-1 text-xl xl:text-2xl font-bold tabular-nums text-[#0F2053] whitespace-nowrap">{v}</p>
-              </div>
-            ))}
-          </div>
-
           <div role="tablist" aria-label="Telas da central" className="mt-6 flex flex-wrap gap-1 p-1 rounded-2xl bg-slate-200/60">
             {abas.map(([id, label, icone, n]) => (
               <button
@@ -700,7 +724,7 @@ export default function LicitacoesAgil() {
                 aria-selected={aba === id}
                 aria-controls={`painel-${id}`}
                 onClick={() => setAba(id)}
-                className={`flex-1 min-w-[9rem] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[15px] font-bold cursor-pointer ${
+                className={`flex-1 min-w-[8rem] inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[15px] font-bold cursor-pointer whitespace-nowrap ${
                   aba === id ? 'bg-white text-[#0F2053] shadow-sm' : 'text-slate-600 hover:text-[#0F2053]'
                 }`}
               >
@@ -709,10 +733,11 @@ export default function LicitacoesAgil() {
                 {n != null && (
                   <span
                     className={`px-2 py-0.5 rounded-full text-xs tabular-nums ${
-                      id === 'pasta' || id === 'pedidos' || id === 'resolver'
-                        ? 'bg-amber-100 text-amber-900'
-                        : id === 'acompanhamento'
-                          ? 'bg-red-100 text-red-800'
+                      (id === 'painel' && (prazosAbertos || resolver.abertos.some((pd) => central?.pedidos.get(pd.id)?.situacao === 'atrasado'))) ||
+                      id === 'acompanhamento'
+                        ? 'bg-red-100 text-red-800'
+                        : ['painel', 'disputa', 'pasta', 'pedidos', 'notas'].includes(id)
+                          ? 'bg-amber-100 text-amber-900'
                           : 'bg-slate-100 text-slate-600'
                     }`}
                   >
@@ -724,13 +749,27 @@ export default function LicitacoesAgil() {
           </div>
 
           <div role="tabpanel" id={`painel-${aba}`} aria-labelledby={`aba-${aba}`} className="mt-4">
+            {aba === 'painel' && (
+              <Painel
+                resumo={resumo}
+                disputas={disputas}
+                resolver={resolver}
+                listas={listas}
+                central={central}
+                irPara={setAba}
+                verPedido={verPedido}
+                verItens={verItens}
+                marcarVisto={marcarVisto}
+              />
+            )}
+            {aba === 'disputa' && <EmDisputa disputas={disputas} listas={listas} verItens={verItens} />}
             {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} />}
-            {aba === 'resolver' && <AResolver r={resolver} listas={listas} central={central} verPedido={verPedido} marcarVisto={marcarVisto} />}
             {aba === 'acompanhamento' && (
               <Acompanhamento
                 processos={processos}
                 central={central}
-                avisos={avisos}
+                avisos={avisosVisiveis}
+                abertos={resolver.abertos}
                 listas={listas}
                 pedidos={pedidos}
                 verItens={verItens}
@@ -744,6 +783,7 @@ export default function LicitacoesAgil() {
               <Pedidos
                 pedidos={pedidos}
                 central={central}
+                provaveis={provaveis}
                 listas={listas}
                 processos={processos}
                 aberto={pedidoAberto}
@@ -837,8 +877,32 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
       .sort((a, b) => comparar(f(a), f(b), ordem.dir) || a.orgao.localeCompare(b.orgao, 'pt-BR'));
   }, [base, situacao, estado, ordem, central]);
 
+  const numeros = {
+    homologados: processos.filter((p) => p.situacao === 'homologado').length,
+    emProcesso: processos.filter((p) => p.situacao === 'em-processo').length,
+    contratado: soma(processos, (p) => p.valorAgil),
+    itens: processos.reduce((s, p) => s + p.itens.length, 0),
+    orgaos: new Set(processos.map((p) => p.orgao)).size,
+  };
   return (
-    <section aria-label="Inicial: licitações ganhas">
+    <section aria-label="Licitações ganhas">
+      <div className="mb-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        {(
+          [
+            ['Licitações ganhas', processos.length.toLocaleString('pt-BR'), ''],
+            ['Homologadas', numeros.homologados.toLocaleString('pt-BR'), ''],
+            ['Em processo', numeros.emProcesso.toLocaleString('pt-BR'), ''],
+            ['Ganho (homologado)', moeda(numeros.contratado), 'col-span-2 md:col-span-1'],
+            ['Itens ganhos', numeros.itens.toLocaleString('pt-BR'), ''],
+            ['Órgãos', numeros.orgaos.toLocaleString('pt-BR'), ''],
+          ] as const
+        ).map(([k, v, extra]) => (
+          <div key={k} className={`p-4 rounded-2xl bg-white border border-slate-200 ${extra}`}>
+            <p className="text-sm text-slate-500">{k}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#0F2053] whitespace-nowrap">{v}</p>
+          </div>
+        ))}
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         {central ? (
           <FiltroEstado valor={estado} mudar={setEstado} contagem={contagemEstado} />
@@ -876,10 +940,16 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
                 direita
                 dica="Valor estimado (de referência) dos lotes que a Ágil ganhou, como está no termo"
               >
-                Valor
+                Estimado
               </Cabecalho>
-              <Cabecalho id="contrato" ordem={ordem} ordenar={ordenar} direita dica="Valor homologado para a Ágil (soma do que ela ganhou no processo)">
-                Valor Total Contrato
+              <Cabecalho
+                id="contrato"
+                ordem={ordem}
+                ordenar={ordenar}
+                direita
+                dica="Valor homologado para a Ágil: a soma do que ela ganhou no processo (é o valor do contrato ou da ata)"
+              >
+                Ganho (homologado)
               </Cabecalho>
               <Cabecalho id="entregue" ordem={ordem} ordenar={ordenar} dica="Itens sem nada a pedir (pelas notas e pedidos) e o que ainda falta pedir">
                 Entregue
@@ -1856,6 +1926,7 @@ function Acompanhamento({
   processos,
   central,
   avisos,
+  abertos,
   listas,
   pedidos,
   verItens,
@@ -1864,6 +1935,8 @@ function Acompanhamento({
   processos: Processo[];
   central: Central | null;
   avisos: AvisoCentral[];
+  /** pedidos sem nota (os mesmos do painel) */
+  abertos: Pedido[];
   listas: Listas;
   pedidos: Pedido[];
   verItens: (chave: string) => void;
@@ -1924,7 +1997,6 @@ function Acompanhamento({
     const c = central.processos.get(p.chave);
     return c && c.v.situacao === 'vencido' ? s + c.saldo : s;
   }, 0);
-  const abertos = pedidos.filter((pd) => ['aberto', 'atrasado'].includes(central.pedidos.get(pd.id)?.situacao || ''));
   const mostrar = todos ? avisos : avisos.slice(0, 12);
 
   return (
@@ -2081,6 +2153,355 @@ function Acompanhamento({
   );
 }
 
+// ---------------------------------------------------------------- Painel
+
+interface NotaProvavel {
+  nota: number;
+  citado: string;
+}
+const semZeros = (e: string) => String(e || '').replace(/^0+(?=\d)/, '');
+/** Empenho → nota que o cita com um dígito trocado (a conferência marca "perto"): o pedido deve ter sido faturado */
+function notasProvaveis(conferencia: Conferencia | null): Map<string, NotaProvavel> {
+  const m = new Map<string, NotaProvavel>();
+  for (const [nota, c] of conferencia || [])
+    for (const it of c.itens)
+      if (it.situacao === 'perto')
+        for (const e of it.sugestao.split(', ').filter(Boolean)) if (!m.has(semZeros(e))) m.set(semZeros(e), { nota, citado: it.citado });
+  return m;
+}
+const notaProvavelDe = (pd: Pedido, provaveis: Map<string, NotaProvavel>) =>
+  (pd.empenho || []).map((e) => provaveis.get(semZeros(e))).find(Boolean) as NotaProvavel | undefined;
+
+interface ResumoPainel {
+  atasValendo: number;
+  ganhoValendo: number;
+  saldoValendo: number;
+  vencendo: { p: Processo; c: ProcessoCentral }[];
+  ano: number;
+  faturadoAno: number;
+  notasAte: string;
+  notasCorrigir: number;
+}
+function resumoDoPainel(processos: Processo[], central: Central | null, notas: Nota[], conferencia: Conferencia | null): ResumoPainel {
+  const valendo = central
+    ? processos
+        .map((p) => ({ p, c: central.processos.get(p.chave) as ProcessoCentral }))
+        .filter(({ p, c }) => p.situacao === 'homologado' && c && c.v.situacao !== 'vencido' && c.v.situacao !== 'sem-data')
+    : [];
+  const ano = new Date().getFullYear();
+  const contam = notas.filter((n) => !NOTA_FORA.has(central?.notas.get(n.numero)?.estado || ''));
+  return {
+    atasValendo: valendo.length,
+    ganhoValendo: soma(valendo, ({ c }) => c.ganho),
+    saldoValendo: soma(valendo, ({ c }) => c.saldo),
+    vencendo: valendo.filter(({ c }) => c.v.situacao === 'vencendo' && c.saldo > 0.009).sort((a, b) => (a.c.v.dias ?? 0) - (b.c.v.dias ?? 0)),
+    ano,
+    faturadoAno: soma(
+      contam.filter((n) => String(n.emissao || '').slice(0, 4) === String(ano)),
+      (n) => n.total,
+    ),
+    notasAte: contam.reduce((m, n) => (String(n.emissao || '').slice(0, 10) > m ? String(n.emissao).slice(0, 10) : m), ''),
+    notasCorrigir: conferencia ? [...conferencia.values()].filter((c) => EMPENHO_A_CORRIGIR.has(c.situacao)).length : 0,
+  };
+}
+
+const dataHora = (iso: string) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+const quantoFalta = (iso: string) => {
+  const min = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
+  if (min < 60) return `${min} min`;
+  if (min < 48 * 60) return `${Math.round(min / 60)} h`;
+  return `${Math.round(min / 1440)} dias`;
+};
+const linkDoEmail = (a: Alerta) => a.link || (a.conversa ? `https://mail.google.com/mail/u/0/#all/${a.conversa}` : '');
+
+function Painel({
+  resumo,
+  disputas,
+  resolver,
+  listas,
+  central,
+  irPara,
+  verPedido,
+  verItens,
+  marcarVisto,
+}: {
+  resumo: ResumoPainel;
+  disputas: Disputa[];
+  resolver: AResolverDados;
+  listas: Listas;
+  central: Central | null;
+  irPara: (a: Aba) => void;
+  verPedido: (id: string) => void;
+  verItens: (chave: string) => void;
+  marcarVisto: (id: string, sim?: boolean) => void;
+}) {
+  const prazos = disputas.filter((d) => d.situacao === 'prazo');
+  const marcadas = disputas.filter((d) => d.situacao === 'sessao');
+  // novidade nas disputas dos últimos 15 dias (sem prazo aberto)
+  const novidades = disputas.filter((d) => d.situacao === 'andamento' && d.dias <= 15).slice(0, 5);
+  const atrasados = resolver.abertos.filter((pd) => central?.pedidos.get(pd.id)?.situacao === 'atrasado');
+  const valorAberto = soma(resolver.abertos, (pd) => pd.total);
+  const cartoes: [string, string, string, Aba, string][] = [
+    [
+      'Prazos nos portais',
+      prazos.length ? `${prazos.length} aberto${prazos.length > 1 ? 's' : ''}` : 'Nenhum aberto',
+      prazos.length
+        ? `o próximo vence em ${quantoFalta(prazos.map((d) => d.prazo).sort()[0])}`
+        : marcadas.length
+          ? `${marcadas.length} disputa(s) marcada(s)`
+          : 'pelos e-mails dos portais',
+      'disputa',
+      prazos.length ? 'text-red-700' : 'text-[#0F2053]',
+    ],
+    [
+      'Pedidos para entregar',
+      `${resolver.abertos.length + resolver.empenhos.length}`,
+      atrasados.length ? `${atrasados.length} atrasado(s) · ${moeda(valorAberto)}` : moeda(valorAberto),
+      'pedidos',
+      atrasados.length ? 'text-red-700' : resolver.abertos.length ? 'text-amber-800' : 'text-[#0F2053]',
+    ],
+    ['Notas a corrigir', `${resumo.notasCorrigir}`, 'empenho errado ou faltando na nota', 'notas', resumo.notasCorrigir ? 'text-amber-800' : 'text-[#0F2053]'],
+    ['Falta pedir nas atas', moeda(resumo.saldoValendo), `${resumo.atasValendo} atas valendo`, 'acompanhamento', 'text-[#0369B3]'],
+    [
+      'Atas vencendo com saldo',
+      `${resumo.vencendo.length}`,
+      resumo.vencendo.length ? moeda(soma(resumo.vencendo, ({ c }) => c.saldo)) : 'nenhuma nos próximos dias',
+      'acompanhamento',
+      resumo.vencendo.length ? 'text-red-700' : 'text-[#0F2053]',
+    ],
+    [
+      `Faturado em ${resumo.ano}`,
+      moeda(resumo.faturadoAno),
+      resumo.notasAte ? `notas lidas até ${dataBR(resumo.notasAte)}` : 'sem notas lidas',
+      'notas',
+      'text-[#0F2053]',
+    ],
+  ];
+  return (
+    <section aria-label="Painel" className="space-y-6">
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+        {cartoes.map(([titulo, valor, sub, aba, cor]) => (
+          <button
+            key={titulo}
+            type="button"
+            onClick={() => irPara(aba)}
+            className="text-left p-4 rounded-2xl bg-white border border-slate-200 hover:border-[#0478CA] cursor-pointer"
+          >
+            <span className="block text-sm text-slate-500">{titulo}</span>
+            <span className={`mt-1 block text-lg sm:text-xl font-bold tabular-nums sm:whitespace-nowrap ${cor}`}>{valor}</span>
+            <span className="mt-0.5 block text-xs text-slate-500">{sub}</span>
+          </button>
+        ))}
+      </div>
+
+      {listas.alertas.estado === 'ok' && (prazos.length > 0 || marcadas.length > 0 || novidades.length > 0) && (
+        <div className={cartao}>
+          <h2 className="text-xl font-bold font-display text-[#0F2053]">Disputas: prazos e novidades</h2>
+          <p className="mt-1 text-[15px] text-slate-600">O que os portais (AMM Licita e Licitar Digital) avisaram por e-mail nas licitações em andamento.</p>
+          <ul className="mt-3 divide-y divide-slate-100">
+            {[...prazos, ...marcadas, ...novidades].map((d) => (
+              <li key={d.chave} className="py-3 flex flex-wrap items-start justify-between gap-3">
+                <span className="min-w-[16rem] flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    {d.situacao === 'prazo' ? (
+                      <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-red-100 text-red-800">
+                        Prazo até {dataHora(d.prazo)} · faltam {quantoFalta(d.prazo)}
+                      </span>
+                    ) : d.situacao === 'sessao' ? (
+                      <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-100 text-sky-900">Disputa em {dataHora(d.sessao)}</span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-amber-100 text-amber-900">Novidade</span>
+                    )}
+                    <strong className="text-[15px] text-[#0F2053]">
+                      {d.orgao || 'Órgão não informado'} · {d.processo ? `processo ${d.processo}` : `id ${d.idPortal}`}
+                    </strong>
+                  </span>
+                  <span className="mt-0.5 block text-sm text-slate-700">
+                    {dataBR(d.ultimo.data, true)} · {d.ultimo.resumo}
+                  </span>
+                </span>
+                <span className="flex gap-3 text-sm">
+                  {d.link && (
+                    <a href={d.link} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
+                      Abrir no portal
+                    </a>
+                  )}
+                  {linkDoEmail(d.ultimo) && (
+                    <a href={linkDoEmail(d.ultimo)} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
+                      Abrir o e-mail
+                    </a>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => irPara('disputa')} className="mt-2 text-sm font-bold text-[#0369B3] underline cursor-pointer">
+            Ver todas as disputas
+          </button>
+        </div>
+      )}
+
+      {resumo.vencendo.length > 0 && (
+        <div className={cartao}>
+          <h2 className="text-xl font-bold font-display text-[#0F2053]">Atas vencendo com saldo</h2>
+          <p className="mt-1 text-[15px] text-slate-600">Ainda dá para pedir: vale ligar para o órgão antes de vencer.</p>
+          <ul className="mt-3 divide-y divide-slate-100">
+            {resumo.vencendo.map(({ p, c }) => (
+              <li key={p.chave} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <span>
+                  <strong className="text-[15px] text-[#0F2053]">
+                    {p.orgao} · {rotuloProcesso(p.processo)}
+                  </strong>
+                  <span className="block text-sm text-slate-600">
+                    vence em {c.v.dias} {c.v.dias === 1 ? 'dia' : 'dias'} ({dataBR(c.v.validoAte || '')}) · falta pedir {moeda(c.saldo)}
+                  </span>
+                </span>
+                <button type="button" onClick={() => verItens(p.chave)} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
+                  Ver os itens
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <AResolver r={resolver} listas={listas} central={central} verPedido={verPedido} marcarVisto={marcarVisto} />
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- Em disputa (avisos dos portais)
+
+const SITUACAO_DISPUTA: Record<Disputa['situacao'], [string, string]> = {
+  prazo: ['Prazo aberto', 'bg-red-100 text-red-800'],
+  sessao: ['Disputa marcada', 'bg-sky-100 text-sky-900'],
+  andamento: ['Em andamento', 'bg-amber-100 text-amber-900'],
+  ganhou: ['Ganhou (virou ata)', 'bg-emerald-100 text-emerald-800'],
+  parado: ['Sem aviso há 3 meses', 'bg-slate-100 text-slate-600'],
+};
+
+function EmDisputa({ disputas, listas, verItens }: { disputas: Disputa[]; listas: Listas; verItens: (chave: string) => void }) {
+  const [filtro, setFiltro] = useState<'' | Disputa['situacao']>('');
+  const [aberta, setAberta] = useState('');
+  const [busca, setBusca] = useState('');
+  if (listas.alertas.estado === 'bloqueado' || listas.alertas.estado === 'senha') return <Cadeado estado={listas.alertas.estado} oQue="As disputas" />;
+  const contagem = Object.fromEntries(Object.keys(SITUACAO_DISPUTA).map((k) => [k, disputas.filter((d) => d.situacao === k).length]));
+  const lista = disputas.filter(
+    (d) =>
+      (!filtro || d.situacao === filtro) && contem(`${d.orgao} ${d.processo} ${d.pregao} ${d.idPortal} ${d.eventos.map((e) => e.resumo).join(' ')}`, busca),
+  );
+  return (
+    <section aria-label="Em disputa" className="space-y-4">
+      <div className={cartao}>
+        <h2 className="text-xl font-bold font-display text-[#0F2053]">Licitações em disputa</h2>
+        <p className="mt-1 text-[15px] text-slate-600">
+          Os portais AMM Licita e Licitar Digital bloqueiam leitura automática do site, então a central acompanha as disputas pelos e-mails que eles mandam:
+          prazo de intenção de recurso, documentos complementares, fase de recurso, reabertura, lote fracassado, disputa remarcada. O monitor lê o e-mail às 6h,
+          12h e 17h nos dias úteis. Prazos de 30 minutos (intenção de recurso) só dá para cumprir acompanhando a sessão no portal.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Situação da disputa">
+        {[['', `Todas · ${disputas.length}`] as const, ...Object.entries(SITUACAO_DISPUTA).map(([k, [n]]) => [k, `${n} · ${contagem[k] || 0}`] as const)].map(
+          ([k, rotulo]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={filtro === k}
+              onClick={() => setFiltro(k as typeof filtro)}
+              className={`px-3.5 py-2 rounded-full text-sm font-semibold border cursor-pointer ${
+                filtro === k ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0F2053]'
+              }`}
+            >
+              {rotulo}
+            </button>
+          ),
+        )}
+      </div>
+      <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por órgão, processo, id do portal ou aviso" />
+      {listas.alertas.estado === 'sem' && <p className={`${cartao} text-slate-600`}>O monitor ainda não mandou avisos dos portais.</p>}
+      {listas.alertas.estado === 'ok' && !lista.length && <p className={`${cartao} text-slate-600`}>Nenhuma disputa com esse filtro.</p>}
+      <ul className="space-y-3">
+        {lista.map((d) => {
+          const [rotulo, cor] = SITUACAO_DISPUTA[d.situacao];
+          const abre = aberta === d.chave;
+          return (
+            <li key={d.chave} className={`${cartao} ${d.situacao === 'prazo' ? 'border-red-300' : ''}`}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-[16rem] flex-1">
+                  <p className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className={`px-2 py-0.5 rounded-lg font-bold ${cor}`}>{rotulo}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-[#0F2053]/10 text-[#0F2053] font-bold">{d.portal || 'Portal'}</span>
+                    {d.idPortal && <span className="text-slate-500">id {d.idPortal}</span>}
+                  </p>
+                  <p className="mt-1.5 text-[15px] font-bold text-[#0F2053]">
+                    {d.orgao || 'Órgão não informado'}
+                    {d.processo && ` · processo ${d.processo}`}
+                    {d.pregao && d.pregao !== d.processo && <span className="font-normal text-slate-600"> (pregão {d.pregao})</span>}
+                  </p>
+                  <p className="mt-0.5 text-[15px] text-slate-700">
+                    <span className="tabular-nums text-slate-500">{dataBR(d.ultimo.data, true)}</span> · {d.ultimo.resumo}
+                  </p>
+                  {d.prazo && (
+                    <p className="mt-1 text-sm font-bold text-red-700">
+                      Prazo até {dataHora(d.prazo)} (faltam {quantoFalta(d.prazo)})
+                    </p>
+                  )}
+                  {!d.prazo && d.sessao && <p className="mt-1 text-sm font-bold text-sky-800">Disputa em {dataHora(d.sessao)}</p>}
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  {d.link && (
+                    <a href={d.link} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
+                      Abrir no portal
+                    </a>
+                  )}
+                  {linkDoEmail(d.ultimo) && (
+                    <a href={linkDoEmail(d.ultimo)} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
+                      Abrir o e-mail
+                    </a>
+                  )}
+                  {d.ganho && (
+                    <button type="button" onClick={() => verItens(d.ganho)} className="font-bold text-[#0369B3] underline cursor-pointer">
+                      Ver os itens ganhos
+                    </button>
+                  )}
+                  {d.eventos.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setAberta(abre ? '' : d.chave)}
+                      aria-expanded={abre}
+                      className="font-bold text-[#0369B3] underline cursor-pointer"
+                    >
+                      {abre ? 'Esconder os avisos' : `Ver os ${d.eventos.length} avisos`}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {abre && (
+                <ol className="mt-3 border-l-2 border-slate-200 pl-4 space-y-2">
+                  {d.eventos.map((e) => (
+                    <li key={e.id} className="text-sm text-slate-700">
+                      <span className="tabular-nums text-slate-500">{dataBR(e.data, true)}</span> ·{' '}
+                      <strong>{EVENTOS_PORTAL[e.evento as keyof typeof EVENTOS_PORTAL] || 'Aviso'}</strong>: {e.resumo}
+                      {linkDoEmail(e) && (
+                        <>
+                          {' '}
+                          <a href={linkDoEmail(e)} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#0369B3] underline">
+                            e-mail
+                          </a>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- Pedidos
 
 const SITUACAO_PEDIDO: Record<string, [string, string]> = {
@@ -2129,15 +2550,24 @@ interface AResolverDados {
   novos: number;
   vistos: Set<string>;
 }
-function montarAResolver(pedidos: Pedido[], central: Central | null, alertas: Alerta[], vistos: Set<string>): AResolverDados {
+function montarAResolver(
+  pedidos: Pedido[],
+  central: Central | null,
+  alertas: Alerta[],
+  vistos: Set<string>,
+  provaveis: Map<string, NotaProvavel> = new Map(),
+): AResolverDados {
   const situacao = (pd: Pedido) => central?.pedidos.get(pd.id)?.situacao || (pd.cancelado ? 'cancelado' : 'aberto');
   const abertos = pedidos
-    .filter((pd) => situacao(pd) === 'aberto' || situacao(pd) === 'atrasado')
+    .filter((pd) => (situacao(pd) === 'aberto' || situacao(pd) === 'atrasado') && !notaProvavelDe(pd, provaveis))
     .sort((a, b) => (b.email?.data || b.data).localeCompare(a.email?.data || a.data));
   const ids = new Set(pedidos.map((pd) => pd.id));
   const limite = new Date(Date.now() - DIAS_ALERTA_VERIFICAR * 864e5).toISOString().slice(0, 10);
   const empenhos = alertas.filter((a) => a.tipo === 'empenho' && !(a.pedido && ids.has(a.pedido)) && !vistos.has(a.id) && a.data.slice(0, 10) >= limite);
-  const verificar = alertas.filter((a) => a.tipo !== 'empenho' && a.data.slice(0, 10) >= limite).sort((a, b) => b.data.localeCompare(a.data));
+  // os avisos dos portais ficam na aba Em disputa (e no painel, quando têm prazo aberto)
+  const verificar = alertas
+    .filter((a) => a.tipo !== 'empenho' && !a.idPortal && !a.processo && a.data.slice(0, 10) >= limite)
+    .sort((a, b) => b.data.localeCompare(a.data));
   return { abertos, empenhos, verificar, novos: empenhos.length + verificar.filter((a) => !vistos.has(a.id)).length, vistos };
 }
 
@@ -2191,7 +2621,7 @@ function AResolver({
     <section aria-label="A resolver" className="space-y-6">
       <div className={cartao}>
         <h2 className="text-xl font-bold font-display text-[#0F2053]">
-          A resolver <span className="text-slate-500 font-semibold">· {r.abertos.length + r.empenhos.length}</span>
+          Pedidos para entregar e faturar <span className="text-slate-500 font-semibold">· {r.abertos.length + r.empenhos.length}</span>
         </h2>
         <p className="mt-1 text-[15px] text-slate-600">
           Empenhos, AF, OF e ordens de compra que chegaram e ainda não têm nota. Cada um sai daqui sozinho quando a nota que cita o empenho entra na central.
@@ -2255,8 +2685,9 @@ function AResolver({
           A verificar <span className="text-slate-500 font-semibold">· {naoVistos.length}</span>
         </h2>
         <p className="mt-1 text-[15px] text-slate-600">
-          E-mails de AMM Licita, Licitar Digital, prefeituras, câmaras, SAAE e de notas fiscais dos últimos {DIAS_ALERTA_VERIFICAR} dias. O monitor lê o e-mail
-          de 2 em 2 horas nos dias úteis{atualizado ? `; última leitura em ${dataBR(atualizado, true)}` : ''}.
+          E-mails de prefeituras, câmaras, SAAE, oportunidades dos portais e de notas fiscais dos últimos {DIAS_ALERTA_VERIFICAR} dias (os avisos de cada
+          disputa ficam na aba Em disputa). O monitor lê o e-mail às 6h, 12h e 17h nos dias úteis
+          {atualizado ? `; última leitura em ${dataBR(atualizado, true)}` : ''}.
         </p>
         {listas.alertas.estado === 'sem' && <p className="mt-3 text-[15px] text-slate-600">O monitor ainda não mandou alertas.</p>}
         {naoVistos.length > 0 && (
@@ -2294,6 +2725,7 @@ function AResolver({
 function Pedidos({
   pedidos,
   central,
+  provaveis,
   listas,
   processos,
   aberto,
@@ -2302,6 +2734,7 @@ function Pedidos({
 }: {
   pedidos: Pedido[];
   central: Central | null;
+  provaveis: Map<string, NotaProvavel>;
   listas: Listas;
   processos: Processo[];
   aberto: string;
@@ -2473,6 +2906,14 @@ function Pedidos({
                     </td>
                     <td className="p-3">
                       <span className={`inline-block px-2 py-0.5 rounded-lg text-xs font-bold ${corSit}`}>{nomeSit}</span>
+                      {(sit(pd) === 'aberto' || sit(pd) === 'atrasado') && notaProvavelDe(pd, provaveis) && (
+                        <span
+                          className="block text-xs text-amber-800"
+                          title="A nota cita um número com um dígito diferente do empenho: o pedido deve ter sido faturado"
+                        >
+                          nota {notaProvavelDe(pd, provaveis)!.nota} cita {notaProvavelDe(pd, provaveis)!.citado} (provável digitação)
+                        </span>
+                      )}
                       {s?.notas.length ? (
                         <span
                           className="block text-xs text-slate-600"

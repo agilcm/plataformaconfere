@@ -94,16 +94,18 @@ export default function Header({ page = 'home' }: HeaderProps) {
               Privado
             </a>
 
-            <a
-              href={whatsappLink('Olá! Vim pelo site da Ágil CM e gostaria de atendimento.')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-[#0E7A3F] hover:bg-[#0B6535] rounded-xl transition-colors whitespace-nowrap"
-            >
-              <WhatsAppIcon className="w-4 h-4" />
-              <span className="hidden 2xl:inline">{COMPANY_PROFILE.phoneDisplay}</span>
-              <span className="2xl:hidden">WhatsApp</span>
-            </a>
+            {!naEquipe && (
+              <a
+                href={whatsappLink('Olá! Vim pelo site da Ágil CM e gostaria de atendimento.')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-[#0E7A3F] hover:bg-[#0B6535] rounded-xl transition-colors whitespace-nowrap"
+              >
+                <WhatsAppIcon className="w-4 h-4" />
+                <span className="hidden 2xl:inline">{COMPANY_PROFILE.phoneDisplay}</span>
+                <span className="2xl:hidden">WhatsApp</span>
+              </a>
+            )}
           </div>
 
           <a
@@ -116,7 +118,7 @@ export default function Header({ page = 'home' }: HeaderProps) {
           <button
             type="button"
             onClick={() => setOpen(!open)}
-            className="xl:hidden p-2 -mr-2 text-[#0F2053] cursor-pointer"
+            className={`${naEquipe ? 'hidden' : 'xl:hidden'} p-2 -mr-2 text-[#0F2053] cursor-pointer`}
             aria-label={open ? 'Fechar menu' : 'Abrir menu'}
             aria-expanded={open}
             aria-controls="menu-mobile"
@@ -133,7 +135,7 @@ export default function Header({ page = 'home' }: HeaderProps) {
 
         <nav
           aria-label="Navegação principal"
-          className="hidden xl:flex items-center justify-center gap-5 py-3 border-t border-slate-100 text-[14px] font-semibold text-slate-700"
+          className={`hidden ${naEquipe ? '' : 'xl:flex'} items-center justify-center gap-5 py-3 border-t border-slate-100 text-[14px] font-semibold text-slate-700`}
         >
           {NAV_LINKS.map((l) => (
             <a key={l.href} href={hrefNav(base, l.href)} className="hover:text-[#0369B3] transition-colors whitespace-nowrap">

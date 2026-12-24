@@ -135,6 +135,32 @@ test('monitor de e-mail: o alerta sai limpo, sela para a equipe, não repete e v
   assert.equal(alertaDe({ mensagem: 'x1', link: 'https://outro.site/x' }).link, undefined, 'só link do Gmail');
   assert.equal(alertaDe({}), null);
 
+  // e-mail do portal: o código lê processo, evento e prazo do texto; o texto (com nome de pessoa) não vai para o alerta
+  const portal = alertaDe({
+    mensagem: '19aa00bb11cc22ee',
+    data: '2026-12-14T17:06:50Z',
+    tipo: 'orgao',
+    origem: 'AMM Licita',
+    assunto: 'Solicitação de Documentos Complementares - Processo de id 900002',
+    corpo:
+      'Prezado(a) Fulana, Foi solicitado o envio de documentos complementares para a empresa *EMPRESA TESTE LTDA* no processo *82/2026* da organização *Prefeitura Municipal de Vila Teste*. *Data/Hora Limite:* 21/12/2026 23:59',
+  });
+  assert.deepEqual(
+    [portal.tipo, portal.portal, portal.idPortal, portal.processo, portal.evento, portal.prazo, portal.orgao],
+    ['licitacao', 'AMM Licita', '900002', '82/2026', 'documentos', '2026-12-21T23:59:00-03:00', 'Prefeitura Municipal de Vila Teste'],
+  );
+  assert.ok(!('corpo' in portal) && !/Fulana/.test(JSON.stringify(portal)), 'o texto do e-mail não é guardado');
+  // sem o texto: valem os campos que o monitor mandou, conferidos
+  const manual = alertaDe({ mensagem: 'x2', origem: 'Licitar Digital', processo: '061/2026', evento: 'inventado', prazo: 'amanhã', idPortal: '12a' });
+  assert.deepEqual(
+    [manual.processo, manual.evento, manual.prazo, manual.idPortal],
+    [undefined, undefined, undefined, undefined],
+    'evento desconhecido e sem id: não vira aviso de portal',
+  );
+  const manual2 = alertaDe({ mensagem: 'x3', origem: 'AMM Licita', processo: '061/2026', evento: 'sessao', sessao: '2027-01-10T09:00:00-03:00' });
+  assert.deepEqual([manual2.portal, manual2.processo, manual2.evento, manual2.sessao], ['AMM Licita', '61/2026', 'sessao', '2027-01-10T09:00:00-03:00']);
+  assert.equal(alertaDe({ mensagem: 'x4', assunto: 'Código de verificação', corpo: 'informe o código 1234567' }), null, 'código de login nunca vira alerta');
+
   const { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join, resolve } = await import('node:path');

@@ -943,9 +943,10 @@ export function avisosDaCentral(processos, central, notas = [], pedidos = []) {
   for (const p of processos || []) {
     const c = central.processos.get(p.chave);
     if (!c || p.situacao === 'em-processo') continue;
+    // dado a conferir (planilha ou leitura da nota), não uma urgência
     if (c.acima)
       avisos.push({
-        nivel: 'alto',
+        nivel: 'medio',
         tipo: 'acima',
         processo: p.chave,
         texto: `${rotulo(p)}: ${c.acima} ${c.acima === 1 ? 'item pedido' : 'itens pedidos'} acima da quantidade ganha`,
