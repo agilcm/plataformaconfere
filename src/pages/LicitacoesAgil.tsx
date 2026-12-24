@@ -14,7 +14,7 @@ import { PASTA_LICITACOES_ID } from '../data/privadoConfig.ts';
 import { baixarHistorico, salvarHistorico } from '../lib/historicoVitorias.js';
 import { garantirGoogle, lerClientId, salvarClientId } from '../lib/privado/googleLogin.ts';
 import type { Leitura as LeituraDrive } from '../lib/privado/organizar.ts';
-import { avisosDaCentral, ESTADOS_PREGAO, montarCentral, SITUACOES_ITEM } from '../lib/privado/central.js';
+import { avisosDaCentral, conferirEmpenhos, ESTADOS_PREGAO, montarCentral, SITUACOES_EMPENHO, SITUACOES_ITEM } from '../lib/privado/central.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
 import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
@@ -267,11 +267,51 @@ interface ControleDados {
   notas: { numero: number; status: string; processo: string; emissao: string | null; total: number | null; orgao: string; cnpj: string }[];
   itensNota: unknown[];
 }
-/** As listas cifradas da central (notas, pedidos e a planilha de controle) abrem juntas, com o login do Privado */
+/** Empenhos, AF, OF, OC e solicitações que chegaram por e-mail (o histórico; os novos vêm nos pedidos) */
+interface EmpenhosDados {
+  versao: number;
+  atualizadoEm: string;
+  documentos: {
+    orgao: string;
+    cnpj: string;
+    cidade: string;
+    data: string;
+    tipo: string;
+    numero: string;
+    empenho: string[];
+    solicitacao: string;
+    total: number | null;
+  }[];
+}
+/** Alerta do monitor de e-mail (AMM Licita, Licitar Digital, prefeituras, empenho, nota) */
+interface Alerta {
+  id: string;
+  data: string;
+  tipo: 'empenho' | 'licitacao' | 'nota' | 'orgao';
+  acao: 'a-resolver' | 'a-verificar';
+  origem: string;
+  orgao: string;
+  assunto: string;
+  resumo: string;
+  conversa: string;
+  link?: string;
+  /** o pedido que o e-mail virou, quando o PDF foi lido */
+  pedido?: string;
+}
+interface AlertasDados {
+  versao: number;
+  atualizadoEm: string;
+  alertas: Alerta[];
+}
+/** Conferência do empenho citado em cada nota com o que chegou por e-mail */
+type Conferencia = Map<number, { situacao: string; itens: { citado: string; situacao: string; sugestao: string }[]; carta: boolean }>;
+/** As listas cifradas da central (notas, pedidos, planilha de controle e empenhos do e-mail) abrem juntas, com o login do Privado */
 interface Listas {
   notas: Cofre<NotasDados>;
   pedidos: Cofre<PedidosDados>;
   controle: Cofre<ControleDados>;
+  empenhos: Cofre<EmpenhosDados>;
+  alertas: Cofre<AlertasDados>;
 }
 
 const RELER_AGORA = 'https://github.com/agilcm/plataformaconfere/actions/workflows/pages.yml';
@@ -483,7 +523,7 @@ function comparar(a: string | number | null | undefined, b: string | number | nu
   return dir === 'asc' ? r : -r;
 }
 
-type Aba = 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'pasta';
+type Aba = 'inicial' | 'resolver' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'pasta';
 
 export default function LicitacoesAgil() {
   const [leitura, setLeitura] = useState<Leitura | null>(null);
@@ -495,11 +535,16 @@ export default function LicitacoesAgil() {
   const cofreNotas = useClientesCifrados<NotasDados>('notas');
   const cofrePedidos = useClientesCifrados<PedidosDados>('pedidos');
   const cofreControle = useClientesCifrados<ControleDados>('controle');
+  const cofreEmpenhos = useClientesCifrados<EmpenhosDados>('empenhos');
+  const cofreAlertas = useClientesCifrados<AlertasDados>('alertas');
   const listas: Listas = {
     notas: cofreNotas,
     pedidos: cofrePedidos,
     controle: cofreControle,
+    empenhos: cofreEmpenhos,
+    alertas: cofreAlertas,
   };
+  const { vistos, marcarVisto } = useVistos();
 
   const carregar = async () => {
     setErro('');
@@ -540,7 +585,26 @@ export default function LicitacoesAgil() {
     [processos, notas, pedidos, cofreNotas.dados, cofreControle.dados],
   );
   const avisos = useMemo(() => (central ? (avisosDaCentral(processos, central, notas, pedidos) as AvisoCentral[]) : []), [central, processos, notas, pedidos]);
+  // empenho citado em cada nota x o que chegou por e-mail (histórico + pedidos novos)
+  const conferencia = useMemo(() => {
+    if (!cofreNotas.dados) return null;
+    const dosPedidos = pedidos.map((pd) => ({
+      orgao: pd.orgao,
+      cnpj: pd.cnpj,
+      cidade: pd.cidade,
+      data: (pd.email?.data || pd.data || '').slice(0, 10),
+      tipo: pd.documento?.tipo || '',
+      numero: pd.documento?.numero || '',
+      empenho: pd.empenho || [],
+      solicitacao: pd.solicitacao || '',
+      refs: pd.refs || [],
+      total: pd.total,
+    }));
+    return conferirEmpenhos(notas, [...(cofreEmpenhos.dados?.documentos || []), ...dosPedidos], processos, cofreControle.dados) as Conferencia;
+  }, [cofreNotas.dados, notas, pedidos, processos, cofreEmpenhos.dados, cofreControle.dados]);
   const urgentes = avisos.filter((a) => a.nivel === 'alto').length;
+  const alertas = useMemo(() => cofreAlertas.dados?.alertas || [], [cofreAlertas.dados]);
+  const resolver = useMemo(() => montarAResolver(pedidos, central, alertas, vistos), [pedidos, central, alertas, vistos]);
   const pedidosAbertos = central ? [...central.pedidos.values()].filter((s) => s.situacao === 'aberto' || s.situacao === 'atrasado').length : 0;
   const verItens = (chave: string) => {
     setProcessoItens(chave);
@@ -553,6 +617,7 @@ export default function LicitacoesAgil() {
 
   const abas: [Aba, string, string, string | number | null][] = [
     ['inicial', 'Inicial', 'gavel', numeros.licitacoes],
+    ['resolver', 'A resolver', 'alert', resolver.abertos.length + resolver.novos || null],
     ['acompanhamento', 'Acompanhamento', 'chart', urgentes || null],
     ['itens', 'Itens ganhos', 'box', numeros.itens],
     ['pedidos', 'Pedidos', 'clock', pedidosAbertos || null],
@@ -644,7 +709,7 @@ export default function LicitacoesAgil() {
                 {n != null && (
                   <span
                     className={`px-2 py-0.5 rounded-full text-xs tabular-nums ${
-                      id === 'pasta' || id === 'pedidos'
+                      id === 'pasta' || id === 'pedidos' || id === 'resolver'
                         ? 'bg-amber-100 text-amber-900'
                         : id === 'acompanhamento'
                           ? 'bg-red-100 text-red-800'
@@ -660,6 +725,7 @@ export default function LicitacoesAgil() {
 
           <div role="tabpanel" id={`painel-${aba}`} aria-labelledby={`aba-${aba}`} className="mt-4">
             {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} />}
+            {aba === 'resolver' && <AResolver r={resolver} listas={listas} central={central} verPedido={verPedido} marcarVisto={marcarVisto} />}
             {aba === 'acompanhamento' && (
               <Acompanhamento
                 processos={processos}
@@ -685,7 +751,7 @@ export default function LicitacoesAgil() {
                 verItens={verItens}
               />
             )}
-            {aba === 'notas' && <NotasEmitidas listas={listas} central={central} processos={processos} />}
+            {aba === 'notas' && <NotasEmitidas listas={listas} central={central} processos={processos} conferencia={conferencia} />}
             {aba === 'pasta' && <PastaDrive leitura={leitura} recarregar={carregar} />}
           </div>
 
@@ -1324,12 +1390,52 @@ const referencia = (n: Nota) =>
 /** Situações da nota que não contam em nada (a planilha de controle diz) */
 const NOTA_FORA = new Set(['cancelada', 'inutilizada', 'anulada', 'duplicada', 'perda']);
 
-function NotasEmitidas({ listas, central, processos }: { listas: Listas; central: Central | null; processos: Processo[] }) {
+/** Conferência do empenho: as que pedem correção na nota */
+const EMPENHO_A_CORRIGIR = new Set(['outro-campo', 'processo', 'outro-orgao', 'ano', 'perto']);
+const COR_EMPENHO: Record<string, string> = {
+  confere: 'bg-emerald-50 text-emerald-800',
+  'sem-email': 'bg-slate-100 text-slate-600',
+  'nao-achado': 'bg-slate-100 text-slate-700',
+  'sem-empenho': 'bg-red-50 text-red-800',
+};
+function EmpenhoDaNota({ c }: { c?: { situacao: string; itens: { citado: string; situacao: string; sugestao: string }[]; carta: boolean } }) {
+  if (!c) return <span className="text-slate-400">—</span>;
+  const nome = (id: string) => SITUACOES_EMPENHO.find(([k]) => k === id)?.[1] || id;
+  return (
+    <span className="block">
+      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${COR_EMPENHO[c.situacao] || 'bg-amber-100 text-amber-900'}`}>
+        {nome(c.situacao)}
+      </span>
+      {c.itens
+        .filter((i) => i.situacao !== 'confere')
+        .map((i, k) => (
+          <span key={k} className="block mt-0.5 text-xs text-slate-600">
+            {i.citado ? `cita ${i.citado}` : ''}
+            {i.sugestao ? `${i.citado ? ' · ' : ''}${i.situacao === 'sem-empenho' ? 'provável pelo valor: ' : 'no e-mail: '}${i.sugestao}` : ''}
+          </span>
+        ))}
+      {c.carta && c.situacao !== 'confere' && <span className="block text-xs text-sky-800">tem carta de correção: veja se ela corrigiu</span>}
+    </span>
+  );
+}
+
+function NotasEmitidas({
+  listas,
+  central,
+  processos,
+  conferencia,
+}: {
+  listas: Listas;
+  central: Central | null;
+  processos: Processo[];
+  conferencia: Conferencia | null;
+}) {
   const { dados, estado } = listas.notas;
   const controle = listas.controle.dados;
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
   const [ligacao, setLigacao] = useState('');
   const [situacaoNota, setSituacaoNota] = useState('');
+  const [empenho, setEmpenho] = useState('');
   const [busca, setBusca] = useState('');
   const [orgao, setOrgao] = useState('');
   const [ano, setAno] = useState('');
@@ -1361,10 +1467,21 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
             (situacaoNota === 'fora' && NOTA_FORA.has(central?.notas.get(n.numero)?.estado || '')) ||
             (situacaoNota === 'dispensa' && central?.notas.get(n.numero)?.estado === 'dispensa') ||
             (situacaoNota === 'correcao' && central?.notas.get(n.numero)?.estadoTexto === 'Carta de correção')) &&
+          (!empenho ||
+            (empenho === 'corrigir' && EMPENHO_A_CORRIGIR.has(conferencia?.get(n.numero)?.situacao || '')) ||
+            conferencia?.get(n.numero)?.situacao === empenho) &&
           contem(`${n.numero} ${n.orgao} ${n.cnpj} ${n.municipio} ${referencia(n)} ${n.itens.map((i) => i.descricao).join(' ')}`, busca),
       )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir));
-  }, [notas, orgao, ano, busca, ordem, ligacao, situacaoNota, central]);
+  }, [notas, orgao, ano, busca, ordem, ligacao, situacaoNota, empenho, central, conferencia]);
+  const porEmpenho = useMemo(() => {
+    const n: Record<string, number> = {};
+    for (const [, c] of conferencia || []) {
+      n[c.situacao] = (n[c.situacao] || 0) + 1;
+      if (EMPENHO_A_CORRIGIR.has(c.situacao)) n.corrigir = (n.corrigir || 0) + 1;
+    }
+    return n;
+  }, [conferencia]);
   // a sequência de números: relatório + planilha (inutilizadas e as que não aparecem em lugar nenhum)
   const sequencia = useMemo(() => {
     const noRelatorio = new Set(notas.map((n) => n.numero));
@@ -1423,6 +1540,20 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
             </select>
           </label>
         )}
+        {conferencia && (
+          <label>
+            <span className="sr-only">Empenho na nota</span>
+            <select value={empenho} onChange={(e) => setEmpenho(e.target.value)} className={seletor}>
+              <option value="">Todo empenho na nota</option>
+              <option value="corrigir">A corrigir · {porEmpenho.corrigir || 0}</option>
+              {SITUACOES_EMPENHO.filter(([id]) => porEmpenho[id]).map(([id, nome]) => (
+                <option key={id} value={id}>
+                  {nome} · {porEmpenho[id]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por número, órgão, CNPJ, empenho, processo ou produto" />
       </div>
       <p className="mt-3 text-sm text-slate-600">
@@ -1475,6 +1606,13 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
               </th>
               <th scope="col" className="p-3 font-semibold">
                 Processo
+              </th>
+              <th
+                scope="col"
+                className="p-3 font-semibold"
+                title="O empenho citado na nota conferido com os empenhos, AF, OF, OC e solicitações que chegaram por e-mail"
+              >
+                Empenho
               </th>
               <th scope="col" className="p-3 font-semibold">
                 Referência na nota
@@ -1533,11 +1671,14 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
                     <td className="p-3 min-w-[9rem]">
                       <ProcessoDaNota info={info} porChave={porChave} />
                     </td>
+                    <td className="p-3 min-w-[13rem]">
+                      <EmpenhoDaNota c={conferencia?.get(n.numero)} />
+                    </td>
                     <td className="p-3 text-slate-600 min-w-[16rem]">{referencia(n) || <span className="text-slate-400">—</span>}</td>
                   </tr>
                   {abrir && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
-                      <td colSpan={8} className="px-4 pb-4 pt-1">
+                      <td colSpan={9} className="px-4 pb-4 pt-1">
                         <table className="w-full text-sm">
                           <thead>
                             <tr className="text-left text-slate-500">
@@ -1581,7 +1722,7 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
                   )}
                 </td>
                 <td className="p-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista.filter(contam), (n) => n.total))}</td>
-                <td colSpan={3} />
+                <td colSpan={4} />
               </tr>
             </tfoot>
           )}
@@ -1948,6 +2089,207 @@ const SITUACAO_PEDIDO: Record<string, [string, string]> = {
   faturado: ['Com nota', 'bg-emerald-100 text-emerald-800'],
   cancelado: ['Cancelado', 'bg-slate-200 text-slate-700'],
 };
+
+// ---------------------------------------------------------------- A resolver (monitor de e-mail)
+
+const VISTOS = 'agilcm:alertas:vistos';
+/** Alertas já vistos neste computador */
+function useVistos() {
+  const [vistos, setVistos] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(VISTOS) || '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const marcarVisto = (id: string, sim = true) =>
+    setVistos((v) => {
+      const n = new Set(v);
+      if (sim) n.add(id);
+      else n.delete(id);
+      try {
+        localStorage.setItem(VISTOS, JSON.stringify([...n]));
+      } catch {
+        /* sem armazenamento: vale só nesta página */
+      }
+      return n;
+    });
+  return { vistos, marcarVisto };
+}
+
+/** Dias em que um alerta a verificar fica na lista */
+const DIAS_ALERTA_VERIFICAR = 60;
+interface AResolverDados {
+  /** pedidos (empenho, AF, OF, OC) sem nota: saem sozinhos quando a nota sai */
+  abertos: Pedido[];
+  /** empenhos que chegaram e o monitor ainda não leu como pedido */
+  empenhos: Alerta[];
+  /** alertas a verificar (licitação, nota, órgão) dos últimos dias */
+  verificar: Alerta[];
+  novos: number;
+  vistos: Set<string>;
+}
+function montarAResolver(pedidos: Pedido[], central: Central | null, alertas: Alerta[], vistos: Set<string>): AResolverDados {
+  const situacao = (pd: Pedido) => central?.pedidos.get(pd.id)?.situacao || (pd.cancelado ? 'cancelado' : 'aberto');
+  const abertos = pedidos
+    .filter((pd) => situacao(pd) === 'aberto' || situacao(pd) === 'atrasado')
+    .sort((a, b) => (b.email?.data || b.data).localeCompare(a.email?.data || a.data));
+  const ids = new Set(pedidos.map((pd) => pd.id));
+  const limite = new Date(Date.now() - DIAS_ALERTA_VERIFICAR * 864e5).toISOString().slice(0, 10);
+  const empenhos = alertas.filter((a) => a.tipo === 'empenho' && !(a.pedido && ids.has(a.pedido)) && !vistos.has(a.id) && a.data.slice(0, 10) >= limite);
+  const verificar = alertas.filter((a) => a.tipo !== 'empenho' && a.data.slice(0, 10) >= limite).sort((a, b) => b.data.localeCompare(a.data));
+  return { abertos, empenhos, verificar, novos: empenhos.length + verificar.filter((a) => !vistos.has(a.id)).length, vistos };
+}
+
+const ROTULO_TIPO: Record<Alerta['tipo'], string> = { empenho: 'Empenho', licitacao: 'Licitação', nota: 'Nota fiscal', orgao: 'Órgão' };
+function CartaoAlerta({ a, visto, marcarVisto }: { a: Alerta; visto: boolean; marcarVisto: (id: string, sim?: boolean) => void }) {
+  const link = a.link || (a.conversa ? `https://mail.google.com/mail/u/0/#all/${a.conversa}` : '');
+  return (
+    <li className={`p-4 rounded-2xl border ${visto ? 'bg-slate-50 border-slate-200 text-slate-500' : 'bg-white border-amber-200'}`}>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="font-semibold tabular-nums">{dataBR(a.data, true)}</span>
+        <span className="px-2 py-0.5 rounded-full bg-[#0F2053]/10 text-[#0F2053] font-bold">{a.origem || ROTULO_TIPO[a.tipo]}</span>
+        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">{ROTULO_TIPO[a.tipo]}</span>
+        {a.orgao && a.orgao !== a.origem && <span className="text-slate-600">{a.orgao}</span>}
+      </div>
+      <p className={`mt-1.5 text-[15px] font-bold ${visto ? '' : 'text-[#0F2053]'}`}>{a.assunto || 'Sem assunto'}</p>
+      {a.resumo && <p className="mt-0.5 text-[15px] text-slate-700">{a.resumo}</p>}
+      <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        {link && (
+          <a href={link} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
+            Abrir no Gmail
+          </a>
+        )}
+        <button type="button" onClick={() => marcarVisto(a.id, !visto)} className="font-bold text-[#0369B3] underline cursor-pointer">
+          {visto ? 'Voltar para a lista' : 'Marcar como visto'}
+        </button>
+      </p>
+    </li>
+  );
+}
+
+function AResolver({
+  r,
+  listas,
+  central,
+  verPedido,
+  marcarVisto,
+}: {
+  r: AResolverDados;
+  listas: Listas;
+  central: Central | null;
+  verPedido: (id: string) => void;
+  marcarVisto: (id: string, sim?: boolean) => void;
+}) {
+  const [verVistos, setVerVistos] = useState(false);
+  if (listas.pedidos.estado === 'bloqueado' || listas.pedidos.estado === 'senha')
+    return <Cadeado estado={listas.pedidos.estado} oQue="A lista do que resolver" />;
+  const naoVistos = r.verificar.filter((a) => !r.vistos.has(a.id));
+  const jaVistos = r.verificar.filter((a) => r.vistos.has(a.id));
+  const atualizado = listas.alertas.dados?.atualizadoEm;
+  return (
+    <section aria-label="A resolver" className="space-y-6">
+      <div className={cartao}>
+        <h2 className="text-xl font-bold font-display text-[#0F2053]">
+          A resolver <span className="text-slate-500 font-semibold">· {r.abertos.length + r.empenhos.length}</span>
+        </h2>
+        <p className="mt-1 text-[15px] text-slate-600">
+          Empenhos, AF, OF e ordens de compra que chegaram e ainda não têm nota. Cada um sai daqui sozinho quando a nota que cita o empenho entra na central.
+        </p>
+        {r.abertos.length + r.empenhos.length === 0 ? (
+          <p className="mt-3 text-[15px] font-semibold text-emerald-700">Nada pendente.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-100">
+            {r.empenhos.map((a) => (
+              <li key={a.id} className="py-3 flex flex-wrap items-start justify-between gap-3">
+                <span>
+                  <span className="block text-[15px] font-bold text-[#0F2053]">{a.assunto || 'Empenho novo'}</span>
+                  <span className="block text-sm text-slate-600">
+                    {dataBR(a.data, true)} · {a.orgao || a.origem} · empenho chegou e ainda não foi lido como pedido
+                  </span>
+                </span>
+                <span className="flex gap-3 text-sm">
+                  {(a.link || a.conversa) && (
+                    <a
+                      href={a.link || `https://mail.google.com/mail/u/0/#all/${a.conversa}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-[#0369B3] underline"
+                    >
+                      Abrir no Gmail
+                    </a>
+                  )}
+                  <button type="button" onClick={() => marcarVisto(a.id)} className="font-bold text-[#0369B3] underline cursor-pointer">
+                    Resolvido
+                  </button>
+                </span>
+              </li>
+            ))}
+            {r.abertos.map((pd) => {
+              const s = central?.pedidos.get(pd.id);
+              return (
+                <li key={pd.id} className="py-3 flex flex-wrap items-start justify-between gap-3">
+                  <span>
+                    <span className="block text-[15px] font-bold text-[#0F2053]">
+                      {pd.documento.tipo} {pd.documento.numero}
+                      {pd.empenho?.length ? ` · empenho ${pd.empenho.join(', ')}` : ''} · {moeda(pd.total)}
+                    </span>
+                    <span className="block text-sm text-slate-600">
+                      {pd.orgao} · chegou em {dataBR(pd.email?.data || pd.data)}
+                      {s?.prazo ? ` · prazo ${dataBR(s.prazo)}` : ''}
+                      {s?.situacao === 'atrasado' && <strong className="text-red-700"> · passou do prazo</strong>}
+                    </span>
+                  </span>
+                  <button type="button" onClick={() => verPedido(pd.id)} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
+                    Ver o pedido
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <div className={cartao}>
+        <h2 className="text-xl font-bold font-display text-[#0F2053]">
+          A verificar <span className="text-slate-500 font-semibold">· {naoVistos.length}</span>
+        </h2>
+        <p className="mt-1 text-[15px] text-slate-600">
+          E-mails de AMM Licita, Licitar Digital, prefeituras, câmaras, SAAE e de notas fiscais dos últimos {DIAS_ALERTA_VERIFICAR} dias. O monitor lê o e-mail
+          de 2 em 2 horas nos dias úteis{atualizado ? `; última leitura em ${dataBR(atualizado, true)}` : ''}.
+        </p>
+        {listas.alertas.estado === 'sem' && <p className="mt-3 text-[15px] text-slate-600">O monitor ainda não mandou alertas.</p>}
+        {naoVistos.length > 0 && (
+          <ul className="mt-3 space-y-3">
+            {naoVistos.map((a) => (
+              <CartaoAlerta key={a.id} a={a} visto={false} marcarVisto={marcarVisto} />
+            ))}
+          </ul>
+        )}
+        {listas.alertas.estado === 'ok' && !naoVistos.length && <p className="mt-3 text-[15px] font-semibold text-emerald-700">Tudo visto.</p>}
+        {jaVistos.length > 0 && (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => setVerVistos((v) => !v)}
+              aria-expanded={verVistos}
+              className="text-sm font-bold text-[#0369B3] underline cursor-pointer"
+            >
+              {verVistos ? 'Esconder os vistos' : `Ver os ${jaVistos.length} já vistos`}
+            </button>
+            {verVistos && (
+              <ul className="mt-3 space-y-3">
+                {jaVistos.map((a) => (
+                  <CartaoAlerta key={a.id} a={a} visto marcarVisto={marcarVisto} />
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
 
 function Pedidos({
   pedidos,

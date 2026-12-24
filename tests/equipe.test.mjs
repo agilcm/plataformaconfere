@@ -113,3 +113,54 @@ test('ponte do login: liberar grava a chave e o publicar sela a chave das listas
   );
   assert.throws(() => rodar('liberar', 'LISTAS:invalido'), 'código inválido falha');
 });
+
+test('monitor de e-mail: o alerta sai limpo, sela para a equipe, não repete e vira alertas.bin', async () => {
+  const { alertaDe, marcaDoAlerta } = await import('../scripts/alertas.mjs');
+  const a = alertaDe({
+    mensagem: '19aa00bb11cc22dd',
+    conversa: '19aa00bb11cc22dd',
+    data: '2026-12-24T13:00:00Z',
+    tipo: 'empenho',
+    origem: 'Prefeitura Municipal de Vila Exemplo',
+    assunto: 'Empenho 1234/2026',
+    resumo: 'Mandou o empenho; dúvidas com fulano@exemplo.gov.br ou (32) 99999-1234',
+    link: 'https://mail.google.com/mail/u/0/#all/19aa00bb11cc22dd',
+    pedido: '0123456789abcdef',
+  });
+  assert.equal(a.acao, 'a-resolver');
+  assert.equal(a.id, marcaDoAlerta('19aa00bb11cc22dd').slice(0, 16));
+  assert.ok(!/@|99999/.test(a.resumo), 'sem e-mail nem telefone no resumo');
+  assert.equal(a.pedido, '0123456789abcdef');
+  assert.equal(alertaDe({ mensagem: 'x1', tipo: 'qualquer', link: 'https://outro.site/x' }).tipo, 'orgao');
+  assert.equal(alertaDe({ mensagem: 'x1', link: 'https://outro.site/x' }).link, undefined, 'só link do Gmail');
+  assert.equal(alertaDe({}), null);
+
+  const { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join, resolve } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const pasta = mkdtempSync(join(tmpdir(), 'alertas-'));
+  mkdirSync(join(pasta, 'dados/privado'), { recursive: true });
+  const k = await bruta('senha das listas de teste');
+  writeFileSync(join(pasta, 'equipe.json'), JSON.stringify({ versao: 1, chave: parDaEquipe(k).publicaBruta.toString('base64') }));
+  writeFileSync(
+    join(pasta, 'alertas.json'),
+    JSON.stringify([{ mensagem: '19aa00bb11cc22dd', tipo: 'licitacao', origem: 'AMM Licita', assunto: 'Resultado do pregão' }]),
+  );
+  const rodar = (...args) => execFileSync('node', args, { cwd: pasta, env: { ...process.env, PRIVADO_SENHA: 'senha das listas de teste' } }).toString();
+  assert.match(rodar(resolve('scripts/alertas.mjs'), 'selar', 'alertas.json', 'equipe.json'), /1 alertas/);
+  assert.match(rodar(resolve('scripts/alertas.mjs'), 'visto', '19aa00bb11cc22dd'), /sim/);
+  assert.match(
+    rodar(resolve('scripts/alertas.mjs'), 'selar', 'alertas.json', 'equipe.json'),
+    /Nenhum alerta novo/,
+    'o mesmo e-mail não vira alerta duas vezes',
+  );
+  const selos = readdirSync(join(pasta, 'dados/privado')).filter((n) => n.startsWith('alertas--'));
+  assert.equal(selos.length, 1);
+  assert.ok(!readFileSync(join(pasta, 'dados/privado', selos[0])).includes(Buffer.from('AMM')), 'o selo não mostra o conteúdo');
+  rodar(resolve('scripts/equipe.mjs'), 'publicar');
+  const bin = readFileSync(join(pasta, 'public/prospeccao/alertas.bin'));
+  const aberto = JSON.parse(gunzipSync(Buffer.from(await decifrar(bin, await chaveDoTexto(k.toString('hex'))))).toString());
+  assert.equal(aberto.alertas.length, 1);
+  assert.equal(aberto.alertas[0].origem, 'AMM Licita');
+});

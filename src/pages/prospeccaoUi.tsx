@@ -89,7 +89,9 @@ export type EstadoCofre = 'bloqueado' | 'abrindo' | 'senha' | 'ok' | 'sem' | 'er
  * Quem entrou no Privado abre direto, sem outra senha: com a chave da sessão ou, se a senha de entrada não for a das
  * listas, pela ponte do login (auth.ts, chavePeloLogin).
  */
-export function useClientesCifrados<T>(arquivo: 'clientes' | 'cadastro' | 'problematicos' | 'notas' | 'pedidos' | 'controle' | 'alertas' = 'clientes') {
+export function useClientesCifrados<T>(
+  arquivo: 'clientes' | 'cadastro' | 'problematicos' | 'notas' | 'pedidos' | 'controle' | 'alertas' | 'empenhos' = 'clientes',
+) {
   const [dados, setDados] = useState<T | null>(null);
   const [estado, setEstado] = useState<EstadoCofre>('abrindo');
   const baixado = useRef<Uint8Array | null>(null);

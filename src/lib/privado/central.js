@@ -796,6 +796,124 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
   return { itens, notas: notasOut, pedidos: pedidosOut, processos: processosOut, repetidas, notasAte };
 }
 
+/** Situações da conferência do empenho citado na nota, da mais grave para a mais leve */
+export const SITUACOES_EMPENHO = [
+  ['sem-empenho', 'Sem empenho na nota'],
+  ['outro-campo', 'Cita a OF/OC/solicitação no lugar do empenho'],
+  ['processo', 'Cita o número do processo'],
+  ['outro-orgao', 'Empenho de outro órgão'],
+  ['ano', 'Ano errado'],
+  ['perto', 'Número parecido no e-mail'],
+  ['nao-achado', 'Não achei no e-mail'],
+  ['sem-email', 'Órgão não manda empenho por e-mail'],
+  ['confere', 'Confere com o e-mail'],
+];
+const ehCamaraNome = (s) => /\bCAMARA\b/.test(sem(s));
+const digitosSemZero = (s) => soDigitos(s).replace(/^0+/, '');
+/** Números a uma letra de distância (um dígito trocado, sobrando ou faltando, ou dois vizinhos invertidos) */
+function umDigito(a, b) {
+  if (a === b || !a || !b) return false;
+  if (a.length === b.length) {
+    const d = [...a].map((c, i) => (c !== b[i] ? i : -1)).filter((i) => i >= 0);
+    return d.length === 1 || (d.length === 2 && d[1] === d[0] + 1 && a[d[0]] === b[d[1]] && a[d[1]] === b[d[0]]);
+  }
+  const [curto, longo] = a.length < b.length ? [a, b] : [b, a];
+  if (longo.length - curto.length !== 1) return false;
+  for (let i = 0; i < longo.length; i++) if (longo.slice(0, i) + longo.slice(i + 1) === curto) return true;
+  return false;
+}
+
+/**
+ * Confere o empenho citado em cada nota de órgão público com os documentos que chegaram por e-mail (empenho, AF, OF,
+ * OC, solicitação): confere, ano errado, número parecido, OF/OC/solicitação no lugar do empenho, número do processo,
+ * empenho de outro órgão da cidade, sem empenho (com o empenho provável pelo valor) ou não achado.
+ * @param {any[]} notas
+ * @param {any[]} documentos  { orgao, cnpj, cidade, data, tipo, numero, empenho[], solicitacao, refs[], total }
+ * @param {any[]} processos   leitura da pasta (para reconhecer o número do processo)
+ * @param {any} [controle]    planilha de controle (nota cancelada não entra; carta de correção avisa)
+ * @returns {Map<number, { situacao: string, itens: { citado: string, situacao: string, sugestao: string }[], carta: boolean }>}
+ */
+export function conferirEmpenhos(notas, documentos = [], processos = [], controle = null) {
+  const ctrl = indiceDoControle(controle);
+  const docs = (documentos || []).map((d) => ({
+    ...d,
+    cidadeK: cidadeChave(d.cidade || cidadeDoOrgao(d.orgao || '')),
+    camara: ehCamaraNome(d.orgao),
+    emp: (d.empenho || []).map(refChave).filter(Boolean),
+  }));
+  const publico = (n) => /MUNICIP|PREFEIT|CAMARA|SAAE|AUTONOMO|FUNDO|SECRETARIA|CAIXA ESCOLAR|ESCOLA|CONSORCIO|INSTITUTO|AUTARQUIA/.test(sem(n.orgao));
+  const dias = (a, b) => Math.round((Date.parse(dia(b)) - Date.parse(dia(a))) / 864e5);
+  const ordem = new Map(SITUACOES_EMPENHO.map(([id], i) => [id, i]));
+  const out = new Map();
+  for (const n of notas || []) {
+    const e = estadoDaNotaNoControle(ctrl?.notas.get(n.numero));
+    if ((e && !e.conta) || !publico(n)) continue;
+    const cidadeN = cidadeChave(n.municipio) || cidadeChave(cidadeDoOrgao(n.orgao));
+    const camaraN = ehCamaraNome(n.orgao);
+    const doOrgao = docs.filter((d) => (soDigitos(d.cnpj) && soDigitos(d.cnpj) === soDigitos(n.cnpj)) || (d.cidadeK === cidadeN && d.camara === camaraN));
+    const daCidade = docs.filter((d) => d.cidadeK === cidadeN && d.camara !== camaraN);
+    const emails = new Set(doOrgao.flatMap((d) => d.emp));
+    const procs = new Set(
+      (processos || [])
+        .filter((p) => cidadeChave(cidadeDoOrgao(p.orgao)) === cidadeN)
+        .flatMap((p) => [numeroProcesso(`${p.processo?.numero}/${p.processo?.ano}`), numeroProcesso(`${p.edital?.numero}/${p.edital?.ano}`)])
+        .filter(Boolean),
+    );
+    const carta = /CORREC/.test(sem(ctrl?.notas.get(n.numero)?.status));
+    const citados = n.ref?.empenho || [];
+    const itens = [];
+    if (!citados.length) {
+      const peloValor = doOrgao.filter(
+        (d) =>
+          d.total &&
+          Math.abs(d.total - n.total) <= Math.max(0.01, n.total * 0.001) &&
+          d.data &&
+          dia(d.data) <= dia(n.emissao) &&
+          dias(d.data, n.emissao) <= 150,
+      );
+      itens.push({ citado: '', situacao: 'sem-empenho', sugestao: [...new Set(peloValor.flatMap((d) => d.emp))].join(' ou ') });
+    }
+    for (const bruto of citados) {
+      const anoNota = dia(n.emissao).slice(0, 4);
+      const semAno = !refChave(bruto);
+      const nr = digitosSemZero(bruto);
+      const k = semAno ? `${nr}/${anoNota}` : refChave(bruto);
+      const [numero, ano] = k.split('/');
+      const item = { citado: semAno ? String(bruto) : k, situacao: 'nao-achado', sugestao: '' };
+      if (emails.has(k) || (semAno && emails.has(`${nr}/${Number(anoNota) - 1}`))) item.situacao = 'confere';
+      else {
+        const perto = (d) => d.data && Math.abs(dias(d.data, n.emissao)) <= 150;
+        const outroAno = [...emails].filter((x) => x.split('/')[0] === numero && x !== k);
+        const outroCampo = doOrgao.filter(
+          (d) =>
+            !d.emp.includes(k) &&
+            [d.solicitacao, d.numero, ...(d.refs || [])].some((r) => r && (refChave(r) === k || (!refChave(r) && digitosSemZero(r) === numero && perto(d)))),
+        );
+        const deOutro = daCidade.filter((d) => d.emp.includes(k));
+        const parecidos = [...new Set(doOrgao.filter(perto).flatMap((d) => d.emp))].filter((x) => x.split('/')[1] === ano && umDigito(x.split('/')[0], numero));
+        if (outroCampo.length) {
+          item.situacao = 'outro-campo';
+          item.sugestao = outroCampo
+            .map(
+              (d) =>
+                `${d.tipo || 'documento'} ${d.numero || d.solicitacao || ''}`.trim() +
+                (d.emp.length ? ` → empenho ${d.emp.join(', ')}` : ' (o empenho não veio no documento)'),
+            )
+            .join('; ');
+        } else if (procs.has(k)) item.situacao = 'processo';
+        else if (deOutro.length) [item.situacao, item.sugestao] = ['outro-orgao', [...new Set(deOutro.map((d) => d.orgao))].join(', ')];
+        else if (outroAno.length) [item.situacao, item.sugestao] = ['ano', outroAno.join(', ')];
+        else if (parecidos.length) [item.situacao, item.sugestao] = ['perto', parecidos.join(', ')];
+        else if (!doOrgao.length) item.situacao = 'sem-email';
+      }
+      itens.push(item);
+    }
+    const pior = itens.reduce((m, x) => (ordem.get(x.situacao) < ordem.get(m) ? x.situacao : m), 'confere');
+    out.set(n.numero, { situacao: pior, itens, carta });
+  }
+  return out;
+}
+
 /** Quanto tempo sem pedido já merece aviso numa ata valendo */
 export const DIAS_SEM_PEDIDO = 60;
 

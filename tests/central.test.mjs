@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   avisosDaCentral,
   casarItens,
+  conferirEmpenhos,
   estadoDaNotaNoControle,
   estadoDoPregao,
   fino,
@@ -543,4 +544,68 @@ test('planilha de controle: nota cancelada não conta, o processo e o item vêm 
   assert.equal(pc.numeroPlanilha, '33/2026');
   assert.equal(pc.dataPregao, '2026-03-02');
   assert.equal(pc.estado.id, 'valido', 'um ano do pregão (02/03/2027) e da homologação (20/03/2027): os dois ainda valem');
+});
+
+test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, ano errado, dígito trocado, processo, outro órgão e sem empenho', () => {
+  const doc = (extra) => ({
+    orgao: 'Prefeitura Municipal de Vila Exemplo',
+    cnpj: '11.111.111/0001-11',
+    cidade: 'Vila Exemplo',
+    data: '2026-03-01',
+    tipo: 'AF',
+    numero: '',
+    empenho: [],
+    solicitacao: '',
+    refs: [],
+    total: null,
+    ...extra,
+  });
+  const documentos = [
+    doc({ empenho: ['1500/2026'] }),
+    doc({ tipo: 'OC', numero: '321/2026', empenho: ['2468/2026'] }),
+    doc({ empenho: ['4784/2024'], data: '2024-10-01' }),
+    doc({ empenho: ['755/2026'], data: '2026-05-02' }),
+    doc({ empenho: ['900/2026'], total: 150, data: '2026-04-01' }),
+    doc({ orgao: 'Câmara Municipal de Vila Exemplo', cnpj: '22.222.222/0001-22', empenho: ['77/2026'] }),
+  ];
+  const ref = (empenho) => ({ processo: [], empenho, ordem: [], solicitacao: [], pregao: [], parcial: false });
+  const notas = [
+    nota(601, [item('CANETA', 10, 2)], { emissao: '2026-03-10', ref: ref(['1500/2026']) }),
+    nota(602, [item('CANETA', 10, 2)], { emissao: '2026-03-10', ref: ref(['321/2026']) }),
+    nota(603, [item('CANETA', 10, 2)], { emissao: '2024-10-20', ref: ref(['4784/2022']) }),
+    nota(604, [item('CANETA', 10, 2)], { emissao: '2026-05-20', ref: ref(['7555/2026']) }),
+    nota(605, [item('CANETA', 10, 2)], { emissao: '2026-05-20', ref: ref(['140/2026']) }),
+    nota(606, [item('LAPIS', 100, 1.5)], { emissao: '2026-04-10' }),
+    nota(607, [item('CANETA', 10, 2)], {
+      emissao: '2026-03-10',
+      ref: ref(['1500/2026']),
+      orgao: 'CAMARA MUNICIPAL DE VILA EXEMPLO',
+      cnpj: '22.222.222/0001-22',
+    }),
+    nota(608, [item('CANETA', 10, 2)], {
+      emissao: '2026-03-10',
+      ref: ref(['55/2026']),
+      orgao: 'MUNICIPIO DE OUTRA CIDADE',
+      cnpj: '33.333.333/0001-33',
+      municipio: 'Outra Cidade-MG',
+    }),
+    nota(609, [item('CANETA', 10, 2)], { emissao: '2026-03-10', ref: ref(['1/2026']) }),
+  ];
+  const processos = [proc('pm-vila|140|2026', { edital: { numero: '33', ano: '2026' } })];
+  const controle = { notas: [{ numero: 609, status: 'Canceladas', processo: 'Canceladas' }], itensNota: [], itens: [], licitacoes: [] };
+  const c = conferirEmpenhos(notas, documentos, processos, controle);
+  const sit = (n) => c.get(n)?.situacao;
+  assert.equal(sit(601), 'confere');
+  assert.equal(sit(602), 'outro-campo');
+  assert.match(c.get(602).itens[0].sugestao, /2468\/2026/);
+  assert.equal(sit(603), 'ano');
+  assert.equal(c.get(603).itens[0].sugestao, '4784/2024');
+  assert.equal(sit(604), 'perto');
+  assert.equal(c.get(604).itens[0].sugestao, '755/2026');
+  assert.equal(sit(605), 'processo');
+  assert.equal(sit(606), 'sem-empenho');
+  assert.equal(c.get(606).itens[0].sugestao, '900/2026', 'o empenho provável pelo valor');
+  assert.equal(sit(607), 'outro-orgao', 'a nota da câmara cita um empenho da prefeitura');
+  assert.equal(sit(608), 'sem-email');
+  assert.equal(c.has(609), false, 'nota cancelada não entra');
 });
