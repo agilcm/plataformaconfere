@@ -1,0 +1,44 @@
+name: Avisos do monitor de e-mail no Telegram
+
+# Quando o monitor de e-mail publica um lote novo de alertas (dados/privado/alertas--*.equipe), manda os avisos pelo
+# Telegram (scripts/alertas-telegram.mjs). Para reenviar um lote, rode à mão informando o arquivo.
+# Segredos: PRIVADO_SENHA, TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID (ou MONITOR_TELEGRAM_CHAT_ID, para outra conversa)
+on:
+  push:
+    branches: [main]
+    paths: ['dados/privado/alertas--*.equipe']
+  workflow_dispatch:
+    inputs:
+      arquivo:
+        description: 'Lote para reenviar (ex.: dados/privado/alertas--2026-12-24.equipe)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Mandar os avisos novos
+        env:
+          ARQUIVO: ${{ inputs.arquivo }}
+          ANTES: ${{ github.event.before }}
+          DEPOIS: ${{ github.sha }}
+          PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.MONITOR_TELEGRAM_CHAT_ID || secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -n "$ARQUIVO" ]; then
+            node scripts/alertas-telegram.mjs "$ARQUIVO"
+          else
+            git diff --name-only --diff-filter=A "$ANTES" "$DEPOIS" -- 'dados/privado/alertas--*.equipe' > /tmp/lotes
+            xargs -r node scripts/alertas-telegram.mjs < /tmp/lotes
+          fi
