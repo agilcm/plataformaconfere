@@ -389,3 +389,23 @@ test('planilha: coluna WhatsApp vira link clicável no Excel', async () => {
   assert.match(t, /<c r="B2" s="6" t="inlineStr"><is><t xml:space="preserve">Abrir conversa<\/t><\/is><\/c>/);
   assert.ok(!/<hyperlink ref="B3"/.test(t), 'célula vazia não vira link');
 });
+
+test('CNPJ problemático: a publicação deixa só as cidades da lista, na ordem da lista', async () => {
+  const { soCidadesDaLista } = await import('../scripts/cnpj-problematico.mjs');
+  const r = (cidade, cnpj) => ({ cnpj, cidade, uf: 'MG' });
+  const dados = {
+    cidades: ['Cidade Velha', 'Vila Nova', 'São Exemplo'],
+    empresas: [r('Cidade Velha', '1'), r('Vila Nova', '2'), r('SAO EXEMPLO', '3'), r('Vila Nova', '4')],
+  };
+  soCidadesDaLista(dados, [
+    { nome: 'São Exemplo', uf: 'MG' },
+    { nome: 'Vila Nova', uf: 'MG' },
+    { nome: 'Sem Dados', uf: 'MG' },
+  ]);
+  assert.deepEqual(
+    dados.empresas.map((x) => x.cnpj),
+    ['2', '3', '4'],
+    'a cidade que saiu da lista fica de fora',
+  );
+  assert.deepEqual(dados.cidades, ['São Exemplo', 'Vila Nova'], 'cidade da lista sem dados na leitura não aparece');
+});

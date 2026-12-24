@@ -407,9 +407,8 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
   const funil = useFunil();
   const [q, setQ] = useState('');
   const [busca, setBusca] = useState('');
-  // Cidade: várias de uma vez; soGanhas = só as cidades onde a Ágil CM já ganhou licitação ("Onde já atuamos")
+  // Cidade: uma ou várias de uma vez (botões) ou uma só (lista)
   const [cidadesSel, setCidadesSel] = useState<string[]>([]);
-  const [soGanhas, setSoGanhas] = useState(false);
   const [caso, setCaso] = useState('');
   const [classe, setClasse] = useState<Classe | ''>('');
   const [prioridade, setPrioridade] = useState<Prioridade | ''>('');
@@ -445,11 +444,7 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
   }, []);
 
   const indice = useMemo(() => new Map((dados?.empresas || []).map((r) => [r, textoBuscaProblematico(r, dados!.cnae)])), [dados]);
-  const cidadesFiltro = useMemo(() => {
-    if (!soGanhas) return cidadesSel.length ? cidadesSel : null;
-    const base = cidadesSel.length ? cidadesSel : dados?.cidades || [];
-    return base.filter((c) => GANHAS.has(chaveCidade(c, 'MG')));
-  }, [cidadesSel, soGanhas, dados]);
+  const cidadesFiltro = useMemo(() => (cidadesSel.length ? cidadesSel : null), [cidadesSel]);
   const filtrada = useMemo(
     () =>
       dados
@@ -619,33 +614,29 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
               </form>
               <Grupo id="rotulo-prob-caso" rotulo="Situação" valor={caso} opcoes={casos} mudar={(v) => filtrar(() => setCaso(v))} />
               <div>
-                <p id="rotulo-prob-cidade" className="text-sm font-bold text-slate-700">
-                  Cidade <span className="font-normal text-slate-500">· marque uma ou mais</span>
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p id="rotulo-prob-cidade" className="text-sm font-bold text-slate-700">
+                    Cidade <span className="font-normal text-slate-500">· clique em uma ou mais, ou escolha na lista</span>
+                  </p>
+                  <label>
+                    <span className="sr-only">Escolher uma cidade</span>
+                    <select
+                      value={cidadesSel.length === 1 ? cidadesSel[0] : ''}
+                      onChange={(e) => filtrar(() => setCidadesSel(e.target.value ? [e.target.value] : []))}
+                      className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-[15px] text-slate-700"
+                    >
+                      <option value="">{cidadesSel.length > 1 ? `${cidadesSel.length} cidades marcadas` : 'Todas as cidades'}</option>
+                      {dados.cidades.map((c) => (
+                        <option key={c} value={c}>
+                          {c} ({(contagem[`cidade:${c}`] || 0).toLocaleString('pt-BR')})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <div role="group" aria-labelledby="rotulo-prob-cidade" className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={!cidadesSel.length && !soGanhas}
-                    onClick={() =>
-                      filtrar(() => {
-                        setCidadesSel([]);
-                        setSoGanhas(false);
-                      })
-                    }
-                    className={chip(!cidadesSel.length && !soGanhas)}
-                  >
+                  <button type="button" aria-pressed={!cidadesSel.length} onClick={() => filtrar(() => setCidadesSel([]))} className={chip(!cidadesSel.length)}>
                     Todas
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={soGanhas}
-                    title={`Só as cidades onde a Ágil CM já ganhou licitação: ${dados.cidades.filter((c) => GANHAS.has(chaveCidade(c, 'MG'))).join(', ') || 'nenhuma desta lista'}`}
-                    onClick={() => filtrar(() => setSoGanhas((v) => !v))}
-                    className={`px-3.5 py-2 rounded-full text-sm font-semibold border transition-colors cursor-pointer ${
-                      soGanhas ? 'bg-[#0E7A40] border-[#0E7A40] text-white' : 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:border-[#0E7A40]'
-                    }`}
-                  >
-                    Só cidades que já ganhei
                   </button>
                   {dados.cidades.map((c) => {
                     const on = cidadesSel.includes(c);
@@ -655,8 +646,9 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
                         key={c}
                         type="button"
                         aria-pressed={on}
+                        title={ganhei ? 'A Ágil CM já ganhou licitação nesta cidade' : undefined}
                         onClick={() => filtrar(() => setCidadesSel((v) => (v.includes(c) ? v.filter((x) => x !== c) : [...v, c])))}
-                        className={`${chip(on)} ${soGanhas && !ganhei ? 'opacity-50' : ''}`}
+                        className={chip(on)}
                       >
                         {c}
                         {ganhei && <span className={`ml-1 text-xs font-bold ${on ? 'text-emerald-200' : 'text-emerald-700'}`}>ganhei</span>}

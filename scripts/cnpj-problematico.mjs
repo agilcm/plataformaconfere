@@ -522,17 +522,38 @@ async function extrair() {
   console.log(`Gravado ${SAIDA} (cifrado, ${Math.round(fs.statSync(SAIDA).size / 1024)} KB).`);
 }
 
-/** Publicação do site: confere que o arquivo abre com a senha atual e o põe em public/prospeccao */
+const chaveDaCidade = (s) =>
+  String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim();
+/** Deixa na lista só as cidades de src/data/problematicosConfig.js (a lista guardada pode ser de uma leitura com mais cidades) */
+export function soCidadesDaLista(dados, cidades = CIDADES_PROBLEMATICOS) {
+  const querem = new Map(cidades.map((c) => [chaveDaCidade(c.nome), c.nome]));
+  dados.empresas = (dados.empresas || []).filter((r) => querem.has(chaveDaCidade(r.cidade)));
+  const tem = new Set([...(dados.cidades || []), ...dados.empresas.map((r) => r.cidade)].map(chaveDaCidade));
+  dados.cidades = [...querem].filter(([k]) => tem.has(k)).map(([, nome]) => nome);
+  return dados;
+}
+
+/** Publicação do site: confere que o arquivo abre com a senha atual e o põe em public/prospeccao (só as cidades da lista) */
 async function publicar() {
   fs.rmSync(DESTINO, { force: true });
   if (!fs.existsSync(SAIDA)) return console.log('CNPJ problemático: ainda não há lista extraída (workflow "CNPJ problemático").');
   if (!process.env.PRIVADO_SENHA) return console.log('::warning::CNPJ problemático não publicado: falta o segredo PRIVADO_SENHA no GitHub.');
   const arquivo = fs.readFileSync(SAIDA);
   try {
-    const dados = JSON.parse(zlib.gunzipSync(await decifrar(arquivo, await chaveDaSenha(process.env.PRIVADO_SENHA))).toString('utf8'));
+    const chave = await chaveDaSenha(process.env.PRIVADO_SENHA);
+    const dados = JSON.parse(zlib.gunzipSync(await decifrar(arquivo, chave)).toString('utf8'));
+    const antes = dados.empresas.length;
+    soCidadesDaLista(dados);
     fs.mkdirSync(path.dirname(DESTINO), { recursive: true });
-    fs.writeFileSync(DESTINO, arquivo);
-    console.log(`CNPJ problemático: ${dados.empresas.length} estabelecimentos publicados (cifrados), base ${dados.base}.`);
+    fs.writeFileSync(DESTINO, dados.empresas.length === antes ? arquivo : await cifrar(zlib.gzipSync(JSON.stringify(dados)), chave));
+    console.log(
+      `CNPJ problemático: ${dados.empresas.length} estabelecimentos publicados (cifrados), base ${dados.base}, ${dados.cidades.length} cidades` +
+        (dados.empresas.length === antes ? '.' : ` (${antes - dados.empresas.length} de cidades que saíram da lista ficaram de fora).`),
+    );
   } catch {
     console.log('::warning::CNPJ problemático não publicado: a lista guardada foi cifrada com outra senha. Rode o workflow "CNPJ problemático" de novo.');
   }
