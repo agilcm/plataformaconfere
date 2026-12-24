@@ -14,7 +14,7 @@ import {
   nomeSemCpf,
   textoColocacao,
 } from '../src/lib/possiveisClientes.js';
-import { filaResultados, lerResultados, pdfDoZip, portalDaDisputa, quinzenas } from '../scripts/possiveis-clientes.mjs';
+import { filaResultados, janelasDaBusca, lerResultados, pdfDoZip, portalDaDisputa, quinzenas } from '../scripts/possiveis-clientes.mjs';
 
 // Ata de mentira, no formato das linhas que saem do PDF do Portal de Compras Públicas (colunas separadas por 3 espaços)
 const ATA = `ATA FINAL
@@ -397,6 +397,37 @@ test('busca em Minas: o período vai em quinzenas, a primeira a partir do iníci
   );
   assert.deepEqual(q.at(-1), ['2026-11-2', '2026-11-16', '2026-11-30']);
   assert.equal(q.length, 25, '1 de nov/2025 + 22 de dez a out + 2 de nov/2026');
+});
+
+test('busca em Minas: a atualização das quinzenas correndo vem antes da varredura dos outros portais', () => {
+  const hoje = '2026-11-20';
+  const q = quinzenas('2026-10-01', hoje).map(([k]) => k);
+  assert.deepEqual(q, ['2026-10-1', '2026-10-2', '2026-11-1', '2026-11-2']);
+  // modalidades do PNCP: 6 pregão eletrônico, 4 concorrência eletrônica, 8 dispensa
+  // vistas ontem só pelo Portal de Compras Públicas (antes de guardar os outros portais); a de concorrência de out/1 nunca vista
+  const mg = {};
+  for (const mod of [6, 4, 8]) for (const k of q) mg[`${mod}|${k}`] = '2026-11-19';
+  delete mg['4|2026-10-1'];
+  const nomes = (cache) =>
+    janelasDaBusca('2026-10-01', hoje, cache)
+      .filter((j) => j.mod !== 8)
+      .map((j) => `${j.grupo} ${j.k} ${j.de}`);
+  assert.deepEqual(nomes({ mg: { ...mg } }), [
+    '0 6|2026-11-2 2026-11-16',
+    '0 4|2026-11-2 2026-11-16',
+    '1 4|2026-10-1 2026-10-01',
+    '2 6|2026-11-1 2026-11-01',
+    '2 6|2026-10-2 2026-10-16',
+    '2 6|2026-10-1 2026-10-01',
+    '2 4|2026-11-1 2026-11-01',
+    '2 4|2026-10-2 2026-10-16',
+  ]);
+  // depois da primeira volta com os outros portais: só a quinzena que está correndo, a partir de 3 dias antes da última vez
+  const cache = { mg: {}, mgo: {} };
+  for (const k of Object.keys(mg).concat('4|2026-10-1')) cache.mg[k] = cache.mgo[k] = '2026-11-19';
+  assert.deepEqual(nomes(cache), ['0 6|2026-11-2 2026-11-16', '0 4|2026-11-2 2026-11-16']);
+  cache.mg['6|2026-11-2'] = cache.mgo['6|2026-11-2'] = '2026-11-20';
+  assert.deepEqual(nomes(cache), ['0 4|2026-11-2 2026-11-16']);
 });
 
 test('campeões: quem ganhou e levou cada item, de qualquer cidade, com o total ganho', () => {

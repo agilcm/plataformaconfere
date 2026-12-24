@@ -239,7 +239,12 @@ async function varrerJanela(mod, de, ate, achadas, outros = new Map()) {
  * vista de novo no dia seguinte, só a partir de 3 dias antes da última varredura.
  * @param {(novas: Map<string, any>) => void} aoAchar  recebe o que cada quinzena trouxe (mesmo se ela falhar no meio)
  */
-async function buscarEmMinas(desde, hoje, cache, aoAchar) {
+/**
+ * Quinzenas a varrer em Minas, na ordem: 0) as já vistas que ainda estão correndo (atualização: as licitações novas do
+ * Portal de Compras Públicas); 1) as nunca vistas; 2) as já vistas antes de o script guardar os outros portais
+ * (cache.mgo), varridas de novo só por eles. Em cada grupo: pregão, concorrência e dispensa, das mais novas para as mais antigas.
+ */
+export function janelasDaBusca(desde, hoje, cache) {
   cache.mg ??= {};
   // cache.mgo: a mesma marca, da busca que também guarda os outros portais (a quinzena varrida antes disso é vista de novo)
   cache.mgo ??= {};
@@ -251,10 +256,14 @@ async function buscarEmMinas(desde, hoje, cache, aoAchar) {
       if (pronta(cache.mg[k]) && pronta(cache.mgo[k])) continue;
       const inicio = (f) => (f && diasAntes(f, 3) > ini ? diasAntes(f, 3) : ini);
       const de = [inicio(cache.mg[k]), inicio(cache.mgo[k])].sort()[0];
-      janelas.push({ k, mod, de, ate: fim < hoje ? fim : hoje, nova: !cache.mg[k] || !cache.mgo[k] });
+      const grupo = !cache.mg[k] ? 1 : pronta(cache.mg[k]) ? 2 : 0;
+      janelas.push({ k, mod, de, ate: fim < hoje ? fim : hoje, grupo });
     }
-  // primeiro as atualizações (rápidas); depois as quinzenas nunca vistas: pregão, concorrência e dispensa, das mais novas para as mais antigas
-  janelas.sort((a, b) => Number(a.nova) - Number(b.nova) || MODALIDADES.indexOf(a.mod) - MODALIDADES.indexOf(b.mod) || b.de.localeCompare(a.de));
+  return janelas.sort((a, b) => a.grupo - b.grupo || MODALIDADES.indexOf(a.mod) - MODALIDADES.indexOf(b.mod) || b.de.localeCompare(a.de));
+}
+
+async function buscarEmMinas(desde, hoje, cache, aoAchar) {
+  const janelas = janelasDaBusca(desde, hoje, cache);
   let feitas = 0;
   const falhas = [];
   for (const j of janelas) {

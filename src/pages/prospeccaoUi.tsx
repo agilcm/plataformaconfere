@@ -323,9 +323,10 @@ export function NotaFonte({ dados, campeoes = false }: { dados: MetaProspeccao; 
           {dados.outrosPortais
             ? `: ${dados.outrosPortais.lidas} de ${dados.outrosPortais.encontradas} licitações já conferidas, ${dados.outrosPortais.comVencedor} com vencedora registrada`
             : ''}
-          . Esses portais não publicam os lances, então ali não dá para saber quantas empresas disputaram. O portal é o informado pelo órgão no PNCP. A cidade
-          de cada empresa vem do cadastro do CNPJ na Receita Federal. Pessoas físicas (CPF) ficam de fora. Na ata, o valor ganho pode mudar depois de recursos;
-          em registro de preços, o total é o da quantidade estimada, e o órgão pode comprar menos.
+          . Esses portais não publicam os lances, então ali não dá para saber quantas empresas disputaram, e os itens que a empresa ganhou numa mesma licitação
+          aparecem juntos, com o total. O portal é o informado pelo órgão no PNCP. A cidade de cada empresa vem do cadastro do CNPJ na Receita Federal. Pessoas
+          físicas (CPF) ficam de fora. Na ata, o valor ganho pode mudar depois de recursos; em registro de preços, o total é o da quantidade estimada, e o órgão
+          pode comprar menos.
         </p>
       ) : (
         <p>
