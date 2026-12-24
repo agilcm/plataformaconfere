@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { montarLinhas } from '../src/lib/privado/linhas.js';
-import { classificar, ehAgil, lerAta, lerTermo, orgaoDe } from '../src/lib/privado/termo.js';
+import { classificar, ehAgil, lerAta, lerTermo, nomeOrgao, orgaoDe } from '../src/lib/privado/termo.js';
 import { PASTA, pelaNome, planejar, rotuloProcesso, situacaoDe } from '../src/lib/privado/plano.js';
 
 // linha no formato de linhas.js: [texto, x] por coluna
@@ -286,6 +286,9 @@ test('rodapé do portal: órgão sem a unidade, rodapé quebrado em duas linhas 
   assert.deepEqual(t.processo, { numero: 'AMP-0037', ano: '2025' });
   assert.equal(rotuloProcesso(t.processo), 'AMP-0037/2025');
   assert.equal(rotuloProcesso({ numero: '41', ano: '2026' }), '041/2026');
+  assert.equal(nomeOrgao('Prefeitura Municípal de Pedra Bonita'), 'Prefeitura Municipal de Pedra Bonita');
+  assert.equal(nomeOrgao('Prefeitura Municipal do Município de Ubá'), 'Prefeitura Municipal do Município de Ubá');
+  assert.equal(lerTermo(termo({ orgao: 'PREFEITURA MUNICÍPAL DE PEDRA BONITA' })).orgao, 'Prefeitura Municipal de Pedra Bonita');
 });
 
 test('situação: HOMOLOGADO com homologação da AGIL, EM PROCESSO só adjudicado ou habilitado, fora se não ganhou nada', () => {

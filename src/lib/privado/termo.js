@@ -95,15 +95,23 @@ export function classificar(linhas) {
   return 'outro';
 }
 
+/** Grafia que vem errada no próprio termo ("Prefeitura Municípal de Pedra Bonita") */
+export const nomeOrgao = (s) =>
+  String(s || '')
+    .replace(/Munic[íÍ]pal(?![A-Za-zÀ-ú])/g, 'Municipal')
+    .replace(/MUNICÍPAL(?![A-Za-zÀ-ú])/g, 'MUNICIPAL');
+
 const tituloCaso = (s) => {
   const letras = s.replace(/[^A-Za-zÀ-ú]/g, '');
-  if (letras && letras !== letras.toUpperCase()) return s.trim();
-  return s
-    .toLowerCase()
-    .replace(/(^|[\s(/-])([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase())
-    .replace(/\b(De|Da|Do|Das|Dos|E)\b/g, (m) => m.toLowerCase())
-    .replace(/\b(Saae|Saaed|Mg)\b/g, (m) => m.toUpperCase())
-    .trim();
+  if (letras && letras !== letras.toUpperCase()) return nomeOrgao(s.trim());
+  return nomeOrgao(
+    s
+      .toLowerCase()
+      .replace(/(^|[\s(/-])([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase())
+      .replace(/\b(De|Da|Do|Das|Dos|E)\b/g, (m) => m.toLowerCase())
+      .replace(/\b(Saae|Saaed|Mg)\b/g, (m) => m.toUpperCase())
+      .trim(),
+  );
 };
 
 /**

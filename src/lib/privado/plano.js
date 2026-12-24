@@ -23,6 +23,8 @@
 // do seu processo, se tiver a AGIL, ou para "Sem Ágil/<órgão>", se não tiver. O que não dá para identificar fica
 // na VER e vira pendência. Fora da VER, pastas sem termo ficam onde estão e viram pendência (vermelho).
 
+import { nomeOrgao } from './termo.js';
+
 export const PASTA = 'application/vnd.google-apps.folder';
 export const TERMOS = new Set(['homologacao', 'adjudicacao']);
 export const NOME_DADOS = '_agil-dados.json';
@@ -173,13 +175,14 @@ export function planejar(raizLida, analises) {
     const a = analises.get(no.id);
     if (!a || !TERMOS.has(a.tipo) || !a.termo) return null;
     if (!a.termo.processo || !a.termo.orgao) return { invalido: true, no, a };
-    return { no, t: { ...a.termo, tipo: a.tipo }, chave: chaveProcesso(a.termo.orgao, a.termo.processo) };
+    // leituras guardadas antes da correção de grafia também saem com o nome certo
+    return { no, t: { ...a.termo, orgao: nomeOrgao(a.termo.orgao), tipo: a.tipo }, chave: chaveProcesso(a.termo.orgao, a.termo.processo) };
   };
   const habilitadosDe = (no) => {
     const a = analises.get(no.id);
     const h = a?.tipo === 'habilitados' ? a.habilitados : null;
     if (!h?.orgao || !h?.processo) return null;
-    return { no, h, chave: chaveProcesso(h.orgao, h.processo) };
+    return { no, h: { ...h, orgao: nomeOrgao(h.orgao) }, chave: chaveProcesso(h.orgao, h.processo) };
   };
   const processo = (chave) => {
     if (!processos.has(chave)) processos.set(chave, { chave, termos: [], habilitados: [], atas: [] });
