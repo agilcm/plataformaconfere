@@ -47,8 +47,15 @@ export function alertaDe(a) {
   if (!a?.mensagem) return null;
   // código de login do portal: nunca vira alerta
   if (/c[oó]digo de verifica/i.test(String(a.assunto || ''))) return null;
-  // e-mail do portal: o processo, o evento e o prazo saem do texto pelo código (o texto não é guardado)
-  const ev = a.corpo ? eventoDoPortal({ assunto: a.assunto, corpo: a.corpo, origem: a.origem }) : null;
+  // e-mail do portal: o processo, o evento e o prazo saem do texto pelo código (o texto não é guardado). Sem o texto,
+  // o assunto e o resumo do monitor já dizem o processo e o evento ("Reabertura do Processo Nº 92/2026!")
+  const doPortal = /amm ?licita|licitar/i.test(`${a.origem || ''} ${a.portal || ''}`);
+  const ev = a.corpo
+    ? eventoDoPortal({ assunto: a.assunto, corpo: a.corpo, origem: a.origem })
+    : doPortal
+      ? eventoDoPortal({ assunto: a.assunto, corpo: a.resumo, origem: a.origem })
+      : null;
+  const resumoDoCodigo = Boolean(a.corpo && ev);
   const tipo = ev ? 'licitacao' : TIPOS_ALERTA.includes(a.tipo) ? a.tipo : 'orgao';
   const data = (s) => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?([+-]\d{2}:\d{2}|Z)$/.test(String(s || '')) ? String(s) : '');
   // sem o texto (ou se o código não reconheceu), valem os campos que o monitor mandou, conferidos
@@ -67,7 +74,7 @@ export function alertaDe(a) {
           .slice(0, 12)
       : [],
   };
-  const doPortal = Boolean(portal.idPortal || (portal.processo && portal.evento));
+  const ehDisputa = Boolean(portal.idPortal || (portal.processo && portal.evento));
   return {
     id: marcaDoAlerta(a.mensagem).slice(0, 16),
     data: curto(a.data, 25),
@@ -76,11 +83,11 @@ export function alertaDe(a) {
     origem: curto(limpo(a.origem || portal.portal), 60),
     orgao: curto(limpo(a.orgao || ev?.orgao), 90),
     assunto: curto(limpo(a.assunto), 140),
-    resumo: curto(limpo(ev ? ev.resumo : a.resumo), 240),
+    resumo: curto(limpo(resumoDoCodigo || !a.resumo ? ev?.resumo || a.resumo : a.resumo), 240),
     conversa: /^[0-9a-f]{10,20}$/i.test(String(a.conversa || '')) ? a.conversa : '',
     ...(/^https:\/\/mail\.google\.com\//.test(String(a.link || '')) ? { link: String(a.link).slice(0, 300) } : {}),
     ...(/^[0-9a-f]{16}$/.test(String(a.pedido || '')) ? { pedido: a.pedido } : {}),
-    ...(doPortal
+    ...(ehDisputa
       ? {
           portal: portal.portal || 'Licitar Digital',
           ...(portal.idPortal ? { idPortal: portal.idPortal } : {}),

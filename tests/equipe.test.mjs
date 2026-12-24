@@ -160,6 +160,20 @@ test('monitor de e-mail: o alerta sai limpo, sela para a equipe, não repete e v
   const manual2 = alertaDe({ mensagem: 'x3', origem: 'AMM Licita', processo: '061/2026', evento: 'sessao', sessao: '2027-01-10T09:00:00-03:00' });
   assert.deepEqual([manual2.portal, manual2.processo, manual2.evento, manual2.sessao], ['AMM Licita', '61/2026', 'sessao', '2027-01-10T09:00:00-03:00']);
   assert.equal(alertaDe({ mensagem: 'x4', assunto: 'Código de verificação', corpo: 'informe o código 1234567' }), null, 'código de login nunca vira alerta');
+  // monitor sem o texto: o assunto já diz o processo e o evento; o resumo do monitor fica
+  const semTexto = alertaDe({
+    mensagem: 'x5',
+    origem: 'Licitar Digital',
+    orgao: 'Prefeitura Municipal de Vila Teste',
+    assunto: 'Reabertura do Processo Nº 92/2026!',
+    resumo: 'O órgão reabriu o processo 92/2026 depois de corrigir o edital.',
+  });
+  assert.deepEqual(
+    [semTexto.processo, semTexto.evento, semTexto.orgao, semTexto.resumo],
+    ['92/2026', 'reabertura', 'Prefeitura Municipal de Vila Teste', 'O órgão reabriu o processo 92/2026 depois de corrigir o edital.'],
+  );
+  const oportunidades = alertaDe({ mensagem: 'x6', origem: 'Licitar Digital', assunto: 'Oportunidades de hoje', resumo: 'Lista com 28 processos.' });
+  assert.equal(oportunidades.processo, undefined, 'lista de oportunidades não é disputa');
 
   const { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
