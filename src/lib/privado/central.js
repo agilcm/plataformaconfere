@@ -12,6 +12,11 @@
 // Numa mesma nota cada item da ata é usado uma vez (três canetas de cores diferentes vão para os três itens).
 // Notas iguais com o mesmo empenho contam uma vez só: quase sempre uma foi cancelada e emitida de novo.
 // O que não acha nada fica como "sem processo na pasta": venda direta, dispensa ou processo que não está no Drive.
+//
+// A planilha de controle do Allan (dados/privado/controle.equipe, conferida pregão a pregão) manda onde ela cobre:
+// a situação de cada nota (cancelada, inutilizada, anulada, duplicada, perda, dispensa), o processo de cada nota e o
+// item do edital de cada linha da nota. Nota cancelada não conta em nada. Depois da última nota da planilha, a central
+// liga sozinha, como acima.
 import { cidadeDoOrgao } from '../historicoVitorias.js';
 import { tokens } from '../termoReferencia.js';
 import { DIAS_ALERTA, vigencia } from './relatorios.js';
@@ -51,6 +56,17 @@ export const refChave = (s) => {
 /** Todos os "número/ano" de um texto, normalizados */
 export const refsDoTexto = (texto) =>
   new Set([...String(texto || '').matchAll(/(\d{1,7})\s*\/\s*(\d{4}|\d{2})(?!\d)/g)].map((m) => refChave(m[0])).filter(Boolean));
+
+/** "0080/2024", "80/2024" ou "Processo 080-2024" → "80/2024" */
+export const numeroProcesso = (s) => {
+  const m = String(s || '').match(/0*(\d{1,7})\s*[/-]\s*(\d{4})(?!\d)/);
+  return m ? `${Number(m[1])}/${m[2]}` : '';
+};
+/** Os dois números de um processo: o do processo e o do edital (pregão, dispensa), que a planilha às vezes usa */
+const numerosDoProcesso = (p) =>
+  [numeroProcesso(`${p.processo?.numero}/${p.processo?.ano}`), numeroProcesso(`${p.edital?.numero}/${p.edital?.ano}`)].filter(Boolean);
+/** "Câmara Municipal de Ubá" → camara; SAAE / Serviço Autônomo → saae; o resto (prefeitura, município, fundo) → prefeitura */
+const tipoOrgao = (nome) => (/\bCAMARA\b/.test(sem(nome)) ? 'camara' : /\bSAAE\b|AUTONOMO DE AGUA/.test(sem(nome)) ? 'saae' : 'prefeitura');
 
 /** Quantas unidades vêm na embalagem ("CAIXA COM 20 U", "FARDO COM 6", "C/50"); 1 quando não diz */
 export function pacote(descricao) {
@@ -211,22 +227,149 @@ export function situacaoItem({ ganho, pedido }, v, situacaoProcesso = 'homologad
   const falta = Math.max(0, ganho - pedido);
   const pct = ganho > 0 ? Math.round((Math.min(pedido, ganho) / ganho) * 100) : 0;
   if (situacaoProcesso === 'em-processo') return { id: 'aguardando', texto: 'Aguardando homologação', pct };
-  if (ganho > 0 && pedido > ganho * 1.001) return { id: 'acima', texto: 'Acima do ganho', pct: 100 };
-  if (ganho > 0 && falta <= ganho * 0.001) return { id: 'esgotado', texto: 'Esgotado', pct: 100 };
-  if (v.situacao === 'vencido') return { id: 'vencida', texto: pedido > 0 ? `Vencida · ${pct}% pedido` : 'Vencida sem pedido', pct };
+  if (ganho > 0 && pedido > ganho * 1.001) return { id: 'acima', texto: 'Pedido acima do ganho', pct: 100 };
+  if (ganho > 0 && falta <= ganho * 0.001) return { id: 'esgotado', texto: 'Pediu tudo', pct: 100 };
+  if (v.situacao === 'vencido') return { id: 'vencida', texto: pedido > 0 ? `Vencido · ${pct}% pedido` : 'Vencido sem pedido', pct };
   const vence = v.situacao === 'vencendo' ? ` · vence em ${v.dias} ${v.dias === 1 ? 'dia' : 'dias'}` : '';
-  if (pedido <= 0) return { id: 'a-pedir', texto: `A pedir${vence}`, pct: 0, vencendo: !!vence };
-  return { id: 'parcial', texto: `Parcial · ${pct}%${vence}`, pct, vencendo: !!vence };
+  if (pedido <= 0) return { id: 'a-pedir', texto: `Está válido · a pedir${vence}`, pct: 0, vencendo: !!vence };
+  return { id: 'parcial', texto: `Está válido · ${pct}% pedido${vence}`, pct, vencendo: !!vence };
 }
 
 export const SITUACOES_ITEM = [
-  ['a-pedir', 'A pedir'],
-  ['parcial', 'Parcial'],
-  ['esgotado', 'Esgotado'],
-  ['vencida', 'Vencida'],
-  ['acima', 'Acima do ganho'],
+  ['a-pedir', 'Está válido · a pedir'],
+  ['parcial', 'Está válido · parte pedida'],
+  ['esgotado', 'Pediu tudo'],
+  ['vencida', 'Vencido'],
+  ['acima', 'Pedido acima do ganho'],
   ['aguardando', 'Aguardando homologação'],
 ];
+
+/** Situação do pregão, como na planilha de controle, com o filtro da tela Inicial */
+export const ESTADOS_PREGAO = [
+  ['valido', 'Válido'],
+  ['verificar', 'Passível de verificar'],
+  ['analise', 'Em análise'],
+  ['pediu-tudo', 'Pediu tudo'],
+  ['vencido', 'Vencido'],
+];
+const maisDias = (d, n) => new Date(Date.parse(`${dia(d)}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const dataBrCurta = (d) => dia(d).split('-').reverse().join('/');
+
+/**
+ * Situação do pregão:
+ *   em análise: a Ágil disputou e a homologação ainda não saiu;
+ *   pediu tudo: nenhum item com saldo;
+ *   válido: com saldo e valendo (um ano da homologação, ou a vigência que o pedido trouxe);
+ *   vencido: com saldo e a ata já venceu;
+ *   passível de verificar: com algo a conferir: item pedido acima do ganho, ou um ano do pregão (a conta da planilha)
+ *   já passou e a ata, contada da homologação, ainda vale (ou o contrário), ou sem data nenhuma.
+ * @param {{ situacao?: string, linhas: { falta: number, situacao: { id: string } }[], v: any, dataPregao?: string, hoje?: Date }} x
+ * @returns {{ id: string, texto: string, motivos: string[] }}
+ */
+export function estadoDoPregao({ situacao, linhas, v, dataPregao, hoje = new Date() }) {
+  const texto = (id) => ESTADOS_PREGAO.find((e) => e[0] === id)[1];
+  const r = (id, motivos = []) => ({ id, texto: texto(id), motivos });
+  if (situacao === 'em-processo') return r('analise', ['A Ágil disputou e a homologação ainda não saiu']);
+  const acima = (linhas || []).filter((l) => l.situacao?.id === 'acima').length;
+  const motivos = acima ? [`${acima} ${acima === 1 ? 'item pedido' : 'itens pedidos'} acima do ganho`] : [];
+  if (!(linhas || []).some((l) => l.falta > 0.0005)) return acima ? r('verificar', motivos) : r('pediu-tudo');
+  const hj = dia(hoje.toISOString());
+  const fimPregao = dataPregao ? maisDias(dataPregao, 365) : '';
+  // a planilha: "data do pregão + 365 > hoje"
+  const pelaPlanilha = fimPregao ? fimPregao > hj : null;
+  const pelaAta = !v || v.situacao === 'sem-data' ? null : v.situacao !== 'vencido';
+  // vigência que veio no pedido do órgão vale por si
+  if (!v?.pedido) {
+    if (pelaPlanilha === false && pelaAta)
+      motivos.push(`Um ano do pregão venceu em ${dataBrCurta(fimPregao)}, mas pela homologação a ata vale até ${dataBrCurta(v.validoAte)}`);
+    if (pelaPlanilha && pelaAta === false) motivos.push(`A ata venceu em ${dataBrCurta(v.validoAte)}, mas um ano do pregão vai até ${dataBrCurta(fimPregao)}`);
+  }
+  if (motivos.length) return r('verificar', motivos);
+  const valendo = pelaAta ?? pelaPlanilha;
+  if (valendo == null) return r('verificar', ['Sem data do pregão nem da homologação']);
+  const ate = v?.validoAte || fimPregao;
+  if (!valendo) return r('vencido', [`Venceu em ${dataBrCurta(ate)}`]);
+  return r('valido', [
+    v?.situacao === 'vencendo'
+      ? `Vence em ${v.dias} ${v.dias === 1 ? 'dia' : 'dias'} (${dataBrCurta(ate)})`
+      : `Vale até ${dataBrCurta(ate)}${v?.pedido ? ' (vigência do pedido)' : ''}`,
+  ]);
+}
+
+/**
+ * O que a planilha de controle diz de uma nota.
+ * @param {{ status?: string, processo?: string } | undefined} c  linha da aba Notas
+ * @returns {{ id: string, texto: string, conta: boolean, processo?: string } | null}  conta: entra nos pedidos e itens
+ */
+export function estadoDaNotaNoControle(c) {
+  if (!c) return null;
+  const st = sem(c.status);
+  const pr = sem(c.processo);
+  if (/CANCELAD/.test(st) || /CANCELAD/.test(pr)) return { id: 'cancelada', texto: 'Cancelada', conta: false };
+  if (/INUTILIZAD/.test(st)) return { id: 'inutilizada', texto: 'Inutilizada', conta: false };
+  if (/ANULAD/.test(pr)) return { id: 'anulada', texto: 'Anulada', conta: false };
+  if (/DUPLICAD/.test(pr)) return { id: 'duplicada', texto: 'Duplicada', conta: false };
+  if (/PERDA/.test(pr)) return { id: 'perda', texto: 'Perda', conta: false };
+  if (/DISPENSA/.test(pr)) return { id: 'dispensa', texto: 'Dispensa', conta: true };
+  return { id: 'valida', texto: /CORREC/.test(st) ? 'Carta de correção' : 'Autorizada', conta: true, processo: numeroProcesso(c.processo) };
+}
+
+/** A planilha de controle arrumada para consulta */
+function indiceDoControle(controle) {
+  if (!controle) return null;
+  const notas = new Map();
+  // o mesmo número duas vezes (série diferente inutilizada depois): vale a autorizada
+  for (const n of controle.notas || []) if (!notas.has(n.numero) || /AUTORIZ|CORREC/.test(sem(n.status))) notas.set(n.numero, n);
+  const itensNota = new Map();
+  for (const r of controle.itensNota || []) itensNota.set(r.numero, [...(itensNota.get(r.numero) || []), r]);
+  return { notas, itensNota, itens: controle.itens || [], licitacoes: controle.licitacoes || [] };
+}
+
+/** A linha da planilha (aba ITEM EMITIDOS) que é este item da nota: a mesma quantidade e o mesmo preço, ou a descrição */
+function linhaDaPlanilha(it, linhas, usadas) {
+  const q = Number(it.quantidade) || 0;
+  const u = Number(it.unitario) || 0;
+  const d = sem(it.descricao);
+  let melhor = null;
+  let nota = 0;
+  linhas.forEach((r, i) => {
+    if (usadas.has(i)) return;
+    const rd = sem(r.descricao);
+    const mesmoTexto = rd && d && (d.startsWith(rd.slice(0, 40)) || rd.startsWith(d.slice(0, 40)));
+    const mesmoNumero = Math.abs((Number(r.quantidade) || 0) - q) < 0.001 && Math.abs((Number(r.unitario) || 0) - u) < 0.011;
+    const n = (mesmoNumero ? 2 : 0) + (mesmoTexto ? 2 : parecido(rd, d) >= 0.6 ? 1 : 0);
+    if (n > nota) [melhor, nota] = [i, n];
+  });
+  if (melhor === null || nota < 2) return null;
+  usadas.add(melhor);
+  return linhas[melhor];
+}
+
+/** O item do processo que a planilha deu para a linha da nota (pelo nº do item da aba Itens Ganhos; senão, pela descrição) */
+function itemDaPlanilha(p, r, itensCtrl) {
+  const num = numeroProcesso(r.processo);
+  const nome = sem(r.itemEdital);
+  const ganho = itensCtrl.find(
+    (x) => numeroProcesso(x.processo) === num && sem(x.descricao) === nome && (!x.cnpj || !r.cnpj || soDigitos(x.cnpj) === soDigitos(r.cnpj)),
+  );
+  const itens = p.itens || [];
+  if (ganho) {
+    const pelaPosicao = itens.findIndex((it) => String(it.lote ?? '').replace(/^0+/, '') === String(ganho.item ?? '').replace(/^0+/, ''));
+    const confere = (it) =>
+      Math.abs((Number(it.quantidade) || 0) - (Number(ganho.quantidade) || 0)) < 0.001 &&
+      Math.abs((Number(it.unitario) || 0) - (Number(ganho.unitario) || 0)) < 0.011;
+    if (pelaPosicao >= 0 && confere(itens[pelaPosicao])) return pelaPosicao;
+    const pelosNumeros = itens.findIndex(confere);
+    if (pelosNumeros >= 0) return pelosNumeros;
+  }
+  let melhor = -1;
+  let nota = 0.6;
+  itens.forEach((it, i) => {
+    const n = Math.max(parecido(nome, it.descricao), fino(nome, it.descricao));
+    if (n > nota) [melhor, nota] = [i, n];
+  });
+  return melhor;
+}
 
 const ordensDoTexto = (texto) =>
   [...String(texto || '').matchAll(/\b(?:OF|AF|OC|OS|SE)\b\.?\s*(?:N[º°o.]*\s*)?:?\s*(\d{4,})/gi)].map((m) => `#${Number(m[1])}`);
@@ -289,7 +432,18 @@ const citadosEm = (texto, lista) => {
  * @param {any[]} notas      notas emitidas (prospeccao/notas.bin)
  * @param {any[]} pedidos    pedidos lidos do e-mail (prospeccao/pedidos.bin)
  */
-export function montarCentral(processos, notas = [], pedidos = [], hoje = new Date()) {
+/**
+ * @param {any[]} processos  leitura da pasta do Drive
+ * @param {any[]} notas      notas emitidas (relatório de NF-e)
+ * @param {any[]} pedidos    pedidos lidos do e-mail
+ * @param {Date} hoje
+ * @param {any} [controle]   planilha de controle do Allan: licitacoes, itens, notas, itensNota
+ */
+export function montarCentral(processos, notas = [], pedidos = [], hoje = new Date(), controle = null) {
+  const ctrl = indiceDoControle(controle);
+  const estadoNota = (n) => estadoDaNotaNoControle(ctrl?.notas.get(n.numero));
+  // cancelada, inutilizada, anulada, duplicada e perda não contam em nada (nem pedido, nem item, nem repetida)
+  const notasQueContam = (notas || []).filter((n) => estadoNota(n)?.conta !== false);
   const cands = (processos || []).map((p) => ({ p, v: vigencia(p, hoje), cnpj: soDigitos(p.cnpjOrgao), cidade: cidadeChave(cidadeDoOrgao(p.orgao)) }));
   const porChave = new Map(cands.map((c) => [c.p.chave, c]));
   const agrupar = (f) => {
@@ -358,7 +512,7 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
   for (const pd of [...ativos].sort((a, b) => dia(a.data).localeCompare(dia(b.data)))) {
     const refs = refsDoPedido(pd);
     const soltos = numerosSoltos(pd);
-    for (const n of notas || []) {
+    for (const n of notasQueContam) {
       if (pedidoDaNota.has(n.numero) || !mesmoOrgao(pd, n) || dia(n.emissao) < dia(pd.data)) continue;
       const textoNota = ` ${String(n.obs || '').replace(/\D+/g, ' ')} `;
       const cita =
@@ -377,7 +531,7 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
   const mesmoValor = (pd, n) => Math.abs((Number(n.total) || 0) - (Number(pd.total) || 0)) < 0.005 && Number(pd.total) > 0;
   const soltosPed = [...ativos].filter((pd) => !pedidosOut.get(pd.id).notas.length);
   for (const pd of soltosPed) {
-    const cand = (notas || []).filter(
+    const cand = notasQueContam.filter(
       (n) => !pedidoDaNota.has(n.numero) && semReferencia(n) && mesmoOrgao(pd, n) && dia(n.emissao) >= dia(pd.data) && mesmoValor(pd, n),
     );
     if (cand.length !== 1) continue;
@@ -389,7 +543,7 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
   }
   const hojeTexto = dia(hoje.toISOString());
   // até quando as notas foram lidas: depois disso, pedido sem nota não quer dizer pedido atrasado
-  const notasAte = (notas || []).reduce((m, n) => (dia(n.emissao) > m ? dia(n.emissao) : m), '');
+  const notasAte = notasQueContam.reduce((m, n) => (dia(n.emissao) > m ? dia(n.emissao) : m), '');
   for (const pd of ativos) {
     const s = pedidosOut.get(pd.id);
     const prazo = dia(pd.prazo?.ate);
@@ -436,28 +590,75 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     });
   }
 
-  const repetidas = notasRepetidas(notas);
+  const repetidas = notasRepetidas(notasQueContam);
+  // a planilha conferiu a nota e deu um processo: ela conta, mesmo parecida com outra
+  for (const n of notasQueContam) if (estadoNota(n)?.processo) repetidas.delete(n.numero);
   const notasOut = new Map();
+  // o processo que a planilha deu para a nota, no órgão da nota (ou noutro CNPJ da mesma cidade: fundo, secretaria)
+  const processoDaPlanilha = (num, n) => {
+    if (!num) return null;
+    const achar = (l) => (l || []).find((c) => numerosDoProcesso(c.p).includes(num));
+    return achar(candidatosDe(n.cnpj, n.municipio).lista) || achar(porCidade.get(cidadeChave(n.municipio))) || null;
+  };
   for (const n of notas || []) {
-    const { lista, modo } = candidatosDe(n.cnpj, n.municipio);
+    const { modo } = candidatosDe(n.cnpj, n.municipio);
+    let { lista } = candidatosDe(n.cnpj, n.municipio);
     const pedido = pedidoDaNota.get(n.numero) || '';
-    if (repetidas.has(n.numero)) {
+    const doControle = estadoNota(n);
+    const base = { itens: (n.itens || []).length, porCidade: false, repetidaDe: null, planilha: !!doControle };
+    if (doControle && doControle.id !== 'valida') {
+      // cancelada e afins: fica de fora; dispensa: venda sem processo
       notasOut.set(n.numero, {
+        ...base,
         processos: [],
         ligados: 0,
-        itens: (n.itens || []).length,
         semProcesso: false,
-        porCidade: false,
-        pedido,
-        repetidaDe: repetidas.get(n.numero),
+        pedido: doControle.conta ? pedido : '',
         modo: '',
+        estado: doControle.id,
+        estadoTexto: doControle.texto,
       });
       continue;
     }
-    const citados = citadosEm([n.obs, ...(n.ref?.processo || []), ...(n.ref?.pregao || []), ...(n.ref?.empenho || [])].join(' '), lista);
-    let ligados = lista.length ? casarItens(n.itens, lista, n.emissao, citados) : [];
+    const forcado = processoDaPlanilha(doControle?.processo, n);
+    if (forcado) lista = [forcado];
+    if (repetidas.has(n.numero)) {
+      notasOut.set(n.numero, {
+        ...base,
+        processos: [],
+        ligados: 0,
+        semProcesso: false,
+        pedido,
+        repetidaDe: repetidas.get(n.numero),
+        modo: '',
+        estado: 'repetida',
+        estadoTexto: 'Repetida',
+      });
+      continue;
+    }
+    const citados = forcado
+      ? new Set([forcado.p.chave])
+      : citadosEm([n.obs, ...(n.ref?.processo || []), ...(n.ref?.pregao || []), ...(n.ref?.empenho || [])].join(' '), lista);
+    const linhasPlanilha = forcado ? ctrl.itensNota.get(n.numero) || [] : [];
+    let ligados;
     let modoNota = 'itens';
-    if (lista.length && !ligados.some(Boolean)) {
+    if (linhasPlanilha.length) {
+      // a planilha diz de que item do edital é cada linha da nota (aba ITEM EMITIDOS)
+      const usadas = new Set();
+      modoNota = 'planilha';
+      ligados = (n.itens || []).map((it) => {
+        const r = linhaDaPlanilha(it, linhasPlanilha, usadas);
+        // linha fora do edital (dispensa, brinde, cancelada) não vira item ganho
+        if (!r || !r.itemEdital || /^(DISPENSA|CANCELAD)/.test(sem(r.itemEdital))) return null;
+        const i = itemDaPlanilha(forcado.p, r, ctrl.itens);
+        // a quantidade da planilha já vem na unidade da ata (1 caixa de cabo na nota = 300 m na planilha)
+        const qNota = Number(it.quantidade) || 0;
+        const qPlanilha = Number(r.quantidade);
+        const k = qNota > 0 && qPlanilha > 0 ? qPlanilha / qNota : 1;
+        return i < 0 ? null : { chave: `${forcado.p.chave}#${i}`, processo: forcado.p.chave, i, k, preco: 'planilha', naValidade: true, citado: true };
+      });
+    } else ligados = lista.length ? casarItens(n.itens, lista, n.emissao, citados) : [];
+    if (modoNota === 'itens' && lista.length && !ligados.some(Boolean)) {
       // a nota inteira é um processo (ou um item) com outro detalhamento: o mesmo valor total
       const alvo = lista
         .flatMap((c) => [
@@ -497,7 +698,7 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
         }
       }
     }
-    if (modoNota === 'itens')
+    if (modoNota === 'itens' || modoNota === 'planilha')
       ligados.forEach((m, j) => {
         if (!m) return;
         const it = n.itens[j];
@@ -513,18 +714,21 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
           total: Number(it.total) || 0,
           pedido,
           coberta: !!pedido && cobertoPorPedido.has(`${pedido}|${m.chave}`),
+          ...(m.preco === 'planilha' ? { planilha: true } : {}),
         });
       });
-    const processosDaNota = [...new Set(ligados.filter(Boolean).map((m) => m.processo))];
+    // a planilha deu o processo: a nota é dele mesmo quando nenhuma linha virou item ganho
+    const processosDaNota = forcado ? [forcado.p.chave] : [...new Set(ligados.filter(Boolean).map((m) => m.processo))];
     notasOut.set(n.numero, {
+      ...base,
       processos: processosDaNota,
       ligados: modoNota === 'total' ? (n.itens || []).length : ligados.filter(Boolean).length,
-      itens: (n.itens || []).length,
       semProcesso: !processosDaNota.length,
-      porCidade: modo === 'cidade',
+      porCidade: !forcado && modo === 'cidade',
       pedido,
-      repetidaDe: null,
       modo: processosDaNota.length ? modoNota : '',
+      estado: 'valida',
+      estadoTexto: doControle?.texto || 'Autorizada',
     });
   }
 
@@ -557,8 +761,25 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     const ultima = datas.at(-1) || '';
     const ganhoValor = c.p.valorAgil || somar(c.p.itens || [], (it) => it.subtotal);
     const pedidoValor = somar(linhas, (l) => l.valorPedido);
+    const naPlanilha = (ctrl?.licitacoes || []).find(
+      (l) =>
+        numerosDoProcesso(c.p).includes(numeroProcesso(l.processo)) &&
+        ((soDigitos(l.cnpj) && soDigitos(l.cnpj) === c.cnpj) ||
+          (tipoOrgao(l.orgao) === tipoOrgao(c.p.orgao) && cidadeChave(cidadeDoOrgao(l.orgao)) === c.cidade)),
+    );
+    const doPregao = naPlanilha
+      ? (ctrl.itens.find(
+          (x) => numeroProcesso(x.processo) === numeroProcesso(naPlanilha.processo) && x.dataPregao && cidadeChave(cidadeDoOrgao(x.orgao)) === c.cidade,
+        )?.dataPregao ?? '')
+      : '';
+    const dataPregao = doPregao || dia(c.p.dataPregao);
     processosOut.set(c.p.chave, {
       v: c.v,
+      conferido: !!naPlanilha,
+      numeroPlanilha: naPlanilha ? numeroProcesso(naPlanilha.processo) : '',
+      dataPregao,
+      estado: estadoDoPregao({ situacao: c.p.situacao, linhas, v: c.v, dataPregao, hoje }),
+      completos: linhas.filter((l) => l.falta <= 0.0005).length,
       itens: linhas,
       ganho: ganhoValor,
       pedidoValor,

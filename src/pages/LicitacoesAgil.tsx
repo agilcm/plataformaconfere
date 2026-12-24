@@ -14,7 +14,7 @@ import { PASTA_LICITACOES_ID } from '../data/privadoConfig.ts';
 import { baixarHistorico, salvarHistorico } from '../lib/historicoVitorias.js';
 import { garantirGoogle, lerClientId, salvarClientId } from '../lib/privado/googleLogin.ts';
 import type { Leitura as LeituraDrive } from '../lib/privado/organizar.ts';
-import { avisosDaCentral, montarCentral, SITUACOES_ITEM } from '../lib/privado/central.js';
+import { avisosDaCentral, ESTADOS_PREGAO, montarCentral, SITUACOES_ITEM } from '../lib/privado/central.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
 import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
@@ -179,7 +179,22 @@ interface LinhaCentral {
   saldo: number;
   situacao: { id: SituacaoItemId; texto: string; pct: number; vencendo?: boolean };
 }
+type EstadoPregaoId = 'valido' | 'verificar' | 'analise' | 'pediu-tudo' | 'vencido';
+/** Situação do pregão (como na planilha de controle) e por quê */
+interface EstadoPregao {
+  id: EstadoPregaoId;
+  texto: string;
+  motivos: string[];
+}
 interface ProcessoCentral {
+  /** está na planilha de controle (conferido pelo Allan) */
+  conferido: boolean;
+  /** o número que a planilha usa (às vezes o do pregão ou da dispensa) */
+  numeroPlanilha: string;
+  dataPregao: string;
+  estado: EstadoPregao;
+  /** itens sem nada a pedir */
+  completos: number;
   v: { base: string | null; validoAte: string | null; dias: number | null; situacao: string; prorrogada?: boolean; pedido?: boolean };
   itens: LinhaCentral[];
   ganho: number;
@@ -196,7 +211,21 @@ interface Central {
   processos: Map<string, ProcessoCentral>;
   notas: Map<
     number,
-    { processos: string[]; ligados: number; itens: number; semProcesso: boolean; porCidade: boolean; pedido: string; repetidaDe: number | null; modo: string }
+    {
+      processos: string[];
+      ligados: number;
+      itens: number;
+      semProcesso: boolean;
+      porCidade: boolean;
+      pedido: string;
+      repetidaDe: number | null;
+      modo: string;
+      /** valida, cancelada, inutilizada, anulada, duplicada, perda, dispensa ou repetida */
+      estado?: string;
+      estadoTexto?: string;
+      /** a planilha de controle cobre a nota */
+      planilha?: boolean;
+    }
   >;
   pedidos: Map<
     string,
@@ -228,10 +257,21 @@ interface Cofre<T> {
   dados: T | null;
   estado: EstadoCofre;
 }
-/** As duas listas cifradas da central (notas e pedidos) abrem juntas, com o login do Privado */
+/** Planilha de controle do Allan (só da equipe): pregões conferidos, itens, situação e processo de cada nota */
+interface ControleDados {
+  versao: number;
+  salvaEm?: string;
+  ultimaNota?: number;
+  licitacoes: { processo: string; orgao: string; cnpj: string; valor: number | null }[];
+  itens: unknown[];
+  notas: { numero: number; status: string; processo: string; emissao: string | null; total: number | null; orgao: string; cnpj: string }[];
+  itensNota: unknown[];
+}
+/** As listas cifradas da central (notas, pedidos e a planilha de controle) abrem juntas, com o login do Privado */
 interface Listas {
   notas: Cofre<NotasDados>;
   pedidos: Cofre<PedidosDados>;
+  controle: Cofre<ControleDados>;
 }
 
 const RELER_AGORA = 'https://github.com/agilcm/plataformaconfere/actions/workflows/pages.yml';
@@ -338,6 +378,52 @@ function FiltroSituacao({ valor, mudar, contagem }: { valor: '' | Situacao; muda
   );
 }
 
+const COR_ESTADO: Record<EstadoPregaoId, string> = {
+  valido: 'bg-emerald-100 text-emerald-800',
+  verificar: 'bg-amber-100 text-amber-900',
+  analise: 'bg-sky-100 text-sky-900',
+  'pediu-tudo': 'bg-slate-200 text-slate-700',
+  vencido: 'bg-red-50 text-red-800',
+};
+function EstadoSelo({ e }: { e: EstadoPregao }) {
+  return <span className={`inline-block rounded-full font-bold whitespace-nowrap px-2.5 py-1 text-xs ${COR_ESTADO[e.id]}`}>{e.texto.toUpperCase()}</span>;
+}
+
+/** Filtro da situação do pregão: válido, passível de verificar, em análise, pediu tudo, vencido */
+function FiltroEstado({ valor, mudar, contagem }: { valor: '' | EstadoPregaoId; mudar: (v: '' | EstadoPregaoId) => void; contagem: Record<string, number> }) {
+  return (
+    <div role="group" aria-label="Situação do pregão" className="flex flex-wrap gap-2">
+      {([['', 'Todos'], ...ESTADOS_PREGAO] as [string, string][]).map(([v, label]) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={valor === v}
+          onClick={() => mudar(v as '' | EstadoPregaoId)}
+          className={`px-3.5 py-2 rounded-full text-sm font-semibold border cursor-pointer ${
+            valor === v ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0478CA]'
+          }`}
+        >
+          {label} <span className={valor === v ? 'text-white/75' : 'text-slate-500'}>· {contagem[v || 'todos'] || 0}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Quanto do pregão já foi entregue (pelas notas e pedidos) */
+function Entregue({ c }: { c: ProcessoCentral | null | undefined }) {
+  if (!c || !c.itens.length) return <span className="text-slate-400">—</span>;
+  if (c.completos >= c.itens.length) return <span className="font-semibold text-emerald-700">Tudo entregue</span>;
+  return (
+    <span className="block">
+      <span className="tabular-nums">
+        {c.completos} de {c.itens.length} itens
+      </span>
+      <span className="block text-xs text-slate-500">falta {moeda(c.saldo)}</span>
+    </span>
+  );
+}
+
 type Direcao = 'asc' | 'desc';
 function Cabecalho({
   id,
@@ -408,9 +494,11 @@ export default function LicitacoesAgil() {
   const [pedidoAberto, setPedidoAberto] = useState('');
   const cofreNotas = useClientesCifrados<NotasDados>('notas');
   const cofrePedidos = useClientesCifrados<PedidosDados>('pedidos');
+  const cofreControle = useClientesCifrados<ControleDados>('controle');
   const listas: Listas = {
     notas: cofreNotas,
     pedidos: cofrePedidos,
+    controle: cofreControle,
   };
 
   const carregar = async () => {
@@ -448,8 +536,8 @@ export default function LicitacoesAgil() {
   const notas = useMemo(() => cofreNotas.dados?.notas || [], [cofreNotas.dados]);
   const pedidos = useMemo(() => cofrePedidos.dados?.pedidos || [], [cofrePedidos.dados]);
   const central = useMemo(
-    () => (cofreNotas.dados ? (montarCentral(processos, notas, pedidos) as unknown as Central) : null),
-    [processos, notas, pedidos, cofreNotas.dados],
+    () => (cofreNotas.dados ? (montarCentral(processos, notas, pedidos, undefined, cofreControle.dados) as unknown as Central) : null),
+    [processos, notas, pedidos, cofreNotas.dados, cofreControle.dados],
   );
   const avisos = useMemo(() => (central ? (avisosDaCentral(processos, central, notas, pedidos) as AvisoCentral[]) : []), [central, processos, notas, pedidos]);
   const urgentes = avisos.filter((a) => a.nivel === 'alto').length;
@@ -622,6 +710,7 @@ export default function LicitacoesAgil() {
 function Inicial({ processos, verItens, central }: { processos: Processo[]; verItens: (chave: string) => void; central: Central | null }) {
   const [busca, setBusca] = useState('');
   const [situacao, setSituacao] = useState<'' | Situacao>('');
+  const [estado, setEstado] = useState<'' | EstadoPregaoId>('');
   const [orgao, setOrgao] = useState('');
   const [ano, setAno] = useState('');
   const [aberto, setAberto] = useState('');
@@ -647,11 +736,28 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
     }),
     [base],
   );
+  const contagemEstado = useMemo(() => {
+    const n: Record<string, number> = { todos: base.length };
+    for (const p of base) {
+      const id = central?.processos.get(p.chave)?.estado.id;
+      if (id) n[id] = (n[id] || 0) + 1;
+    }
+    return n;
+  }, [base, central]);
   const lista = useMemo(() => {
+    const cDe = (p: Processo) => central?.processos.get(p.chave);
     const valor: Record<string, (p: Processo) => string | number | null> = {
       processo: (p) => `${p.processo.ano}-${pad3(String(p.processo.numero)).padStart(8, '0')}`,
       id: (p) => (p.amm ? Number(p.amm) : null),
-      pregao: (p) => p.dataPregao,
+      pregao: (p) => cDe(p)?.dataPregao || p.dataPregao,
+      entregue: (p) => {
+        const c = cDe(p);
+        return c && c.itens.length ? c.completos / c.itens.length : null;
+      },
+      estado: (p) => {
+        const c = cDe(p);
+        return c ? ESTADOS_PREGAO.findIndex(([id]) => id === c.estado.id) : null;
+      },
       termo: (p) => dataDoTermo(p),
       orgao: (p) => p.orgao,
       cnpj: (p) => p.cnpjOrgao,
@@ -660,13 +766,19 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
       situacao: (p) => p.situacao,
     };
     const f = valor[ordem.col] || valor.termo;
-    return base.filter((p) => !situacao || p.situacao === situacao).sort((a, b) => comparar(f(a), f(b), ordem.dir) || a.orgao.localeCompare(b.orgao, 'pt-BR'));
-  }, [base, situacao, ordem]);
+    return base
+      .filter((p) => (!situacao || p.situacao === situacao) && (!estado || cDe(p)?.estado.id === estado))
+      .sort((a, b) => comparar(f(a), f(b), ordem.dir) || a.orgao.localeCompare(b.orgao, 'pt-BR'));
+  }, [base, situacao, estado, ordem, central]);
 
   return (
     <section aria-label="Inicial: licitações ganhas">
       <div className="flex flex-wrap items-center gap-3">
-        <FiltroSituacao valor={situacao} mudar={setSituacao} contagem={contagem} />
+        {central ? (
+          <FiltroEstado valor={estado} mudar={setEstado} contagem={contagemEstado} />
+        ) : (
+          <FiltroSituacao valor={situacao} mudar={setSituacao} contagem={contagem} />
+        )}
         <Opcoes valor={orgao} mudar={setOrgao} rotulo="Órgão" todos="Todos os órgãos" opcoes={orgaos} />
         <Opcoes valor={ano} mudar={setAno} rotulo="Ano do processo" todos="Todos os anos" opcoes={anos} />
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por órgão, processo, ID, CNPJ ou objeto" />
@@ -689,10 +801,7 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
                 Data do Termo de homologação ou adjudicação
               </Cabecalho>
               <Cabecalho id="orgao" ordem={ordem} ordenar={ordenar}>
-                Organização
-              </Cabecalho>
-              <Cabecalho id="cnpj" ordem={ordem} ordenar={ordenar}>
-                CNPJ
+                Organização e CNPJ
               </Cabecalho>
               <Cabecalho
                 id="valor"
@@ -706,7 +815,15 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
               <Cabecalho id="contrato" ordem={ordem} ordenar={ordenar} direita dica="Valor homologado para a Ágil (soma do que ela ganhou no processo)">
                 Valor Total Contrato
               </Cabecalho>
-              <Cabecalho id="situacao" ordem={ordem} ordenar={ordenar}>
+              <Cabecalho id="entregue" ordem={ordem} ordenar={ordenar} dica="Itens sem nada a pedir (pelas notas e pedidos) e o que ainda falta pedir">
+                Entregue
+              </Cabecalho>
+              <Cabecalho
+                id={central ? 'estado' : 'situacao'}
+                ordem={ordem}
+                ordenar={ordenar}
+                dica="Válido: com saldo e valendo · Passível de verificar: algo a conferir (item acima do ganho, ou um ano do pregão já passou e a ata ainda vale) · Em análise: sem homologação · Pediu tudo · Vencido"
+              >
                 Situação
               </Cabecalho>
             </tr>
@@ -714,6 +831,7 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
           <tbody>
             {lista.map((p) => {
               const abrir = aberto === p.chave;
+              const c = central?.processos.get(p.chave);
               return (
                 <Fragment key={p.chave}>
                   <tr className={`border-b border-slate-100 align-top ${abrir ? 'bg-[#0478CA]/5' : 'hover:bg-slate-50'}`}>
@@ -741,18 +859,33 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
                       )}
                     </td>
                     <td className="px-2.5 py-3 tabular-nums whitespace-nowrap">
-                      {dataBR(p.dataPregao || '', true) || <span className="text-slate-400">—</span>}
+                      {dataBR(p.dataPregao || '', true) || dataBR(c?.dataPregao || '') || <span className="text-slate-400">—</span>}
                     </td>
                     <td className="px-2.5 py-3 tabular-nums whitespace-nowrap">
                       {dataBR(dataDoTermo(p) || '') || <span className="text-slate-400">—</span>}
                       <span className="block text-xs text-slate-500">{p.dataHomologacao ? 'homologação' : p.dataAdjudicacao ? 'adjudicação' : ''}</span>
                     </td>
-                    <td className="px-2.5 py-3 min-w-[14rem]">{p.orgao}</td>
-                    <td className="px-2.5 py-3 tabular-nums whitespace-nowrap">{p.cnpjOrgao || <span className="text-slate-400">—</span>}</td>
+                    <td className="px-2.5 py-3 min-w-[14rem]">
+                      {p.orgao}
+                      <span className="block text-xs text-slate-500 tabular-nums">{p.cnpjOrgao || '—'}</span>
+                    </td>
                     <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap">{moeda(p.estimadoAgil)}</td>
                     <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap font-bold text-[#0F2053]">{moeda(p.valorAgil)}</td>
-                    <td className="p-3">
-                      <SituacaoSelo s={p.situacao} />
+                    <td className="px-2.5 py-3 whitespace-nowrap">
+                      <Entregue c={c} />
+                    </td>
+                    <td className="p-3 min-w-[13rem]">
+                      {c ? (
+                        <>
+                          <EstadoSelo e={c.estado} />
+                          {c.estado.motivos[0] && <span className="block mt-1 text-xs text-slate-600">{c.estado.motivos[0]}</span>}
+                          <span className={`block mt-0.5 text-xs ${c.conferido ? 'text-emerald-700' : 'text-amber-800'}`}>
+                            {c.conferido ? '✓ conferido na planilha' : 'fora da planilha de controle'}
+                          </span>
+                        </>
+                      ) : (
+                        <SituacaoSelo s={p.situacao} />
+                      )}
                     </td>
                   </tr>
                   {abrir && (
@@ -769,19 +902,22 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
           {lista.length > 0 && (
             <tfoot>
               <tr className="border-t-2 border-slate-200 font-bold text-[#0F2053]">
-                <td className="p-3" colSpan={6}>
+                <td className="p-3" colSpan={5}>
                   {lista.length} {lista.length === 1 ? 'licitação' : 'licitações'}
                 </td>
                 <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista, (p) => p.estimadoAgil))}</td>
                 <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista, (p) => p.valorAgil))}</td>
-                <td />
+                <td colSpan={2} />
               </tr>
             </tfoot>
           )}
         </table>
         {!lista.length && <p className="p-6 text-center text-slate-600">Nenhuma licitação com esse filtro.</p>}
       </div>
-      <p className="mt-2 text-sm text-slate-500">Clique no número do processo para ver o objeto, os documentos e os links do portal.</p>
+      <p className="mt-2 text-sm text-slate-500">
+        Clique no número do processo para ver o objeto, os documentos e os links do portal. A validade conta um ano da homologação (ou a vigência que veio no
+        pedido do órgão); quando um ano da data do pregão, como na planilha de controle, já passou e a ata ainda vale, o pregão fica como passível de verificar.
+      </p>
     </section>
   );
 }
@@ -812,6 +948,17 @@ function Detalhe({ p, verItens, c }: { p: Processo; verItens: () => void; c: Pro
             <strong className="block text-amber-800">A soma dos itens ({moeda(p.somaItens)}) não bate com o total do termo: confira.</strong>
           )}
         </p>
+        {c && (
+          <p className="mt-1 text-sm text-slate-700">
+            <strong>{c.estado.texto}</strong>
+            {c.estado.motivos.length > 0 && <>: {c.estado.motivos.join('; ')}</>}
+            {' · '}
+            {c.conferido
+              ? `conferido na planilha de controle${c.numeroPlanilha && !rotuloProcesso(p.processo).includes(c.numeroPlanilha.split('/')[0].padStart(3, '0')) ? ` (lá como ${c.numeroPlanilha})` : ''}`
+              : 'não está na planilha de controle'}
+            {c.dataPregao && ` · pregão em ${dataBR(c.dataPregao)}`}
+          </p>
+        )}
         {c && p.situacao === 'homologado' && (
           <div className="mt-2 max-w-xl">
             <BarraPct pct={c.pct} />
@@ -904,6 +1051,7 @@ function ItensGanhos({
 }) {
   const [busca, setBusca] = useState('');
   const [situacao, setSituacao] = useState<'' | Situacao>('');
+  const [estadoP, setEstadoP] = useState<'' | EstadoPregaoId>('');
   const [orgao, setOrgao] = useState('');
   const [doItem, setDoItem] = useState('');
   const [aberto, setAberto] = useState('');
@@ -931,6 +1079,14 @@ function ItensGanhos({
     for (const { c } of base) if (c) n[c.situacao.id] = (n[c.situacao.id] || 0) + 1;
     return n;
   }, [base]);
+  const porEstado = useMemo(() => {
+    const n: Record<string, number> = { todos: base.length };
+    for (const { p } of base) {
+      const id = central?.processos.get(p.chave)?.estado.id;
+      if (id) n[id] = (n[id] || 0) + 1;
+    }
+    return n;
+  }, [base, central]);
   const contagem = useMemo(
     () => ({
       todos: base.length,
@@ -956,16 +1112,25 @@ function ItensGanhos({
     };
     const f = valor[ordem.col] || valor.pregao;
     return base
-      .filter(({ p, c }) => (!situacao || p.situacao === situacao) && (!doItem || c?.situacao.id === doItem))
+      .filter(
+        ({ p, c }) =>
+          (!situacao || p.situacao === situacao) &&
+          (!estadoP || central?.processos.get(p.chave)?.estado.id === estadoP) &&
+          (!doItem || c?.situacao.id === doItem),
+      )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir) || a.k.localeCompare(b.k));
-  }, [base, situacao, doItem, ordem]);
-  useEffect(() => setLimite(POR_PAGINA), [busca, situacao, orgao, processo, doItem]);
+  }, [base, situacao, estadoP, doItem, ordem, central]);
+  useEffect(() => setLimite(POR_PAGINA), [busca, situacao, estadoP, orgao, processo, doItem]);
   const travado = !central && (listas.notas.estado === 'bloqueado' || listas.notas.estado === 'senha');
 
   return (
     <section aria-label="Itens ganhos">
       <div className="flex flex-wrap items-center gap-3">
-        <FiltroSituacao valor={situacao} mudar={setSituacao} contagem={contagem} />
+        {central ? (
+          <FiltroEstado valor={estadoP} mudar={setEstadoP} contagem={porEstado} />
+        ) : (
+          <FiltroSituacao valor={situacao} mudar={setSituacao} contagem={contagem} />
+        )}
         <Opcoes valor={orgao} mudar={setOrgao} rotulo="Órgão" todos="Todos os órgãos" opcoes={orgaos} />
         {central && (
           <label>
@@ -1156,10 +1321,15 @@ const referencia = (n: Nota) =>
     .filter(Boolean)
     .join(' · ');
 
+/** Situações da nota que não contam em nada (a planilha de controle diz) */
+const NOTA_FORA = new Set(['cancelada', 'inutilizada', 'anulada', 'duplicada', 'perda']);
+
 function NotasEmitidas({ listas, central, processos }: { listas: Listas; central: Central | null; processos: Processo[] }) {
   const { dados, estado } = listas.notas;
+  const controle = listas.controle.dados;
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
   const [ligacao, setLigacao] = useState('');
+  const [situacaoNota, setSituacaoNota] = useState('');
   const [busca, setBusca] = useState('');
   const [orgao, setOrgao] = useState('');
   const [ano, setAno] = useState('');
@@ -1186,10 +1356,33 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
             (ligacao === 'com' && !!central?.notas.get(n.numero)?.processos.length) ||
             (ligacao === 'sem' && !!central?.notas.get(n.numero)?.semProcesso) ||
             (ligacao === 'repetida' && !!central?.notas.get(n.numero)?.repetidaDe)) &&
+          (!situacaoNota ||
+            (situacaoNota === 'valem' && !NOTA_FORA.has(central?.notas.get(n.numero)?.estado || '')) ||
+            (situacaoNota === 'fora' && NOTA_FORA.has(central?.notas.get(n.numero)?.estado || '')) ||
+            (situacaoNota === 'dispensa' && central?.notas.get(n.numero)?.estado === 'dispensa') ||
+            (situacaoNota === 'correcao' && central?.notas.get(n.numero)?.estadoTexto === 'Carta de correção')) &&
           contem(`${n.numero} ${n.orgao} ${n.cnpj} ${n.municipio} ${referencia(n)} ${n.itens.map((i) => i.descricao).join(' ')}`, busca),
       )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir));
-  }, [notas, orgao, ano, busca, ordem, ligacao, central]);
+  }, [notas, orgao, ano, busca, ordem, ligacao, situacaoNota, central]);
+  // a sequência de números: relatório + planilha (inutilizadas e as que não aparecem em lugar nenhum)
+  const sequencia = useMemo(() => {
+    const noRelatorio = new Set(notas.map((n) => n.numero));
+    const daPlanilha = new Map((controle?.notas || []).map((n) => [n.numero, n]));
+    const maior = Math.max(0, ...noRelatorio, ...daPlanilha.keys());
+    const inutilizadas: number[] = [];
+    const soPlanilha: number[] = [];
+    const sumidas: number[] = [];
+    for (let k = 1; k <= maior; k++) {
+      if (noRelatorio.has(k)) continue;
+      const c = (controle?.notas || []).filter((n) => n.numero === k);
+      if (c.some((n) => /inutiliz/i.test(n.status)) && !c.some((n) => /autoriz/i.test(n.status))) inutilizadas.push(k);
+      else if (c.length) soPlanilha.push(k);
+      else sumidas.push(k);
+    }
+    return { maior, inutilizadas, soPlanilha, sumidas };
+  }, [notas, controle]);
+  const contam = (n: Nota) => !NOTA_FORA.has(central?.notas.get(n.numero)?.estado || '');
 
   if (estado === 'bloqueado' || estado === 'senha') return <Cadeado estado={estado} oQue="A lista de notas emitidas" />;
   if (estado === 'abrindo') return <p className={`${cartao} text-slate-600 animate-pulse`}>Abrindo as notas…</p>;
@@ -1218,11 +1411,38 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
             </select>
           </label>
         )}
+        {central && controle && (
+          <label>
+            <span className="sr-only">Situação da nota</span>
+            <select value={situacaoNota} onChange={(e) => setSituacaoNota(e.target.value)} className={seletor}>
+              <option value="">Toda situação da nota</option>
+              <option value="valem">Valem (autorizadas e dispensas)</option>
+              <option value="fora">Canceladas, anuladas, duplicadas e perdas</option>
+              <option value="dispensa">Dispensa</option>
+              <option value="correcao">Com carta de correção</option>
+            </select>
+          </label>
+        )}
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por número, órgão, CNPJ, empenho, processo ou produto" />
       </div>
       <p className="mt-3 text-sm text-slate-600">
         {notas.length} notas · {dados.fonte} · atualizado em {dataBR(dados.atualizadoEm)}
-        {dados.faltando?.length > 0 && (
+        {controle ? (
+          <>
+            {' '}
+            · sequência de 1 a {sequencia.maior}: situação, processo e itens até a nota {controle.ultimaNota || 293} pela planilha de controle
+            {controle.salvaEm ? ` (salva em ${dataBR(controle.salvaEm)})` : ''}
+            {sequencia.inutilizadas.length > 0 && <> · inutilizadas: {sequencia.inutilizadas.join(', ')}</>}
+            {sequencia.soPlanilha.length > 0 && <> · só na planilha (antes do relatório): {sequencia.soPlanilha.join(', ')}</>}
+            {sequencia.sumidas.length > 0 && (
+              <>
+                {' '}
+                · <strong className="text-amber-800">Não estão no relatório nem na planilha: {sequencia.sumidas.join(', ')}</strong>
+              </>
+            )}
+          </>
+        ) : null}
+        {!controle && dados.faltando?.length > 0 && (
           <>
             {' '}
             · <strong className="text-amber-800">Números que não estão no relatório: {dados.faltando.join(', ')}</strong> (canceladas, inutilizadas ou fora do
@@ -1251,6 +1471,9 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
                 Valor total
               </Cabecalho>
               <th scope="col" className="p-3 font-semibold">
+                Situação
+              </th>
+              <th scope="col" className="p-3 font-semibold">
                 Processo
               </th>
               <th scope="col" className="p-3 font-semibold">
@@ -1261,9 +1484,11 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
           <tbody>
             {lista.map((n) => {
               const abrir = aberta === n.numero;
+              const info = central?.notas.get(n.numero);
+              const fora = NOTA_FORA.has(info?.estado || '');
               return (
                 <Fragment key={`${n.serie}-${n.numero}`}>
-                  <tr className={`border-b border-slate-100 align-top ${abrir ? 'bg-[#0478CA]/5' : 'hover:bg-slate-50'}`}>
+                  <tr className={`border-b border-slate-100 align-top ${abrir ? 'bg-[#0478CA]/5' : 'hover:bg-slate-50'} ${fora ? 'text-slate-500' : ''}`}>
                     <td className="p-3 whitespace-nowrap">
                       <button
                         type="button"
@@ -1283,15 +1508,36 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
                       {n.orgao}
                       <span className="block text-xs text-slate-500">{n.municipio}</span>
                     </td>
-                    <td className="p-3 text-right tabular-nums whitespace-nowrap font-bold text-[#0F2053]">{moeda(n.total)}</td>
+                    <td className={`p-3 text-right tabular-nums whitespace-nowrap font-bold ${fora ? 'line-through text-slate-400' : 'text-[#0F2053]'}`}>
+                      {moeda(n.total)}
+                    </td>
+                    <td className="p-3 whitespace-nowrap">
+                      {info?.estadoTexto ? (
+                        <span
+                          className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${
+                            fora
+                              ? 'bg-red-50 text-red-800'
+                              : info.estado === 'dispensa'
+                                ? 'bg-slate-100 text-slate-700'
+                                : info.estadoTexto === 'Carta de correção'
+                                  ? 'bg-sky-50 text-sky-900'
+                                  : 'bg-emerald-50 text-emerald-800'
+                          }`}
+                        >
+                          {info.estadoTexto}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
                     <td className="p-3 min-w-[9rem]">
-                      <ProcessoDaNota info={central?.notas.get(n.numero)} porChave={porChave} />
+                      <ProcessoDaNota info={info} porChave={porChave} />
                     </td>
                     <td className="p-3 text-slate-600 min-w-[16rem]">{referencia(n) || <span className="text-slate-400">—</span>}</td>
                   </tr>
                   {abrir && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
-                      <td colSpan={7} className="px-4 pb-4 pt-1">
+                      <td colSpan={8} className="px-4 pb-4 pt-1">
                         <table className="w-full text-sm">
                           <thead>
                             <tr className="text-left text-slate-500">
@@ -1330,9 +1576,12 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
               <tr className="border-t-2 border-slate-200 font-bold text-[#0F2053]">
                 <td className="p-3" colSpan={4}>
                   {lista.length} {lista.length === 1 ? 'nota' : 'notas'}
+                  {lista.some((n) => !contam(n)) && (
+                    <span className="block text-xs font-normal text-slate-500">o total não soma as canceladas, anuladas, duplicadas e perdas</span>
+                  )}
                 </td>
-                <td className="p-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista, (n) => n.total))}</td>
-                <td colSpan={2} />
+                <td className="p-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista.filter(contam), (n) => n.total))}</td>
+                <td colSpan={3} />
               </tr>
             </tfoot>
           )}
@@ -1417,6 +1666,8 @@ function Ligacoes({ c, medida }: { c: LinhaCentral; medida?: string }) {
 
 function ProcessoDaNota({ info, porChave }: { info?: Central['notas'] extends Map<number, infer V> ? V : never; porChave: Map<string, Processo> }) {
   if (!info) return <span className="text-slate-400">—</span>;
+  if (info.estado && NOTA_FORA.has(info.estado)) return <span className="text-slate-500">Não conta ({info.estadoTexto?.toLowerCase()})</span>;
+  if (info.estado === 'dispensa') return <span className="text-slate-600">Dispensa (sem processo)</span>;
   if (info.repetidaDe) return <span className="text-amber-800 font-semibold">Igual à nota {info.repetidaDe}: conferir se foi cancelada</span>;
   if (info.semProcesso) return <span className="text-slate-500">Sem processo na pasta</span>;
   return (

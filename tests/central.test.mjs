@@ -2,7 +2,19 @@
 // Dados inventados (órgãos, números e produtos de exemplo).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { avisosDaCentral, casarItens, fino, montarCentral, notasRepetidas, pacote, refChave, situacaoItem } from '../src/lib/privado/central.js';
+import {
+  avisosDaCentral,
+  casarItens,
+  estadoDaNotaNoControle,
+  estadoDoPregao,
+  fino,
+  montarCentral,
+  notasRepetidas,
+  numeroProcesso,
+  pacote,
+  refChave,
+  situacaoItem,
+} from '../src/lib/privado/central.js';
 import { cancelamentoEm, dataIso, lerPedido, numero } from '../src/lib/privado/pedidos.js';
 import { juntarLotes, juntarPedido } from '../scripts/equipe.mjs';
 
@@ -135,14 +147,14 @@ test('notas repetidas: o mesmo empenho conta uma vez; empenhos ou entregas difer
   assert.deepEqual([...notasRepetidas(notas)], [[11, 10]]);
 });
 
-test('situação do item: a pedir, parcial, esgotado, vencida, acima e vencendo', () => {
+test('situação do item: a pedir, parcial, pediu tudo, vencido, acima e vencendo', () => {
   const valendo = { situacao: 'vigente', dias: 200 };
   assert.equal(situacaoItem({ ganho: 10, pedido: 0 }, valendo).id, 'a-pedir');
-  assert.equal(situacaoItem({ ganho: 10, pedido: 4 }, valendo).texto, 'Parcial · 40%');
+  assert.equal(situacaoItem({ ganho: 10, pedido: 4 }, valendo).texto, 'Está válido · 40% pedido');
   assert.equal(situacaoItem({ ganho: 10, pedido: 10 }, valendo).id, 'esgotado');
   assert.equal(situacaoItem({ ganho: 10, pedido: 12 }, valendo).id, 'acima');
-  assert.equal(situacaoItem({ ganho: 10, pedido: 3 }, { situacao: 'vencido', dias: -3 }).texto, 'Vencida · 30% pedido');
-  assert.equal(situacaoItem({ ganho: 10, pedido: 0 }, { situacao: 'vencendo', dias: 9 }).texto, 'A pedir · vence em 9 dias');
+  assert.equal(situacaoItem({ ganho: 10, pedido: 3 }, { situacao: 'vencido', dias: -3 }).texto, 'Vencido · 30% pedido');
+  assert.equal(situacaoItem({ ganho: 10, pedido: 0 }, { situacao: 'vencendo', dias: 9 }).texto, 'Está válido · a pedir · vence em 9 dias');
   assert.equal(situacaoItem({ ganho: 10, pedido: 0 }, valendo, 'em-processo').id, 'aguardando');
 });
 
@@ -418,4 +430,117 @@ test('lotes de pedidos: o mais novo vale e "cancelados" marca', () => {
     ],
   );
   assert.equal(junto.lotes, 2);
+});
+
+test('situação do pregão: válido, passível de verificar, em análise, pediu tudo e vencido', () => {
+  const linha = (falta, id = 'a-pedir') => ({ falta, situacao: { id } });
+  const vigente = { situacao: 'vigente', dias: 200, validoAte: '2027-07-12' };
+  const vencido = { situacao: 'vencido', dias: -10, validoAte: '2026-12-14' };
+  const e = (x) => estadoDoPregao({ hoje: HOJE, ...x });
+  assert.equal(e({ situacao: 'em-processo', linhas: [linha(5)], v: vigente }).id, 'analise');
+  assert.equal(e({ linhas: [linha(0, 'esgotado'), linha(0, 'esgotado')], v: vencido }).id, 'pediu-tudo');
+  assert.equal(e({ linhas: [linha(0, 'acima')], v: vigente }).id, 'verificar', 'pedido acima do ganho pede conferência');
+  assert.equal(e({ linhas: [linha(5)], v: vigente, dataPregao: '2026-07-01' }).id, 'valido');
+  assert.equal(e({ linhas: [linha(5)], v: vencido, dataPregao: '2025-12-01' }).id, 'vencido');
+  // um ano do pregão (a conta da planilha) já passou, mas a homologação foi depois e a ata ainda vale
+  const confere = e({ linhas: [linha(5)], v: { situacao: 'vencendo', dias: 20, validoAte: '2027-01-13' }, dataPregao: '2025-12-10' });
+  assert.equal(confere.id, 'verificar');
+  assert.match(confere.motivos[0], /Um ano do pregão venceu em 10\/12\/2026/);
+  // a vigência que veio no pedido do órgão vale por si
+  assert.equal(e({ linhas: [linha(5)], v: { ...vigente, pedido: true }, dataPregao: '2025-06-01' }).id, 'valido');
+  assert.equal(e({ linhas: [linha(5)], v: { situacao: 'sem-data' } }).id, 'verificar');
+});
+
+test('planilha de controle: situação da nota e número do processo', () => {
+  assert.equal(estadoDaNotaNoControle({ status: 'Canceladas', processo: 'Canceladas' }).id, 'cancelada');
+  assert.equal(estadoDaNotaNoControle({ status: 'Inutilizada', processo: '' }).id, 'inutilizada');
+  assert.equal(estadoDaNotaNoControle({ status: 'Autorizadas', processo: 'anulada' }).conta, false);
+  assert.equal(estadoDaNotaNoControle({ status: 'Autorizadas', processo: 'DUPLICADA' }).id, 'duplicada');
+  assert.equal(estadoDaNotaNoControle({ status: 'Autorizadas', processo: 'PERDA' }).id, 'perda');
+  assert.deepEqual(estadoDaNotaNoControle({ status: 'Autorizadas', processo: 'DISPENSA' }), { id: 'dispensa', texto: 'Dispensa', conta: true });
+  assert.deepEqual(estadoDaNotaNoControle({ status: 'Carta de correção', processo: '0080/2024' }), {
+    id: 'valida',
+    texto: 'Carta de correção',
+    conta: true,
+    processo: '80/2024',
+  });
+  assert.equal(estadoDaNotaNoControle(undefined), null);
+  assert.equal(numeroProcesso('Processo 007-2025'), '7/2025');
+});
+
+test('planilha de controle: nota cancelada não conta, o processo e o item vêm da planilha, e o pregão fica conferido', () => {
+  // processo 140/2026, pregão 33/2026: a planilha usa o número do pregão
+  const p = proc('pm-vila|140|2026', {
+    edital: { numero: '33', ano: '2026' },
+    dataHomologacao: '2026-03-20T10:00:00',
+    valorAgil: 1350,
+    itens: [
+      { lote: '4', descricao: 'GARRAFA TERMICA 1 LITRO EM ACO INOX', quantidade: 20, unitario: 45, subtotal: 900 },
+      { lote: '9', descricao: 'CAFETEIRA ELETRICA 30 XICARAS', quantidade: 3, unitario: 150, subtotal: 450 },
+    ],
+  });
+  const outro = proc('pm-vila|141|2026', { itens: [{ lote: '1', descricao: 'GARRAFA TERMICA 1 LITRO', quantidade: 50, unitario: 45, subtotal: 2250 }] });
+  const notas = [
+    // a central sozinha poderia pôr esta garrafa no 141; a planilha diz que é do 33/2026 (o 140)
+    nota(501, [item('GARRAFA TERM. INOX 1L MARCA EXEMPLO', 5, 45), item('BRINDE SEM EDITAL', 1, 10)]),
+    // cancelada: não conta
+    nota(502, [item('CAFETEIRA ELETRICA 30 XICARAS', 3, 150)]),
+    // depois da planilha: a central liga sozinha
+    nota(510, [item('CAFETEIRA ELETRICA 30 XICARAS', 1, 150)], { emissao: '2026-09-01' }),
+  ];
+  const controle = {
+    licitacoes: [{ processo: '0033/2026', orgao: 'Prefeitura Municipal De Vila Exemplo', cnpj: '', valor: 1350 }],
+    itens: [
+      {
+        processo: '0033/2026',
+        orgao: 'Prefeitura Municipal De Vila Exemplo',
+        cnpj: '',
+        dataPregao: '2026-03-02',
+        item: 4,
+        descricao: 'GARRAFA TÉRMICA',
+        quantidade: 20,
+        unitario: 45,
+      },
+      {
+        processo: '0033/2026',
+        orgao: 'Prefeitura Municipal De Vila Exemplo',
+        cnpj: '',
+        dataPregao: '2026-03-02',
+        item: 9,
+        descricao: 'CAFETEIRA',
+        quantidade: 3,
+        unitario: 150,
+      },
+    ],
+    notas: [
+      { numero: 501, status: 'Autorizadas', processo: '0033/2026' },
+      { numero: 502, status: 'Canceladas', processo: 'Canceladas' },
+    ],
+    itensNota: [
+      {
+        numero: 501,
+        descricao: 'GARRAFA TERM. INOX 1L MARCA EXEMPLO',
+        quantidade: 5,
+        unitario: 45,
+        itemEdital: 'GARRAFA TÉRMICA',
+        processo: '0033/2026',
+        noGanho: true,
+      },
+      { numero: 501, descricao: 'BRINDE SEM EDITAL', quantidade: 1, unitario: 10, itemEdital: 'DISPENSA', processo: '0033/2026', noGanho: false },
+    ],
+  };
+  const c = montarCentral([p, outro], notas, [], HOJE, controle);
+  const linhas = c.processos.get('pm-vila|140|2026').itens;
+  assert.equal(linhas[0].pedido, 5, 'a garrafa da nota 501 foi para o item 4 do pregão 33/2026');
+  assert.equal(c.processos.get('pm-vila|141|2026').itens[0].pedido, 0);
+  assert.equal(linhas[1].pedido, 1, 'a nota 502 (cancelada) não conta; a 510 entra pela central');
+  assert.equal(c.notas.get(502).estado, 'cancelada');
+  assert.deepEqual(c.notas.get(501).processos, ['pm-vila|140|2026']);
+  assert.equal(c.notas.get(501).modo, 'planilha');
+  assert.equal(c.notas.get(510).planilha, false);
+  const pc = c.processos.get('pm-vila|140|2026');
+  assert.equal(pc.conferido, true);
+  assert.equal(pc.numeroPlanilha, '33/2026');
+  assert.equal(pc.dataPregao, '2026-03-02');
+  assert.equal(pc.estado.id, 'valido', 'um ano do pregão (02/03/2027) e da homologação (20/03/2027): os dois ainda valem');
 });
