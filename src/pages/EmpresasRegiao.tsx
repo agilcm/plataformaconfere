@@ -159,7 +159,7 @@ function Cartao({ e, cnae, registro, ramos }: { e: Empresa; cnae: Record<string,
 }
 
 export default function EmpresasRegiao({ onConsultar }: { onConsultar: (cnpj: string) => void }) {
-  const { dados, estado, desbloquear, trancar } = useClientesCifrados<Cadastro>('cadastro');
+  const { dados, estado, desbloquear } = useClientesCifrados<Cadastro>('cadastro');
   const funil = useFunil();
   const [q, setQ] = useState('');
   const [busca, setBusca] = useState('');
@@ -222,10 +222,7 @@ export default function EmpresasRegiao({ onConsultar }: { onConsultar: (cnpj: st
           <>
             <p className="mt-2 text-sm text-slate-600">
               {dados.empresas.length.toLocaleString('pt-BR')} empresas ativas de {dados.cidades.join(', ')}. Cadastro da Receita lido em{' '}
-              {dataBR(dados.geradoEm)}.{' '}
-              <button type="button" onClick={trancar} className="font-bold text-[#0369B3] underline underline-offset-4 cursor-pointer">
-                Fechar
-              </button>
+              {dataBR(dados.geradoEm)}.
             </p>
 
             <div className="mt-5 p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 space-y-4">

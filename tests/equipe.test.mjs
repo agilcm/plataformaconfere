@@ -50,3 +50,79 @@ test('senha de entrada diferente da senha das listas: o computador guarda a chav
   const aberto = await decifrar(bin, await chaveDoTexto(await desembrulhar(guardada, login)));
   assert.equal(new TextDecoder().decode(aberto), 'agilcm-privado');
 });
+
+test('ponte do login: o GitHub sela a chave das listas para o login, e só a senha do login abre (sem a senha das listas)', async () => {
+  const { lerCodigo, lerLogins } = await import('../scripts/equipe.mjs');
+  const { parDoLogin, abrirSelo, paraBase64, deBase64 } = await import('../src/lib/cofre.js');
+  const listas = await bruta('senha das listas de teste');
+  const login = await chaveParaTexto(await chaveDaSenha('senha do login de teste'));
+  const par = await parDoLogin(login);
+  assert.equal(par.publica.length, 32);
+  assert.equal(paraBase64((await parDoLogin(login)).publica), paraBase64(par.publica), 'a mesma senha dá a mesma chave');
+  // o que o publicar grava em privado/ponte.json (selo do Node), aberto pela Web Crypto do navegador
+  const selo = selar(listas, par.publica);
+  const aberta = await abrirSelo(deBase64(selo.toString('base64')), par);
+  assert.ok(Buffer.from(aberta).equals(listas));
+  const outra = await parDoLogin(await chaveParaTexto(await chaveDaSenha('senha errada')));
+  await assert.rejects(abrirSelo(selo, outra), 'outra senha não abre a ponte');
+  // a chave das listas é diferente do par da equipe: quem tem só o login não abre os selos de dados
+  assert.ok(!Buffer.from(par.publica).equals(parDaEquipe(listas).publicaBruta));
+  // códigos
+  const chave = paraBase64(par.publica);
+  assert.deepEqual(lerCodigo(`LISTAS:${chave}`), { chave });
+  assert.deepEqual(lerCodigo(`  LISTAS:${chave.slice(0, 20)}\n${chave.slice(20)} `), { chave }, 'aguenta quebra de linha ao colar');
+  const novo = `NOVO-LOGIN:${'a1'.repeat(16)}:${'b2'.repeat(32)}`;
+  assert.deepEqual(lerCodigo(novo), { salt: 'a1'.repeat(16), hash: 'b2'.repeat(32) });
+  assert.deepEqual(lerCodigo(`${novo}:${chave}`), { salt: 'a1'.repeat(16), hash: 'b2'.repeat(32), chave });
+  assert.deepEqual(lerCodigo('LISTAS:abc'), {});
+  assert.deepEqual(lerCodigo(`${novo}:abc`), {});
+  assert.deepEqual(lerCodigo('qualquer coisa'), {});
+  assert.deepEqual(lerLogins('/caminho/que/nao/existe.json'), []);
+});
+
+test('ponte do login: liberar grava a chave e o publicar sela a chave das listas para ela', async () => {
+  const { mkdtempSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join, resolve } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const { parDoLogin, abrirSelo, paraBase64, deBase64 } = await import('../src/lib/cofre.js');
+  const script = resolve('scripts/equipe.mjs');
+  const pasta = mkdtempSync(join(tmpdir(), 'ponte-'));
+  mkdirSync(join(pasta, 'dados/privado'), { recursive: true });
+  mkdirSync(join(pasta, 'src/data'), { recursive: true });
+  writeFileSync(
+    join(pasta, 'src/data/privadoConfig.ts'),
+    `export const LOGIN = {\n  salt: '${'0'.repeat(32)}',\n  hash: '${'1'.repeat(64)}',\n  iteracoes: 210000,\n};\n`,
+  );
+  const login = await chaveParaTexto(await chaveDaSenha('senha do login de teste'));
+  const par = await parDoLogin(login);
+  const rodar = (...args) =>
+    execFileSync('node', [script, ...args], { cwd: pasta, env: { ...process.env, PRIVADO_SENHA: 'senha das listas de teste' } }).toString();
+  // sem login liberado: a ponte sai vazia
+  rodar('publicar');
+  assert.deepEqual(JSON.parse(readFileSync(join(pasta, 'public/privado/ponte.json'), 'utf8')).selos, []);
+  // código LISTAS da tela do Privado
+  rodar('liberar', `LISTAS:${paraBase64(par.publica)}`);
+  const logins = JSON.parse(readFileSync(join(pasta, 'dados/privado/logins.json'), 'utf8')).logins;
+  assert.equal(logins.length, 1);
+  assert.equal(logins[0].chave, paraBase64(par.publica));
+  assert.match(rodar('publicar'), /ponte do login publicada para 1 login/);
+  const { selos } = JSON.parse(readFileSync(join(pasta, 'public/privado/ponte.json'), 'utf8'));
+  const chaveListas = await abrirSelo(deBase64(selos[0]), par);
+  // a chave que sai da ponte abre o acesso.bin, como a senha das listas
+  const acesso = readFileSync(join(pasta, 'public/privado/acesso.bin'));
+  const aberto = await decifrar(acesso, await chaveDoTexto(Buffer.from(chaveListas).toString('hex')));
+  assert.equal(new TextDecoder().decode(aberto), 'agilcm-privado');
+  // NOVO-LOGIN troca o LOGIN e a chave do login (a do login antigo sai)
+  const outro = await parDoLogin(await chaveParaTexto(await chaveDaSenha('senha nova do login')));
+  rodar('liberar', `NOVO-LOGIN:${'c3'.repeat(16)}:${'d4'.repeat(32)}:${paraBase64(outro.publica)}`);
+  const cfg = readFileSync(join(pasta, 'src/data/privadoConfig.ts'), 'utf8');
+  assert.match(cfg, new RegExp(`salt: '${'c3'.repeat(16)}'`));
+  assert.match(cfg, new RegExp(`hash: '${'d4'.repeat(32)}'`));
+  const depois = JSON.parse(readFileSync(join(pasta, 'dados/privado/logins.json'), 'utf8')).logins;
+  assert.deepEqual(
+    depois.map((l) => l.chave),
+    [paraBase64(outro.publica)],
+  );
+  assert.throws(() => rodar('liberar', 'LISTAS:invalido'), 'código inválido falha');
+});

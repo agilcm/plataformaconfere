@@ -496,7 +496,7 @@ function CartaoEmpresa({
 }
 
 export default function PossiveisClientesTab() {
-  const { dados, estado, desbloquear, trancar } = useClientesCifrados<Dados>();
+  const { dados, estado, desbloquear } = useClientesCifrados<Dados>();
   const [cidade, setCidade] = useState('');
   const [vista, setVista] = useState<Vista>('zm');
   const [soFora, setSoFora] = useState(false);
@@ -627,14 +627,7 @@ export default function PossiveisClientesTab() {
         </p>
 
         {estado !== 'ok' && <Cadeado estado={estado} desbloquear={desbloquear} />}
-        {estado === 'ok' && (
-          <p className="mt-2 text-sm text-slate-600">
-            Lista só da equipe, aberta com a senha do Privado.{' '}
-            <button type="button" onClick={trancar} className="font-bold text-[#0369B3] underline underline-offset-4 cursor-pointer">
-              Fechar a lista
-            </button>
-          </p>
-        )}
+        {estado === 'ok' && <p className="mt-2 text-sm text-slate-600">Lista só da equipe, aberta com o login do Privado.</p>}
 
         {estado === 'ok' && dados && metaVista && (
           <>

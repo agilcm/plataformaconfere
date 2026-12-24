@@ -5,10 +5,12 @@
 //   Consulta CNPJ       /consulta-cnpj/ CNPJs, empresas da região e CNPJ problemático
 // O login vale para a aba do navegador inteira: quem entrou numa área abre as outras sem digitar de novo.
 // Atenção: num site estático o login só esconde a tela. O que é sigiloso (Possíveis clientes, empresas da região, CNPJ
-// problemático, notas emitidas) vai cifrado com a senha do Privado (src/lib/cofre.js) e só abre com ela.
+// problemático, notas emitidas, pedidos) vai cifrado (src/lib/cofre.js) e só abre com a chave que o login libera:
+// a senha das listas ou a ponte do login (src/lib/privado/auth.ts). Assim o login basta, sem outra senha.
 import { useState, type FormEvent, type ReactNode } from 'react';
 import Header from './Header.tsx';
 import { Container, Icon } from './ui.tsx';
+import { AvisoLiberarListas } from './CodigoListas.tsx';
 import { codigoNovoLogin, conferirLogin, sair, sessaoAtiva } from '../lib/privado/auth.ts';
 import { ROUTES } from '../lib/routes.ts';
 
@@ -168,6 +170,7 @@ export function InicioPrivado() {
       <p className="mt-2 max-w-3xl text-[15px] sm:text-base text-slate-600">
         O mesmo login abre todas as áreas. Para trocar de área, use a faixa azul lá em cima; para fechar tudo, clique em Sair.
       </p>
+      <AvisoLiberarListas />
       <ul className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
         {AREAS_PRIVADO.map((a) => (
           <li key={a.id}>
@@ -253,11 +256,8 @@ function NovaSenha({ emailInicial, onVoltar }: { emailInicial: string; onVoltar:
         <div>
           <ol className="mt-3 space-y-2 list-decimal pl-5 text-[15px] text-slate-700 leading-relaxed">
             <li>Copie o código abaixo e mande para quem cuida do site. Ele não revela a senha.</li>
-            <li>
-              Guarde a senha nova num lugar seguro. Use a mesma no segredo PRIVADO_SENHA do GitHub (é ela que abre Possíveis clientes, Empresas da região e CNPJ
-              problemático).
-            </li>
-            <li>Quando o site for atualizado, entre com o e-mail e a senha nova.</li>
+            <li>Guarde a senha nova num lugar seguro. O mesmo código libera as listas da equipe para o login novo; não precisa mexer no GitHub.</li>
+            <li>Quando o site for atualizado, entre com o e-mail e a senha nova: tudo abre sem outra senha.</li>
           </ol>
           <label className="block mt-4">
             <span className="text-sm font-semibold text-slate-700">Código do login novo</span>

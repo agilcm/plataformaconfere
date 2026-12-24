@@ -69,3 +69,63 @@ export async function decifrar(arquivo, chave) {
   if (b.length < 17 || MARCA.some((x, i) => b[i] !== x)) throw new Error('Arquivo da lista em formato desconhecido');
   return new Uint8Array(await sutil().decrypt({ name: 'AES-GCM', iv: b.subarray(4, 16) }, chave, b.subarray(16)));
 }
+
+// Ponte do login: quem entra no Privado com a senha do login (e não com a senha das listas) abre as listas sem digitar
+// outra senha. Cada login tem um par de chaves X25519 tirado da chave da senha; o GitHub, que tem a senha das listas,
+// sela a chave das listas para a chave pública do login (dados/privado/logins.json → privado/ponte.json, com o selo de
+// scripts/equipe.mjs), e o navegador abre o selo com a chave privada, que só sai da senha digitada no login.
+
+/** Começo do selo da equipe: "AGE1" (scripts/equipe.mjs) */
+const MARCA_SELO = [0x41, 0x47, 0x45, 0x31];
+const PKCS8_X25519 = '302e020100300506032b656e04220420';
+const INFO_SELO = 'agilcm-equipe selo v1';
+const texto8 = (t) => new TextEncoder().encode(t);
+
+/** Bytes em base64 e de volta */
+export const paraBase64 = (bytes) => {
+  let s = '';
+  for (const x of new Uint8Array(bytes)) s += String.fromCharCode(x);
+  return btoa(s);
+};
+export const deBase64 = (texto) => Uint8Array.from(atob(String(texto).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
+/** HKDF-SHA256 */
+async function hkdf(segredo, sal, info, bytes = 32) {
+  const base = await sutil().importKey('raw', segredo, 'HKDF', false, ['deriveBits']);
+  const salt = typeof sal === 'string' ? texto8(sal) : sal;
+  return new Uint8Array(await sutil().deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info: texto8(info) }, base, bytes * 8));
+}
+
+/**
+ * Par de chaves X25519 de um login, tirado da chave AES da senha digitada (chaveDaSenha), como o par da equipe em
+ * scripts/equipe.mjs, com outro sal. A chave pública não é segredo (vai no código que libera o login).
+ * @param {string} textoChave  chave AES da senha, em texto (chaveParaTexto)
+ * @returns {Promise<{privada: CryptoKey, publica: Uint8Array}>}
+ */
+export async function parDoLogin(textoChave) {
+  const der = new Uint8Array(48);
+  der.set(deHex(PKCS8_X25519));
+  der.set(await hkdf(deHex(textoChave), 'agilcm-login', 'x25519 v1'), 16);
+  const privada = await sutil().importKey('pkcs8', der, { name: 'X25519' }, true, ['deriveBits']);
+  const { x } = await sutil().exportKey('jwk', privada);
+  return { privada, publica: deBase64(x) };
+}
+
+/**
+ * Abre um selo da equipe (X25519 efêmero + HKDF-SHA256 + AES-256-GCM, o formato de scripts/equipe.mjs) com um par de chaves.
+ * @param {Uint8Array} selo
+ * @param {{privada: CryptoKey, publica: Uint8Array}} par
+ * @returns {Promise<Uint8Array>}  falha (Error/DOMException) se o selo não for desta chave
+ */
+export async function abrirSelo(selo, par) {
+  const s = new Uint8Array(selo);
+  if (s.length < 4 + 32 + 12 + 16 || MARCA_SELO.some((x, i) => s[i] !== x)) throw new Error('não é um selo da equipe');
+  const efemera = s.slice(4, 36);
+  const publicaEfemera = await sutil().importKey('raw', efemera, { name: 'X25519' }, true, []);
+  const comum = new Uint8Array(await sutil().deriveBits({ name: 'X25519', public: publicaEfemera }, par.privada, 256));
+  const sal = new Uint8Array(64);
+  sal.set(efemera);
+  sal.set(par.publica, 32);
+  const chave = await sutil().importKey('raw', await hkdf(comum, sal, INFO_SELO), { name: 'AES-GCM' }, false, ['decrypt']);
+  return new Uint8Array(await sutil().decrypt({ name: 'AES-GCM', iv: s.slice(36, 48) }, chave, s.slice(48)));
+}

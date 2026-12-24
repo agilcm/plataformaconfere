@@ -130,8 +130,8 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
         <Secao id="manual-rotina" n={2}>
           <ol className="list-decimal pl-6 space-y-3">
             <li>
-              <strong>Abra a lista.</strong> Consulta CNPJ › CNPJ problemático, com a senha do Privado. Preencha <em>Seu nome na mensagem</em> (fica guardado
-              neste navegador) para a mensagem sair com "Aqui é (seu nome), da Ágil CM".
+              <strong>Abra a lista.</strong> Consulta CNPJ › CNPJ problemático; abre com o login do Privado. Preencha <em>Seu nome na mensagem</em> (fica
+              guardado neste navegador) para a mensagem sair com "Aqui é (seu nome), da Ágil CM".
             </li>
             <li>
               <strong>Monte a fila do dia.</strong> Prioridade <em>Alta</em>, Mensagem <em>Falta enviar</em> e <em>Com telefone</em>. Se quiser, uma cidade por
@@ -385,7 +385,8 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
               tirar a multa") e não cite valores de dívida que ainda não foram levantados.
             </li>
             <li>
-              <strong>Senha.</strong> A lista fica cifrada com a senha do Privado. Ao terminar num computador que não é seu, clique em <em>Fechar</em>.
+              <strong>Login.</strong> A lista fica cifrada e só abre com o login do Privado. Ao terminar num computador que não é seu, clique em <em>Sair</em>,
+              na faixa azul lá em cima.
             </li>
           </ul>
         </Secao>

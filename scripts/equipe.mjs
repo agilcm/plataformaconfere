@@ -7,6 +7,13 @@
 //       (Actions, com PRIVADO_SENHA) grava public/privado/equipe.json (chave pública) e um .bin por selo
 //   node scripts/equipe.mjs selar <arquivo.json> <nome> [equipe.json | URL]
 //       (quem prepara os dados) grava dados/privado/<nome>.equipe; não precisa da senha
+//   node scripts/equipe.mjs liberar <código>
+//       grava a chave pública do login do Privado em dados/privado/logins.json, com o código "LISTAS:..." (tela do
+//       Privado quando as listas não abrem) ou "NOVO-LOGIN:sal:hash:chave" (Esqueci a senha; troca também o LOGIN)
+//
+// A ponte do login: quem entra no Privado com a senha do login, e não com a senha das listas, também abre as listas.
+// O publicar sela a chave das listas para a chave pública de cada login de dados/privado/logins.json e grava
+// public/privado/ponte.json; o navegador abre com a chave privada, que sai da senha digitada (src/lib/cofre.js).
 //
 // O selo: X25519 efêmero + HKDF-SHA256 + AES-256-GCM. A chave privada da equipe sai da senha do Privado
 // (PBKDF2 do cofre + HKDF), então trocar a senha exige selar os dados de novo.
@@ -20,6 +27,8 @@ const SPKI = Buffer.from('302a300506032b656e032100', 'hex');
 const MARCA = Buffer.from('AGE1');
 const INFO = 'agilcm-equipe selo v1';
 export const PASTA_SELOS = 'dados/privado';
+export const ARQUIVO_LOGINS = `${PASTA_SELOS}/logins.json`;
+const CONFIG_LOGIN = 'src/data/privadoConfig.ts';
 
 const bruta = (chavePublica) => chavePublica.export({ type: 'spki', format: 'der' }).subarray(-32);
 const publicaDe = (raw) => createPublicKey({ key: Buffer.concat([SPKI, Buffer.from(raw)]), format: 'der', type: 'spki' });
@@ -74,6 +83,17 @@ async function publicar() {
   );
   // a senha das listas também entra no Privado: o login confere se ela abre este arquivo (src/lib/privado/auth.ts)
   writeFileSync('public/privado/acesso.bin', await cifrar(new TextEncoder().encode('agilcm-privado'), chaveAes));
+  // a ponte do login: a chave das listas selada para cada login, que entra no Privado sem a senha das listas
+  const ponte = [];
+  for (const l of lerLogins()) {
+    try {
+      ponte.push(selar(brutaAes, Buffer.from(l.chave, 'base64')).toString('base64'));
+    } catch {
+      console.log(`Chave da equipe: a chave do login "${l.nome || ''}" não serve; refaça o código LISTAS.`);
+    }
+  }
+  writeFileSync('public/privado/ponte.json', JSON.stringify({ versao: 1, selos: ponte }));
+  console.log(`Chave da equipe: ponte do login publicada para ${ponte.length} login(s).`);
   let selos = [];
   try {
     selos = readdirSync(PASTA_SELOS).filter((n) => n.endsWith('.equipe'));
@@ -119,10 +139,6 @@ async function publicar() {
 }
 
 /**
- * Junta lotes em ordem: as listas de objetos com "id" somam (o mesmo id do lote mais novo vale), "cancelados" marca
- * os ids como cancelados e o resto fica com o valor do último lote.
- */
-/**
  * O mesmo pedido duas vezes (lembrete, "ENC", lote mais novo): vale o conteúdo do envio mais novo, a chegada do mais
  * antigo (é dela que contam o prazo e os dias sem nota) e cancelado continua cancelado. Sem data, vale a ordem.
  */
@@ -136,6 +152,10 @@ export function juntarPedido(antes, depois) {
   return out;
 }
 
+/**
+ * Junta lotes em ordem: as listas de objetos com "id" somam (o mesmo id do lote mais novo vale), "cancelados" marca
+ * os ids como cancelados e o resto fica com o valor do último lote.
+ */
 export function juntarLotes(partes) {
   const out = {};
   const cancelados = new Set();
@@ -152,6 +172,62 @@ export function juntarLotes(partes) {
   for (const v of Object.values(out)) if (Array.isArray(v)) for (const x of v) if (x && typeof x === 'object' && cancelados.has(x.id)) x.cancelado = true;
   out.lotes = partes.length;
   return out;
+}
+
+/** Logins do Privado que abrem as listas sem a senha das listas: [{ nome, chave (X25519 pública, base64) }] */
+export function lerLogins(arquivo = ARQUIVO_LOGINS) {
+  let logins;
+  try {
+    logins = JSON.parse(readFileSync(arquivo, 'utf8')).logins;
+  } catch {
+    return [];
+  }
+  return (Array.isArray(logins) ? logins : []).filter((l) => typeof l?.chave === 'string' && Buffer.from(l.chave, 'base64').length === 32);
+}
+
+/**
+ * Lê o código que libera um login: "LISTAS:<chave>" ou "NOVO-LOGIN:<sal>:<hash>[:<chave>]" (src/lib/privado/auth.ts).
+ * @returns {{chave?: string, salt?: string, hash?: string}}  vazio se o código não for válido
+ */
+export function lerCodigo(codigo) {
+  const t = String(codigo || '')
+    .trim()
+    .replace(/\s+/g, '');
+  const valida = (c) =>
+    c && /^[A-Za-z0-9+/]{43}=?$/.test(c) && Buffer.from(c, 'base64').length === 32 ? Buffer.from(c, 'base64').toString('base64') : undefined;
+  let m = t.match(/^LISTAS:([A-Za-z0-9+/=]+)$/);
+  if (m) return valida(m[1]) ? { chave: valida(m[1]) } : {};
+  m = t.match(/^NOVO-LOGIN:([0-9a-f]{32}):([0-9a-f]{64})(?::([A-Za-z0-9+/=]+))?$/);
+  if (!m) return {};
+  const out = { salt: m[1], hash: m[2] };
+  if (m[3]) {
+    if (!valida(m[3])) return {};
+    out.chave = valida(m[3]);
+  }
+  return out;
+}
+
+/** Aplica o código: a chave do login vai para logins.json (o login é um só, então substitui) e o NOVO-LOGIN troca o LOGIN */
+function liberar(codigo, hoje = new Date().toISOString().slice(0, 10)) {
+  const c = lerCodigo(codigo);
+  if (!c.chave && !c.hash) throw new Error('Código inválido: esperava "LISTAS:..." ou "NOVO-LOGIN:...".');
+  if (c.hash) {
+    const cfg = readFileSync(CONFIG_LOGIN, 'utf8');
+    const novo = cfg.replace(/(LOGIN = \{\s*salt: ')[0-9a-f]{32}(',\s*hash: ')[0-9a-f]{64}(')/, `$1${c.salt}$2${c.hash}$3`);
+    if (novo === cfg && !cfg.includes(c.hash)) throw new Error(`Não achei o LOGIN em ${CONFIG_LOGIN}.`);
+    writeFileSync(CONFIG_LOGIN, novo);
+    console.log(`LOGIN trocado em ${CONFIG_LOGIN}.`);
+  }
+  let atual = {};
+  try {
+    atual = JSON.parse(readFileSync(ARQUIVO_LOGINS, 'utf8'));
+  } catch {
+    /* primeiro login */
+  }
+  // login novo sem chave: a chave do login antigo não vale mais
+  const logins = c.chave ? [{ nome: 'login do Privado', chave: c.chave, desde: hoje }] : [];
+  writeFileSync(ARQUIVO_LOGINS, JSON.stringify({ ...atual, logins }, null, 2) + '\n');
+  console.log(c.chave ? `Chave do login gravada em ${ARQUIVO_LOGINS}.` : `Sem chave no código: ${ARQUIVO_LOGINS} ficou sem login.`);
 }
 
 export async function chavePublicaDe(origem = 'https://www.agilcm.com.br/privado/equipe.json') {
@@ -172,7 +248,14 @@ async function selarArquivo(arquivo, nome, origem) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [cmd, ...args] = process.argv.slice(2);
-  const fazer = cmd === 'publicar' ? publicar() : cmd === 'selar' ? selarArquivo(...args) : Promise.reject(new Error('use "publicar" ou "selar"'));
+  const fazer =
+    cmd === 'publicar'
+      ? publicar()
+      : cmd === 'selar'
+        ? selarArquivo(...args)
+        : cmd === 'liberar'
+          ? Promise.resolve().then(() => liberar(args.join('')))
+          : Promise.reject(new Error('use "publicar", "selar" ou "liberar"'));
   fazer.catch((e) => {
     console.error(`Chave da equipe: ${e.message}`);
     process.exitCode = 1;

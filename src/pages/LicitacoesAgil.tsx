@@ -228,14 +228,12 @@ interface Cofre<T> {
   dados: T | null;
   estado: EstadoCofre;
   desbloquear: (senha: string) => Promise<void>;
-  trancar: () => void;
 }
-/** As duas listas cifradas da central (notas e pedidos) abrem juntas, com a mesma senha */
+/** As duas listas cifradas da central (notas e pedidos) abrem juntas, com o login do Privado */
 interface Listas {
   notas: Cofre<NotasDados>;
   pedidos: Cofre<PedidosDados>;
   desbloquear: (senha: string) => Promise<void>;
-  trancar: () => void;
 }
 
 const RELER_AGORA = 'https://github.com/agilcm/plataformaconfere/actions/workflows/pages.yml';
@@ -418,10 +416,6 @@ export default function LicitacoesAgil() {
     desbloquear: async (senha) => {
       await cofreNotas.desbloquear(senha);
       await cofrePedidos.desbloquear(senha);
-    },
-    trancar: () => {
-      cofreNotas.trancar();
-      cofrePedidos.trancar();
     },
   };
 
@@ -1170,7 +1164,7 @@ const referencia = (n: Nota) =>
 
 function NotasEmitidas({ listas, central, processos }: { listas: Listas; central: Central | null; processos: Processo[] }) {
   const { dados, estado } = listas.notas;
-  const { desbloquear, trancar } = listas;
+  const { desbloquear } = listas;
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
   const [ligacao, setLigacao] = useState('');
   const [busca, setBusca] = useState('');
@@ -1209,7 +1203,7 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
   if (estado === 'sem')
     return (
       <p className={`${cartao} text-[15px] text-slate-700`}>
-        As notas emitidas ainda não foram publicadas no site. Elas vão cifradas com a senha do Privado e aparecem aqui na próxima atualização.
+        As notas emitidas ainda não foram publicadas no site. Elas vão cifradas, só a equipe abre, e aparecem aqui na próxima atualização.
       </p>
     );
   if (estado === 'erro' || !dados)
@@ -1232,9 +1226,6 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
           </label>
         )}
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por número, órgão, CNPJ, empenho, processo ou produto" />
-        <button type="button" onClick={trancar} className={`${botao} !py-2 border-2 border-slate-200 text-slate-700 hover:border-[#0478CA]`}>
-          <Icon name="shield" className="w-5 h-5" /> Trancar
-        </button>
       </div>
       <p className="mt-3 text-sm text-slate-600">
         {notas.length} notas · {dados.fonte} · atualizado em {dataBR(dados.atualizadoEm)}

@@ -2,9 +2,9 @@
 // sobre de onde vêm os dados.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { chaveDaSenha, chaveDoTexto, chaveParaTexto, decifrar } from '../lib/cofre.js';
-import { CHAVE_PROSPECCAO, chaveLembrada, lembrarChave } from '../lib/privado/auth.ts';
-import { ROUTES } from '../lib/routes.ts';
+import { CHAVE_PROSPECCAO, chavePeloLogin, lembrarChave } from '../lib/privado/auth.ts';
 import { Icon } from '../components/ui.tsx';
+import { CodigoDasListas } from '../components/CodigoListas.tsx';
 
 export const campo =
   'w-full px-4 py-3 rounded-xl border border-slate-300 text-base focus:outline-none focus:border-[#0478CA] focus:ring-2 focus:ring-[#0478CA]/20';
@@ -84,9 +84,9 @@ export type EstadoCofre = 'bloqueado' | 'abrindo' | 'senha' | 'ok' | 'sem' | 'er
 /**
  * Uma lista só da equipe, cifrada com a senha das listas (segredo PRIVADO_SENHA; src/lib/cofre.js): Possíveis clientes
  * (prospeccao/clientes.bin), o cadastro da Consulta CNPJ (prospeccao/cadastro.bin), o CNPJ problemático
- * (prospeccao/problematicos.bin) ou as notas emitidas (prospeccao/notas.bin).
- * Quem entrou no Privado abre direto: com a chave da sessão ou, se a senha de entrada não for a das listas, com a chave
- * que este computador guardou depois da primeira vez (auth.ts, chaveLembrada).
+ * (prospeccao/problematicos.bin), as notas emitidas (prospeccao/notas.bin) ou os pedidos (prospeccao/pedidos.bin).
+ * Quem entrou no Privado abre direto, sem outra senha: com a chave da sessão ou, se a senha de entrada não for a das
+ * listas, pela ponte do login (auth.ts, chavePeloLogin).
  */
 export function useClientesCifrados<T>(arquivo: 'clientes' | 'cadastro' | 'problematicos' | 'notas' | 'pedidos' = 'clientes') {
   const [dados, setDados] = useState<T | null>(null);
@@ -147,10 +147,10 @@ export function useClientesCifrados<T>(arquivo: 'clientes' | 'cadastro' | 'probl
         /* sem armazenamento */
       }
       if (daSessao && (await abrirCom([daSessao])) !== 'senha') return;
-      // a senha de entrada não é a das listas: a chave que este computador guardou com o login
-      const lembrada = await chaveLembrada(daSessao);
-      if (lembrada && lembrada !== daSessao && (await abrirCom([lembrada])) !== 'senha') return;
-      setEstado('bloqueado');
+      // a senha de entrada não é a das listas: a ponte do login (ou a chave que este computador guardou)
+      const peloLogin = await chavePeloLogin(daSessao);
+      // sem chave nenhuma, baixa assim mesmo: lista ainda não publicada é 'sem', não falta de liberação
+      if ((await abrirCom(peloLogin && peloLogin !== daSessao ? [peloLogin] : [])) === 'senha') setEstado('bloqueado');
     })().catch(() => setEstado('bloqueado'));
   }, [abrirCom]);
   const desbloquear = useCallback(
@@ -160,19 +160,13 @@ export function useClientesCifrados<T>(arquivo: 'clientes' | 'cadastro' | 'probl
     },
     [abrirCom],
   );
-  const trancar = useCallback(() => {
-    try {
-      sessionStorage.removeItem(CHAVE_PROSPECCAO);
-    } catch {
-      /* nada a limpar */
-    }
-    setDados(null);
-    setEstado('bloqueado');
-  }, []);
-  return { dados, estado, desbloquear, trancar };
+  return { dados, estado, desbloquear };
 }
 
-/** Tela de senha das listas só da equipe (cifradas com a senha do Privado) */
+/**
+ * A lista só da equipe não abriu com o login desta aba: o código que libera o login (uma vez só, vale em qualquer
+ * computador) e, para quem sabe, a senha das listas
+ */
 export function Cadeado({
   estado,
   desbloquear,
@@ -183,62 +177,66 @@ export function Cadeado({
   oQue?: string;
 }) {
   const [senha, setSenha] = useState('');
-  const abrindo = estado === 'abrindo';
+  if (estado === 'abrindo')
+    return (
+      <p role="status" className="mt-6 text-[15px] text-slate-600 animate-pulse">
+        Abrindo com o seu login…
+      </p>
+    );
+  if (estado === 'sem' || estado === 'erro')
+    return (
+      <p role="status" className="mt-6 max-w-xl p-4 rounded-xl bg-amber-50 border border-amber-200 text-[15px] text-amber-900">
+        {estado === 'sem'
+          ? 'A lista ainda não foi publicada. Ela aparece aqui depois da próxima atualização do site.'
+          : 'Não consegui abrir a lista agora. Tente de novo em alguns instantes.'}
+      </p>
+    );
   return (
     <div className="mt-6 max-w-xl p-5 sm:p-6 rounded-2xl bg-white border border-slate-200">
       <h3 className="flex items-center gap-2 text-xl font-bold font-display text-[#0F2053]">
         <Icon name="shield" className="w-6 h-6" />
-        Área da equipe da Ágil CM
+        Falta liberar este login
       </h3>
       <p className="mt-2 text-[16px] text-slate-700 leading-relaxed">
-        {oQue} é só da equipe e abre com a senha das listas da equipe. Digite uma vez: este computador guarda a chave junto com o seu login do Privado e, da
-        próxima vez, entrar no Privado basta.
+        {oQue} é só da equipe e abre sozinha com o login do Privado, sem outra senha. Este login ainda não foi liberado: copie o código e mande para quem cuida
+        do site. É uma vez só; depois da próxima atualização do site, entrar no Privado basta, em qualquer computador.
       </p>
-      <form
-        onSubmit={(ev) => {
-          ev.preventDefault();
-          if (senha) desbloquear(senha);
-        }}
-        className="mt-4 flex flex-col sm:flex-row gap-3 sm:items-end"
-      >
-        <label className="flex-1 block">
-          <span className="text-sm font-bold text-slate-700">Senha das listas da equipe</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={senha}
-            onChange={(ev) => setSenha(ev.target.value)}
-            aria-invalid={estado === 'senha'}
-            aria-describedby={estado === 'senha' ? 'cadeado-erro' : undefined}
-            className={`mt-1 ${campo}`}
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={abrindo || !senha}
-          className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0F2053] hover:bg-[#13306f] text-white text-base font-bold cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+      <CodigoDasListas />
+      <details open={estado === 'senha'} className="mt-5 pt-4 border-t border-slate-100">
+        <summary className="cursor-pointer text-[15px] font-bold text-[#0369B3]">Sabe a senha das listas? Abra agora com ela</summary>
+        <form
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            if (senha) void desbloquear(senha);
+          }}
+          className="mt-3 flex flex-col sm:flex-row gap-3 sm:items-end"
         >
-          {abrindo ? 'Abrindo…' : 'Abrir a lista'}
-        </button>
-      </form>
-      <div role="status" className="mt-3 text-[15px]">
+          <label className="flex-1 block">
+            <span className="text-sm font-bold text-slate-700">Senha das listas da equipe</span>
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={senha}
+              onChange={(ev) => setSenha(ev.target.value)}
+              aria-invalid={estado === 'senha'}
+              aria-describedby={estado === 'senha' ? 'cadeado-erro' : undefined}
+              className={`mt-1 ${campo}`}
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={!senha}
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0F2053] hover:bg-[#13306f] text-white text-base font-bold cursor-pointer disabled:opacity-60"
+          >
+            Abrir a lista
+          </button>
+        </form>
         {estado === 'senha' && (
-          <p id="cadeado-erro" className="text-red-700 font-semibold">
+          <p id="cadeado-erro" role="alert" className="mt-3 text-[15px] text-red-700 font-semibold">
             Senha errada. É a senha das listas da equipe (a do segredo PRIVADO_SENHA no GitHub).
           </p>
         )}
-        {estado === 'sem' && (
-          <p className="text-amber-900">A lista ainda não foi publicada com a senha. Tente de novo depois da próxima atualização do site.</p>
-        )}
-        {estado === 'erro' && <p className="text-amber-900">Não consegui abrir a lista agora. Tente de novo em alguns instantes.</p>}
-      </div>
-      <p className="mt-4 pt-4 border-t border-slate-100 text-[15px] text-slate-700">
-        É de uma empresa e quer saber onde perdeu licitações?{' '}
-        <a href={ROUTES.diagnostico} className="font-bold text-[#0369B3] underline underline-offset-4">
-          Faça o diagnóstico grátis pelo CNPJ
-        </a>
-        .
-      </p>
+      </details>
     </div>
   );
 }
