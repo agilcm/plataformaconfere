@@ -1,0 +1,10 @@
+{
+ "versao": 1,
+ "sobre": "E-mails que já viraram alerta (SHA-256 do id; nada do conteúdo).",
+ "vistosAte": "2026-12-24",
+ "emails": [
+  "26d56745c5affae6c542",
+  "61b7dd0809cead477b50",
+  "76937da5bf2d4f03a748"
+ ]
+}
