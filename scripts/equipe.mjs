@@ -81,20 +81,66 @@ async function publicar() {
     /* nenhum selo ainda */
   }
   mkdirSync('public/prospeccao', { recursive: true });
+  const chaveDaLista = await chaveDoTexto(brutaAes.toString('hex'));
+  // "pedidos--2026-12-24.equipe", "pedidos--2026-12-25.equipe"...: lotes que viram um pedidos.bin só
+  const lotes = new Map();
+  // em ordem de criação: "pedidos--2026-12-24" antes de "pedidos--2026-12-24-2" e de "pedidos--2026-12-24-10"
+  const semExt = (n) => n.replace(/\.equipe$/, '');
+  for (const n of [...selos].sort((a, b) => semExt(a).localeCompare(semExt(b), 'en', { numeric: true }))) {
+    const m = n.match(/^([a-z0-9-]+?)--.+\.equipe$/);
+    if (m) lotes.set(m[1], [...(lotes.get(m[1]) || []), n]);
+  }
   for (const n of selos) {
+    if (/--/.test(n)) continue;
     const nome = n.replace(/\.equipe$/, '');
     try {
       const gz = abrir(readFileSync(`${PASTA_SELOS}/${n}`), par);
       gunzipSync(gz); // confere que é um JSON compactado inteiro
-      writeFileSync(`public/prospeccao/${nome}.bin`, await cifrar(gz, await chaveDoTexto(brutaAes.toString('hex'))));
+      writeFileSync(`public/prospeccao/${nome}.bin`, await cifrar(gz, chaveDaLista));
       console.log(`Chave da equipe: ${nome} publicado (cifrado com a senha do Privado).`);
     } catch {
       console.log(`Chave da equipe: não abri ${n}. A senha do Privado mudou? Sele de novo com a chave pública nova.`);
     }
   }
+  for (const [nome, arquivos] of lotes) {
+    const partes = [];
+    for (const n of arquivos) {
+      try {
+        partes.push(JSON.parse(gunzipSync(abrir(readFileSync(`${PASTA_SELOS}/${n}`), par)).toString('utf8')));
+      } catch {
+        console.log(`Chave da equipe: não abri ${n}. A senha do Privado mudou? Sele de novo com a chave pública nova.`);
+      }
+    }
+    if (!partes.length) continue;
+    const junto = juntarLotes(partes);
+    writeFileSync(`public/prospeccao/${nome}.bin`, await cifrar(gzipSync(Buffer.from(JSON.stringify(junto)), { level: 9 }), chaveDaLista));
+    console.log(`Chave da equipe: ${nome} publicado com ${partes.length} lotes (cifrado com a senha do Privado).`);
+  }
 }
 
-async function chavePublicaDe(origem = 'https://www.agilcm.com.br/privado/equipe.json') {
+/**
+ * Junta lotes em ordem: as listas de objetos com "id" somam (o mesmo id do lote mais novo vale), "cancelados" marca
+ * os ids como cancelados e o resto fica com o valor do último lote.
+ */
+export function juntarLotes(partes) {
+  const out = {};
+  const cancelados = new Set();
+  for (const p of partes) {
+    for (const [k, v] of Object.entries(p)) {
+      if (k === 'cancelados' && Array.isArray(v)) v.forEach((id) => cancelados.add(id));
+      else if (Array.isArray(v) && v.every((x) => x && typeof x === 'object' && 'id' in x)) {
+        const porId = new Map((out[k] || []).map((x) => [x.id, x]));
+        for (const x of v) porId.set(x.id, x);
+        out[k] = [...porId.values()];
+      } else out[k] = v;
+    }
+  }
+  for (const v of Object.values(out)) if (Array.isArray(v)) for (const x of v) if (x && typeof x === 'object' && cancelados.has(x.id)) x.cancelado = true;
+  out.lotes = partes.length;
+  return out;
+}
+
+export async function chavePublicaDe(origem = 'https://www.agilcm.com.br/privado/equipe.json') {
   const texto = /^https?:/.test(origem) ? await (await fetch(`${origem}?t=${Date.now()}`, { cache: 'no-store' })).text() : readFileSync(origem, 'utf8');
   const j = JSON.parse(texto);
   if (j.versao !== 1 || !j.chave) throw new Error('equipe.json sem a chave pública');

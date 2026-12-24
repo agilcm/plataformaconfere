@@ -1,20 +1,24 @@
 // Licitações Ágil: a central das licitações que a AGIL ganhou (área da equipe, atrás do login do Privado).
 //   Inicial         um processo por linha: HOMOLOGADO ou EM PROCESSO
-//   Itens ganhos    um item por linha (PEDIDO, Falta pedir e Situação: colunas a definir)
-//   Notas emitidas  as notas fiscais emitidas (cifradas: abrem só com a senha do Privado)
+//   Acompanhamento  avisos (ata vencendo, ata parada, pedido atrasado ou acima do ganho), saldo das atas valendo e
+//                   o que cada órgão pede na nota
+//   Itens ganhos    um item por linha, com PEDIDO, Falta Pedir e SITUAÇÃO (src/lib/privado/central.js)
+//   Pedidos         os pedidos lidos do e-mail (AF, OF, OC, solicitação de empenho), ligados ao processo e à nota
+//   Notas emitidas  as notas fiscais emitidas, ligadas ao processo
 //   Pasta do Drive  a pasta "Licitacoes - Agil": a VER, a organização no Drive e o que precisa de atenção
-// Os dados vêm de privado/leitura.json, que o GitHub Actions grava a cada 3 horas lendo a pasta pelo link público
-// (scripts/privado-dados.mjs). Só os termos (documentos públicos) passam por lá; as notas vão cifradas.
+// Os processos vêm de privado/leitura.json, que o GitHub Actions grava a cada 3 horas lendo a pasta pelo link público
+// (scripts/privado-dados.mjs). Só os termos (documentos públicos) passam por lá; notas e pedidos vão cifrados.
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Icon } from '../components/ui.tsx';
 import { PASTA_LICITACOES_ID } from '../data/privadoConfig.ts';
 import { baixarHistorico, salvarHistorico } from '../lib/historicoVitorias.js';
 import { garantirGoogle, lerClientId, salvarClientId } from '../lib/privado/googleLogin.ts';
 import type { Leitura as LeituraDrive } from '../lib/privado/organizar.ts';
+import { avisosDaCentral, montarCentral, SITUACOES_ITEM } from '../lib/privado/central.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
 import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
-import { Cadeado, useClientesCifrados } from './prospeccaoUi.tsx';
+import { Cadeado, useClientesCifrados, type EstadoCofre } from './prospeccaoUi.tsx';
 
 type Situacao = 'homologado' | 'em-processo';
 interface Item {
@@ -120,6 +124,118 @@ interface NotasDados {
   fonte: string;
   faltando: number[];
   notas: Nota[];
+}
+interface Pedido {
+  id: string;
+  orgao: string;
+  cnpj: string;
+  cidade: string;
+  documento: { tipo: string; nome: string; numero: string };
+  data: string;
+  processo: string;
+  modalidade: string;
+  ata: string;
+  empenho: string[];
+  solicitacao: string;
+  refs: string[];
+  vigencia: { inicio: string; fim: string } | null;
+  setor: string;
+  prazo: { texto: string; ate: string };
+  entrega: string;
+  itens: { descricao: string; un: string; quantidade: number; unitario: number; total: number; marca?: string }[];
+  total: number;
+  exigencias: string[];
+  conferir?: boolean;
+  cancelado?: boolean;
+  email?: { conversa: string; data: string; assunto: string; arquivo: string };
+}
+interface PedidosDados {
+  versao: number;
+  atualizadoEm: string;
+  pedidos: Pedido[];
+  lotes?: number;
+}
+type SituacaoItemId = 'a-pedir' | 'parcial' | 'esgotado' | 'vencida' | 'acima' | 'aguardando';
+interface Ligacao {
+  tipo: 'nota' | 'pedido';
+  numero?: number;
+  id?: string;
+  doc?: string;
+  data: string;
+  quantidade: number;
+  total: number;
+  pedido?: string;
+  coberta?: boolean;
+  situacao?: string;
+  pelaNota?: boolean;
+}
+interface LinhaCentral {
+  pedido: number;
+  faturado: number;
+  emAberto: number;
+  ligacoes: Ligacao[];
+  ganho: number;
+  falta: number;
+  saldo: number;
+  situacao: { id: SituacaoItemId; texto: string; pct: number; vencendo?: boolean };
+}
+interface ProcessoCentral {
+  v: { base: string | null; validoAte: string | null; dias: number | null; situacao: string; prorrogada?: boolean; pedido?: boolean };
+  itens: LinhaCentral[];
+  ganho: number;
+  pedidoValor: number;
+  faturado: number;
+  saldo: number;
+  emAbertoValor: number;
+  pct: number;
+  ultima: string;
+  diasSemPedido: number | null;
+  acima: number;
+}
+interface Central {
+  processos: Map<string, ProcessoCentral>;
+  notas: Map<
+    number,
+    { processos: string[]; ligados: number; itens: number; semProcesso: boolean; porCidade: boolean; pedido: string; repetidaDe: number | null; modo: string }
+  >;
+  pedidos: Map<
+    string,
+    {
+      processos: string[];
+      ligados: number;
+      notas: number[];
+      situacao: 'aberto' | 'atrasado' | 'faturado' | 'cancelado';
+      prazo?: string;
+      alemDasNotas?: boolean;
+      dias?: number | null;
+      /** a nota não cita o pedido: ligou pelo mesmo órgão e o mesmo valor */
+      pelaSoma?: boolean;
+    }
+  >;
+  repetidas: Map<number, number>;
+  /** data da última nota lida: depois dela, pedido sem nota não quer dizer atraso */
+  notasAte: string;
+}
+interface AvisoCentral {
+  nivel: 'alto' | 'medio' | 'info';
+  tipo: string;
+  processo?: string;
+  pedido?: string;
+  texto: string;
+  valor?: number;
+}
+interface Cofre<T> {
+  dados: T | null;
+  estado: EstadoCofre;
+  desbloquear: (senha: string) => Promise<void>;
+  trancar: () => void;
+}
+/** As duas listas cifradas da central (notas e pedidos) abrem juntas, com a mesma senha */
+interface Listas {
+  notas: Cofre<NotasDados>;
+  pedidos: Cofre<PedidosDados>;
+  desbloquear: (senha: string) => Promise<void>;
+  trancar: () => void;
 }
 
 const RELER_AGORA = 'https://github.com/agilcm/plataformaconfere/actions/workflows/pages.yml';
@@ -285,7 +401,7 @@ function comparar(a: string | number | null | undefined, b: string | number | nu
   return dir === 'asc' ? r : -r;
 }
 
-type Aba = 'inicial' | 'itens' | 'notas' | 'pasta';
+type Aba = 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'pasta';
 
 export default function LicitacoesAgil() {
   const [leitura, setLeitura] = useState<Leitura | null>(null);
@@ -293,6 +409,21 @@ export default function LicitacoesAgil() {
   const [erro, setErro] = useState('');
   const [aba, setAba] = useState<Aba>('inicial');
   const [processoItens, setProcessoItens] = useState('');
+  const [pedidoAberto, setPedidoAberto] = useState('');
+  const cofreNotas = useClientesCifrados<NotasDados>('notas');
+  const cofrePedidos = useClientesCifrados<PedidosDados>('pedidos');
+  const listas: Listas = {
+    notas: cofreNotas,
+    pedidos: cofrePedidos,
+    desbloquear: async (senha) => {
+      await cofreNotas.desbloquear(senha);
+      await cofrePedidos.desbloquear(senha);
+    },
+    trancar: () => {
+      cofreNotas.trancar();
+      cofrePedidos.trancar();
+    },
+  };
 
   const carregar = async () => {
     setErro('');
@@ -326,10 +457,29 @@ export default function LicitacoesAgil() {
     [processos],
   );
   const atencao = (leitura?.resultado.pendencias.length || 0) + (leitura?.resultado.ver?.arquivos || 0);
+  const notas = useMemo(() => cofreNotas.dados?.notas || [], [cofreNotas.dados]);
+  const pedidos = useMemo(() => cofrePedidos.dados?.pedidos || [], [cofrePedidos.dados]);
+  const central = useMemo(
+    () => (cofreNotas.dados ? (montarCentral(processos, notas, pedidos) as unknown as Central) : null),
+    [processos, notas, pedidos, cofreNotas.dados],
+  );
+  const avisos = useMemo(() => (central ? (avisosDaCentral(processos, central, notas, pedidos) as AvisoCentral[]) : []), [central, processos, notas, pedidos]);
+  const urgentes = avisos.filter((a) => a.nivel === 'alto').length;
+  const pedidosAbertos = central ? [...central.pedidos.values()].filter((s) => s.situacao === 'aberto' || s.situacao === 'atrasado').length : 0;
+  const verItens = (chave: string) => {
+    setProcessoItens(chave);
+    setAba('itens');
+  };
+  const verPedido = (id: string) => {
+    setPedidoAberto(id);
+    setAba('pedidos');
+  };
 
   const abas: [Aba, string, string, string | number | null][] = [
     ['inicial', 'Inicial', 'gavel', numeros.licitacoes],
+    ['acompanhamento', 'Acompanhamento', 'chart', urgentes || null],
     ['itens', 'Itens ganhos', 'box', numeros.itens],
+    ['pedidos', 'Pedidos', 'clock', pedidosAbertos || null],
     ['notas', 'Notas emitidas', 'receipt', null],
     ['pasta', 'Pasta do Drive', 'doc', atencao || null],
   ];
@@ -417,7 +567,13 @@ export default function LicitacoesAgil() {
                 {label}
                 {n != null && (
                   <span
-                    className={`px-2 py-0.5 rounded-full text-xs tabular-nums ${id === 'pasta' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600'}`}
+                    className={`px-2 py-0.5 rounded-full text-xs tabular-nums ${
+                      id === 'pasta' || id === 'pedidos'
+                        ? 'bg-amber-100 text-amber-900'
+                        : id === 'acompanhamento'
+                          ? 'bg-red-100 text-red-800'
+                          : 'bg-slate-100 text-slate-600'
+                    }`}
                   >
                     {typeof n === 'number' ? n.toLocaleString('pt-BR') : n}
                   </span>
@@ -427,17 +583,33 @@ export default function LicitacoesAgil() {
           </div>
 
           <div role="tabpanel" id={`painel-${aba}`} aria-labelledby={`aba-${aba}`} className="mt-4">
-            {aba === 'inicial' && (
-              <Inicial
+            {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} />}
+            {aba === 'acompanhamento' && (
+              <Acompanhamento
                 processos={processos}
-                verItens={(chave) => {
-                  setProcessoItens(chave);
-                  setAba('itens');
-                }}
+                central={central}
+                avisos={avisos}
+                listas={listas}
+                pedidos={pedidos}
+                verItens={verItens}
+                verPedido={verPedido}
               />
             )}
-            {aba === 'itens' && <ItensGanhos processos={processos} processo={processoItens} limparProcesso={() => setProcessoItens('')} />}
-            {aba === 'notas' && <NotasEmitidas />}
+            {aba === 'itens' && (
+              <ItensGanhos processos={processos} processo={processoItens} limparProcesso={() => setProcessoItens('')} central={central} listas={listas} />
+            )}
+            {aba === 'pedidos' && (
+              <Pedidos
+                pedidos={pedidos}
+                central={central}
+                listas={listas}
+                processos={processos}
+                aberto={pedidoAberto}
+                abrir={setPedidoAberto}
+                verItens={verItens}
+              />
+            )}
+            {aba === 'notas' && <NotasEmitidas listas={listas} central={central} processos={processos} />}
             {aba === 'pasta' && <PastaDrive leitura={leitura} recarregar={carregar} />}
           </div>
 
@@ -459,7 +631,7 @@ export default function LicitacoesAgil() {
 
 // ---------------------------------------------------------------- Inicial
 
-function Inicial({ processos, verItens }: { processos: Processo[]; verItens: (chave: string) => void }) {
+function Inicial({ processos, verItens, central }: { processos: Processo[]; verItens: (chave: string) => void; central: Central | null }) {
   const [busca, setBusca] = useState('');
   const [situacao, setSituacao] = useState<'' | Situacao>('');
   const [orgao, setOrgao] = useState('');
@@ -598,7 +770,7 @@ function Inicial({ processos, verItens }: { processos: Processo[]; verItens: (ch
                   {abrir && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
                       <td colSpan={9} className="px-4 pb-4 pt-1">
-                        <Detalhe p={p} verItens={() => verItens(p.chave)} />
+                        <Detalhe p={p} verItens={() => verItens(p.chave)} c={central?.processos.get(p.chave) || null} />
                       </td>
                     </tr>
                   )}
@@ -626,8 +798,8 @@ function Inicial({ processos, verItens }: { processos: Processo[]; verItens: (ch
   );
 }
 
-function Detalhe({ p, verItens }: { p: Processo; verItens: () => void }) {
-  const v = vigencia(p);
+function Detalhe({ p, verItens, c }: { p: Processo; verItens: () => void; c: ProcessoCentral | null }) {
+  const v = c?.v || vigencia(p);
   const link = 'font-semibold text-[#0369B3] underline';
   return (
     <div className="grid gap-3 lg:grid-cols-[1fr_auto] text-[15px]">
@@ -638,7 +810,12 @@ function Detalhe({ p, verItens }: { p: Processo; verItens: () => void }) {
             p.modalidade && editalDe(p),
             p.dataHomologacao && `Homologação: ${dataBR(p.dataHomologacao)}`,
             p.dataAdjudicacao && `Adjudicação: ${dataBR(p.dataAdjudicacao)}`,
-            p.situacao === 'homologado' && textoVigencia(v),
+            p.situacao === 'homologado' &&
+              (c?.v.prorrogada
+                ? `Prorrogada até ${dataBR(c.v.validoAte || '')}`
+                : c?.v.pedido
+                  ? `Válida até ${dataBR(c.v.validoAte || '')} (vigência do pedido)`
+                  : textoVigencia(v)),
             `${p.itens.length} ${p.itens.length === 1 ? 'item' : 'itens'}`,
           ]
             .filter(Boolean)
@@ -647,6 +824,21 @@ function Detalhe({ p, verItens }: { p: Processo; verItens: () => void }) {
             <strong className="block text-amber-800">A soma dos itens ({moeda(p.somaItens)}) não bate com o total do termo: confira.</strong>
           )}
         </p>
+        {c && p.situacao === 'homologado' && (
+          <div className="mt-2 max-w-xl">
+            <BarraPct pct={c.pct} />
+            <p className="mt-1 text-sm text-slate-700">
+              Pedido <strong>{moeda(c.pedidoValor)}</strong> de {moeda(c.ganho)} ({c.pct}%) · falta pedir <strong>{moeda(c.saldo)}</strong>
+              {c.ultima && <> · último pedido ou nota em {dataBR(c.ultima)}</>}
+              {c.acima > 0 && (
+                <strong className="text-red-700">
+                  {' '}
+                  · {c.acima} {c.acima === 1 ? 'item acima' : 'itens acima'} do ganho
+                </strong>
+              )}
+            </p>
+          </div>
+        )}
         <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {p.termos.map((t) =>
             t.link ? (
@@ -709,14 +901,31 @@ function Detalhe({ p, verItens }: { p: Processo; verItens: () => void }) {
 
 const POR_PAGINA = 300;
 
-function ItensGanhos({ processos, processo, limparProcesso }: { processos: Processo[]; processo: string; limparProcesso: () => void }) {
+function ItensGanhos({
+  processos,
+  processo,
+  limparProcesso,
+  central,
+  listas,
+}: {
+  processos: Processo[];
+  processo: string;
+  limparProcesso: () => void;
+  central: Central | null;
+  listas: Listas;
+}) {
   const [busca, setBusca] = useState('');
   const [situacao, setSituacao] = useState<'' | Situacao>('');
   const [orgao, setOrgao] = useState('');
+  const [doItem, setDoItem] = useState('');
+  const [aberto, setAberto] = useState('');
   const [limite, setLimite] = useState(POR_PAGINA);
   const { ordem, ordenar } = useOrdem('pregao');
 
-  const linhas = useMemo(() => processos.flatMap((p) => p.itens.map((it, i) => ({ p, it, k: `${p.chave}#${i}` }))), [processos]);
+  const linhas = useMemo(
+    () => processos.flatMap((p) => p.itens.map((it, i) => ({ p, it, k: `${p.chave}#${i}`, c: central?.processos.get(p.chave)?.itens[i] || null }))),
+    [processos, central],
+  );
   const orgaos = useMemo(() => [...new Set(processos.map((p) => p.orgao))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [processos]);
   const doProcesso = processo ? processos.find((p) => p.chave === processo) : null;
   const base = useMemo(
@@ -729,6 +938,11 @@ function ItensGanhos({ processos, processo, limparProcesso }: { processos: Proce
       ),
     [linhas, processo, orgao, busca],
   );
+  const porSituacaoItem = useMemo(() => {
+    const n: Record<string, number> = {};
+    for (const { c } of base) if (c) n[c.situacao.id] = (n[c.situacao.id] || 0) + 1;
+    return n;
+  }, [base]);
   const contagem = useMemo(
     () => ({
       todos: base.length,
@@ -748,19 +962,43 @@ function ItensGanhos({ processos, processo, limparProcesso }: { processos: Proce
       quantidade: ({ it }) => it.quantidade,
       unitario: ({ it }) => it.unitario,
       total: ({ it }) => it.subtotal,
+      pedido: ({ c }) => c?.pedido ?? null,
+      falta: ({ c }) => c?.falta ?? null,
+      situacaoItem: ({ c }) => (c ? `${SITUACOES_ITEM.findIndex(([id]) => id === c.situacao.id)}-${String(100 - c.situacao.pct).padStart(3, '0')}` : null),
     };
     const f = valor[ordem.col] || valor.pregao;
-    return base.filter(({ p }) => !situacao || p.situacao === situacao).sort((a, b) => comparar(f(a), f(b), ordem.dir) || a.k.localeCompare(b.k));
-  }, [base, situacao, ordem]);
-  useEffect(() => setLimite(POR_PAGINA), [busca, situacao, orgao, processo]);
+    return base
+      .filter(({ p, c }) => (!situacao || p.situacao === situacao) && (!doItem || c?.situacao.id === doItem))
+      .sort((a, b) => comparar(f(a), f(b), ordem.dir) || a.k.localeCompare(b.k));
+  }, [base, situacao, doItem, ordem]);
+  useEffect(() => setLimite(POR_PAGINA), [busca, situacao, orgao, processo, doItem]);
+  const travado = !central && (listas.notas.estado === 'bloqueado' || listas.notas.estado === 'senha');
 
   return (
     <section aria-label="Itens ganhos">
       <div className="flex flex-wrap items-center gap-3">
         <FiltroSituacao valor={situacao} mudar={setSituacao} contagem={contagem} />
         <Opcoes valor={orgao} mudar={setOrgao} rotulo="Órgão" todos="Todos os órgãos" opcoes={orgaos} />
+        {central && (
+          <label>
+            <span className="sr-only">Situação do item</span>
+            <select value={doItem} onChange={(e) => setDoItem(e.target.value)} className={seletor}>
+              <option value="">Toda situação do item</option>
+              {SITUACOES_ITEM.filter(([id]) => porSituacaoItem[id]).map(([id, nome]) => (
+                <option key={id} value={id}>
+                  {nome} · {porSituacaoItem[id]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por item, marca, órgão ou processo" />
       </div>
+      {travado && (
+        <div className="mt-4">
+          <Cadeado estado={listas.notas.estado} desbloquear={listas.desbloquear} oQue="PEDIDO, Falta Pedir e SITUAÇÃO (saem das notas e dos pedidos)" />
+        </div>
+      )}
       {doProcesso && (
         <p className="mt-3 inline-flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-[#0478CA]/10 text-[15px] text-[#0F2053]">
           Só o processo <strong>{rotuloProcesso(doProcesso.processo)}</strong> · {doProcesso.orgao}
@@ -798,48 +1036,91 @@ function ItensGanhos({ processos, processo, limparProcesso }: { processos: Proce
               <Cabecalho id="total" ordem={ordem} ordenar={ordenar} direita justo>
                 Total
               </Cabecalho>
-              <th scope="col" title="Coluna a definir" className="px-2 py-3 font-semibold align-bottom bg-slate-100/80 text-slate-500">
-                PEDIDO<span aria-hidden="true">*</span>
-              </th>
-              <th scope="col" title="Coluna a definir" className="px-2 py-3 font-semibold align-bottom bg-slate-100/80 text-slate-500">
-                Falta Pedir<span aria-hidden="true">*</span>
-              </th>
-              <th scope="col" title="Coluna a definir" className="px-2 py-3 font-semibold align-bottom bg-slate-100/80 text-slate-500">
-                SITUAÇÃO<span aria-hidden="true">*</span>
-              </th>
+              <Cabecalho
+                id="pedido"
+                ordem={ordem}
+                ordenar={ordenar}
+                direita
+                justo
+                dica="Quantidade já pedida: pedidos lidos do e-mail mais as notas sem pedido lido"
+              >
+                PEDIDO
+              </Cabecalho>
+              <Cabecalho id="falta" ordem={ordem} ordenar={ordenar} direita justo dica="Quantidade ganha menos a pedida (e o saldo em reais)">
+                Falta Pedir
+              </Cabecalho>
+              <Cabecalho id="situacaoItem" ordem={ordem} ordenar={ordenar} justo>
+                SITUAÇÃO
+              </Cabecalho>
             </tr>
           </thead>
           <tbody>
-            {lista.slice(0, limite).map(({ p, it, k }) => (
-              <tr key={k} className="border-b border-slate-100 align-top hover:bg-slate-50">
-                <td className="px-2 py-3 whitespace-nowrap">
-                  <span className="font-bold text-[#0F2053] tabular-nums">{rotuloProcesso(p.processo)}</span>
-                  <span className="block">
-                    <SituacaoSelo s={p.situacao} pequeno />
-                  </span>
-                </td>
-                <td className="px-2 py-3 min-w-[8.5rem]">{p.orgao}</td>
-                <td className="px-2 py-3 text-[13px] tabular-nums whitespace-nowrap">{p.cnpjOrgao || <span className="text-slate-400">—</span>}</td>
-                <td className="px-2 py-3 tabular-nums whitespace-nowrap">{dataBR(p.dataPregao || '') || <span className="text-slate-400">—</span>}</td>
-                <td className="px-2 py-3 min-w-[13rem] [overflow-wrap:anywhere]">
-                  {it.lote != null && it.lote !== '' && <span className="text-xs font-semibold text-slate-500">Lote {it.lote} · </span>}
-                  <TextoCurto texto={it.descricao} />
-                  {(it.marca || it.modelo) && (
-                    <span className="block text-slate-500">
-                      {[it.marca && `Marca: ${it.marca}`, it.modelo && `Modelo: ${it.modelo}`].filter(Boolean).join(' · ')}
+            {lista.slice(0, limite).map(({ p, it, k, c }) => (
+              <Fragment key={k}>
+                <tr className={`border-b border-slate-100 align-top ${aberto === k ? 'bg-[#0478CA]/5' : 'hover:bg-slate-50'}`}>
+                  <td className="px-2 py-3 whitespace-nowrap">
+                    <span className="font-bold text-[#0F2053] tabular-nums">{rotuloProcesso(p.processo)}</span>
+                    <span className="block">
+                      <SituacaoSelo s={p.situacao} pequeno />
                     </span>
-                  )}
-                  {it.conferir && <span className="block text-amber-800 font-semibold">Quantidade × unitário não bate com o total</span>}
-                </td>
-                <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
-                  {qtd(it.quantidade)} {it.medida}
-                </td>
-                <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">{moeda(it.unitario)}</td>
-                <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap font-semibold">{moeda(it.subtotal)}</td>
-                <td className="px-2 py-3 text-slate-400 bg-slate-50">—</td>
-                <td className="px-2 py-3 text-slate-400 bg-slate-50">—</td>
-                <td className="px-2 py-3 text-slate-400 bg-slate-50">—</td>
-              </tr>
+                  </td>
+                  <td className="px-2 py-3 min-w-[8.5rem]">{p.orgao}</td>
+                  <td className="px-2 py-3 text-[13px] tabular-nums whitespace-nowrap">{p.cnpjOrgao || <span className="text-slate-400">—</span>}</td>
+                  <td className="px-2 py-3 tabular-nums whitespace-nowrap">{dataBR(p.dataPregao || '') || <span className="text-slate-400">—</span>}</td>
+                  <td className="px-2 py-3 min-w-[13rem] [overflow-wrap:anywhere]">
+                    {it.lote != null && it.lote !== '' && <span className="text-xs font-semibold text-slate-500">Lote {it.lote} · </span>}
+                    <TextoCurto texto={it.descricao} />
+                    {(it.marca || it.modelo) && (
+                      <span className="block text-slate-500">
+                        {[it.marca && `Marca: ${it.marca}`, it.modelo && `Modelo: ${it.modelo}`].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
+                    {it.conferir && <span className="block text-amber-800 font-semibold">Quantidade × unitário não bate com o total</span>}
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
+                    {qtd(it.quantidade)} {it.medida}
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">{moeda(it.unitario)}</td>
+                  <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap font-semibold">{moeda(it.subtotal)}</td>
+                  <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
+                    {c ? (
+                      c.ligacoes.length ? (
+                        <button
+                          type="button"
+                          onClick={() => setAberto(aberto === k ? '' : k)}
+                          aria-expanded={aberto === k}
+                          title="Ver os pedidos e as notas deste item"
+                          className="font-semibold text-[#0369B3] underline decoration-dotted underline-offset-4 cursor-pointer"
+                        >
+                          {qtd(c.pedido)}
+                        </button>
+                      ) : (
+                        <span className="text-slate-500">0</span>
+                      )
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
+                    {c ? (
+                      <>
+                        {qtd(c.falta)}
+                        {c.saldo > 0.009 && <span className="block text-xs text-slate-500">{moeda(c.saldo)}</span>}
+                      </>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
+                  <td className="px-2 py-3 min-w-[7.5rem]">{c ? <SituacaoItemSelo s={c.situacao} /> : <span className="text-slate-400">—</span>}</td>
+                </tr>
+                {aberto === k && c && (
+                  <tr className="border-b border-slate-200 bg-[#0478CA]/5">
+                    <td colSpan={11} className="px-4 pb-3 pt-1">
+                      <Ligacoes c={c} medida={it.medida} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
           {lista.length > 0 && (
@@ -865,7 +1146,10 @@ function ItensGanhos({ processos, processo, limparProcesso }: { processos: Proce
           Mostrar mais {Math.min(POR_PAGINA, lista.length - limite)} de {(lista.length - limite).toLocaleString('pt-BR')} restantes
         </button>
       )}
-      <p className="mt-2 text-sm text-slate-500">* PEDIDO, Falta Pedir e SITUAÇÃO ficam vazios até combinarmos como serão preenchidos.</p>
+      <p className="mt-2 text-sm text-slate-500">
+        PEDIDO soma os pedidos lidos do e-mail e as notas emitidas sem pedido lido, ligados ao item pelo órgão, pelo preço e pela descrição. Falta Pedir é a
+        quantidade ganha menos a pedida. Clique no número do PEDIDO para ver de onde ele veio.
+      </p>
     </section>
   );
 }
@@ -884,8 +1168,11 @@ const referencia = (n: Nota) =>
     .filter(Boolean)
     .join(' · ');
 
-function NotasEmitidas() {
-  const { dados, estado, desbloquear, trancar } = useClientesCifrados<NotasDados>('notas');
+function NotasEmitidas({ listas, central, processos }: { listas: Listas; central: Central | null; processos: Processo[] }) {
+  const { dados, estado } = listas.notas;
+  const { desbloquear, trancar } = listas;
+  const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
+  const [ligacao, setLigacao] = useState('');
   const [busca, setBusca] = useState('');
   const [orgao, setOrgao] = useState('');
   const [ano, setAno] = useState('');
@@ -908,10 +1195,14 @@ function NotasEmitidas() {
         (n) =>
           (!orgao || n.orgao === orgao) &&
           (!ano || (n.emissao || '').startsWith(ano)) &&
+          (!ligacao ||
+            (ligacao === 'com' && !!central?.notas.get(n.numero)?.processos.length) ||
+            (ligacao === 'sem' && !!central?.notas.get(n.numero)?.semProcesso) ||
+            (ligacao === 'repetida' && !!central?.notas.get(n.numero)?.repetidaDe)) &&
           contem(`${n.numero} ${n.orgao} ${n.cnpj} ${n.municipio} ${referencia(n)} ${n.itens.map((i) => i.descricao).join(' ')}`, busca),
       )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir));
-  }, [notas, orgao, ano, busca, ordem]);
+  }, [notas, orgao, ano, busca, ordem, ligacao, central]);
 
   if (estado === 'bloqueado' || estado === 'senha') return <Cadeado estado={estado} desbloquear={desbloquear} oQue="A lista de notas emitidas" />;
   if (estado === 'abrindo') return <p className={`${cartao} text-slate-600 animate-pulse`}>Abrindo as notas…</p>;
@@ -929,6 +1220,17 @@ function NotasEmitidas() {
       <div className="flex flex-wrap items-center gap-3">
         <Opcoes valor={orgao} mudar={setOrgao} rotulo="Órgão" todos="Todos os órgãos" opcoes={orgaos} />
         <Opcoes valor={ano} mudar={setAno} rotulo="Ano de emissão" todos="Todos os anos" opcoes={anos} />
+        {central && (
+          <label>
+            <span className="sr-only">Ligação com os processos</span>
+            <select value={ligacao} onChange={(e) => setLigacao(e.target.value)} className={seletor}>
+              <option value="">Com e sem processo</option>
+              <option value="com">Ligadas a um processo</option>
+              <option value="sem">Sem processo na pasta</option>
+              <option value="repetida">Repetidas (conferir)</option>
+            </select>
+          </label>
+        )}
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por número, órgão, CNPJ, empenho, processo ou produto" />
         <button type="button" onClick={trancar} className={`${botao} !py-2 border-2 border-slate-200 text-slate-700 hover:border-[#0478CA]`}>
           <Icon name="shield" className="w-5 h-5" /> Trancar
@@ -965,6 +1267,9 @@ function NotasEmitidas() {
                 Valor total
               </Cabecalho>
               <th scope="col" className="p-3 font-semibold">
+                Processo
+              </th>
+              <th scope="col" className="p-3 font-semibold">
                 Referência na nota
               </th>
             </tr>
@@ -995,11 +1300,14 @@ function NotasEmitidas() {
                       <span className="block text-xs text-slate-500">{n.municipio}</span>
                     </td>
                     <td className="p-3 text-right tabular-nums whitespace-nowrap font-bold text-[#0F2053]">{moeda(n.total)}</td>
+                    <td className="p-3 min-w-[9rem]">
+                      <ProcessoDaNota info={central?.notas.get(n.numero)} porChave={porChave} />
+                    </td>
                     <td className="p-3 text-slate-600 min-w-[16rem]">{referencia(n) || <span className="text-slate-400">—</span>}</td>
                   </tr>
                   {abrir && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
-                      <td colSpan={6} className="px-4 pb-4 pt-1">
+                      <td colSpan={7} className="px-4 pb-4 pt-1">
                         <table className="w-full text-sm">
                           <thead>
                             <tr className="text-left text-slate-500">
@@ -1040,12 +1348,650 @@ function NotasEmitidas() {
                   {lista.length} {lista.length === 1 ? 'nota' : 'notas'}
                 </td>
                 <td className="p-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista, (n) => n.total))}</td>
-                <td />
+                <td colSpan={2} />
               </tr>
             </tfoot>
           )}
         </table>
         {!lista.length && <p className="p-6 text-center text-slate-600">Nenhuma nota com esse filtro.</p>}
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- Central: peças comuns
+
+/** A exigência sem os números de um pedido: "Na nota: processo 426/2025, Pregão 52/2025 e nº da OF 50756" → "Na nota: processo, pregão e nº da OF" */
+function geral(e: string) {
+  if (!/^Na nota: /.test(e)) return e;
+  return e.replace(/\b(processo|preg[ãa]o|ata|empenho)\s+[\d./-]+/gi, (_, w: string) => w.toLowerCase()).replace(/(nº\s+d[ao]\s+\S+)\s+[\d./-]+/gi, '$1');
+}
+
+const CORES_ITEM: Record<SituacaoItemId, string> = {
+  'a-pedir': 'bg-sky-100 text-sky-900',
+  parcial: 'bg-indigo-100 text-indigo-900',
+  esgotado: 'bg-emerald-100 text-emerald-800',
+  vencida: 'bg-slate-200 text-slate-700',
+  acima: 'bg-red-100 text-red-800',
+  aguardando: 'bg-amber-100 text-amber-900',
+};
+
+function SituacaoItemSelo({ s }: { s: LinhaCentral['situacao'] }) {
+  return (
+    <span className={`inline-block px-2 py-0.5 rounded-lg text-xs font-bold leading-snug ${CORES_ITEM[s.id]} ${s.vencendo ? 'ring-2 ring-amber-400' : ''}`}>
+      {s.texto}
+    </span>
+  );
+}
+
+function BarraPct({ pct }: { pct: number }) {
+  const v = Math.max(0, Math.min(100, pct));
+  return (
+    <span className="block h-2 rounded-full bg-slate-200 overflow-hidden" role="img" aria-label={`${v}% pedido`}>
+      <span className={`block h-full rounded-full ${v >= 100 ? 'bg-emerald-500' : 'bg-[#0478CA]'}`} style={{ width: `${v}%` }} />
+    </span>
+  );
+}
+
+/** De onde veio o PEDIDO de um item: os pedidos lidos e as notas */
+function Ligacoes({ c, medida }: { c: LinhaCentral; medida?: string }) {
+  return (
+    <div className="text-sm">
+      <p className="font-semibold text-[#0F2053]">
+        Ganho {qtd(c.ganho)} {medida} · pedido {qtd(c.pedido)} · entregue em nota {qtd(c.faturado)}
+        {c.emAberto > 0 && <> · em aberto {qtd(c.emAberto)}</>}
+      </p>
+      <ul className="mt-1 space-y-0.5">
+        {c.ligacoes.map((l, i) => (
+          <li key={i} className="tabular-nums text-slate-700">
+            {dataBR(l.data)} ·{' '}
+            {l.tipo === 'pedido' ? (
+              <>
+                <strong>{l.doc}</strong> (pedido
+                {l.situacao === 'faturado'
+                  ? ', já com nota'
+                  : l.situacao === 'atrasado'
+                    ? ', atrasado'
+                    : l.situacao === 'cancelado'
+                      ? ', cancelado'
+                      : ', em aberto'}
+                )
+              </>
+            ) : (
+              <>
+                <strong>Nota {l.numero}</strong>
+                {l.coberta ? ' (do pedido acima: não soma de novo)' : l.pelaNota ? ' (ligada pelo valor total da nota)' : ''}
+              </>
+            )}{' '}
+            · {qtd(l.quantidade)} {medida} · {moeda(l.total)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ProcessoDaNota({ info, porChave }: { info?: Central['notas'] extends Map<number, infer V> ? V : never; porChave: Map<string, Processo> }) {
+  if (!info) return <span className="text-slate-400">—</span>;
+  if (info.repetidaDe) return <span className="text-amber-800 font-semibold">Igual à nota {info.repetidaDe}: conferir se foi cancelada</span>;
+  if (info.semProcesso) return <span className="text-slate-500">Sem processo na pasta</span>;
+  return (
+    <span className="block">
+      {info.processos.map((k) => {
+        const p = porChave.get(k);
+        return (
+          <span key={k} className="block">
+            <strong className="text-[#0F2053] tabular-nums">{p ? rotuloProcesso(p.processo) : k}</strong>
+          </span>
+        );
+      })}
+      {info.ligados < info.itens && (
+        <span className="block text-xs text-slate-500">
+          {info.ligados} de {info.itens} itens ligados
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Quando as listas da central estão trancadas (o login abre sozinho; aqui é só a reserva) */
+function ListasTrancadas({ listas, oQue }: { listas: Listas; oQue: string }) {
+  const { estado } = listas.notas;
+  if (estado === 'bloqueado' || estado === 'senha') return <Cadeado estado={estado} desbloquear={listas.desbloquear} oQue={oQue} />;
+  if (estado === 'abrindo') return <p className={`${cartao} text-slate-600 animate-pulse`}>Abrindo as notas e os pedidos…</p>;
+  if (estado === 'sem')
+    return (
+      <p className={`${cartao} text-[15px] text-slate-700`}>
+        As notas emitidas ainda não foram publicadas no site. Sem elas não dá para calcular o acompanhamento.
+      </p>
+    );
+  return <p className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800">Não consegui abrir as notas agora. Tente de novo.</p>;
+}
+
+// ---------------------------------------------------------------- Acompanhamento
+
+const NIVEIS: Record<AvisoCentral['nivel'], [string, string]> = {
+  alto: ['Urgente', 'border-red-500 bg-red-50/60'],
+  medio: ['Atenção', 'border-amber-400 bg-amber-50/60'],
+  info: ['Para saber', 'border-slate-300 bg-white'],
+};
+
+function Acompanhamento({
+  processos,
+  central,
+  avisos,
+  listas,
+  pedidos,
+  verItens,
+  verPedido,
+}: {
+  processos: Processo[];
+  central: Central | null;
+  avisos: AvisoCentral[];
+  listas: Listas;
+  pedidos: Pedido[];
+  verItens: (chave: string) => void;
+  verPedido: (id: string) => void;
+}) {
+  const [todos, setTodos] = useState(false);
+  const { ordem, ordenar } = useOrdem('validade', 'asc');
+  const valendo = useMemo(
+    () =>
+      central
+        ? processos
+            .map((p) => ({ p, c: central.processos.get(p.chave) as ProcessoCentral }))
+            .filter(({ p, c }) => p.situacao === 'homologado' && c && c.v.situacao !== 'vencido' && c.v.situacao !== 'sem-data')
+        : [],
+    [central, processos],
+  );
+  const lista = useMemo(() => {
+    type L = (typeof valendo)[number];
+    const valor: Record<string, (l: L) => string | number | null> = {
+      processo: ({ p }) => `${p.processo.ano}-${pad3(String(p.processo.numero)).padStart(8, '0')}`,
+      orgao: ({ p }) => p.orgao,
+      validade: ({ c }) => c.v.validoAte,
+      ganho: ({ c }) => c.ganho,
+      pct: ({ c }) => c.pct,
+      saldo: ({ c }) => c.saldo,
+      ultima: ({ c }) => c.ultima,
+    };
+    const f = valor[ordem.col] || valor.validade;
+    return [...valendo].sort((a, b) => comparar(f(a), f(b), ordem.dir));
+  }, [valendo, ordem]);
+  const exigencias = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    for (const pd of pedidos) {
+      if (!pd.exigencias?.length) continue;
+      const k = pd.orgao || pd.cnpj;
+      const s = m.get(k) || new Set<string>();
+      // a regra do órgão, sem os números de cada pedido ("processo 426/2025, Pregão 52/2025 e nº da OF 50756")
+      pd.exigencias.forEach((e) => s.add(geral(e)));
+      m.set(k, s);
+    }
+    // "Incluir na nota: a, b" e "Incluir na nota: a, b, c" viram uma linha só, com tudo
+    const juntar = (lista: string[]) => {
+      const pedir = lista.filter((e) => e.startsWith('Incluir na nota: '));
+      if (pedir.length < 2) return lista;
+      const todos = [...new Set(pedir.flatMap((e) => e.slice('Incluir na nota: '.length).split(', ')))];
+      // "secretaria" e "secretaria de educação": fica o geral (a secretaria muda de um pedido para outro)
+      const campos = todos.filter((c) => !todos.some((o) => o !== c && c.startsWith(`${o} `)));
+      return [`Incluir na nota: ${campos.join(', ')}`, ...lista.filter((e) => !e.startsWith('Incluir na nota: '))];
+    };
+    return [...m].map(([o, s]) => [o, juntar([...s])] as const).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+  }, [pedidos]);
+
+  if (!central) return <ListasTrancadas listas={listas} oQue="O acompanhamento (sai das notas e dos pedidos)" />;
+  const todasValendo = valendo.reduce((s, { c }) => s + c.ganho, 0);
+  const pedidoValendo = valendo.reduce((s, { c }) => s + c.pedidoValor, 0);
+  const saldoValendo = valendo.reduce((s, { c }) => s + c.saldo, 0);
+  const venceuSemPedir = processos.reduce((s, p) => {
+    const c = central.processos.get(p.chave);
+    return c && c.v.situacao === 'vencido' ? s + c.saldo : s;
+  }, 0);
+  const abertos = pedidos.filter((pd) => ['aberto', 'atrasado'].includes(central.pedidos.get(pd.id)?.situacao || ''));
+  const mostrar = todos ? avisos : avisos.slice(0, 12);
+
+  return (
+    <section aria-label="Acompanhamento" className="space-y-6">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        {(
+          [
+            ['Atas valendo', `${valendo.length} · ${moeda(todasValendo)}`, ''],
+            ['Já pedido nelas', `${moeda(pedidoValendo)} (${todasValendo > 0 ? Math.round((pedidoValendo / todasValendo) * 100) : 0}%)`, ''],
+            ['Falta pedir nelas', moeda(saldoValendo), 'text-[#0369B3]'],
+            ['Pedidos sem nota', `${abertos.length} · ${moeda(abertos.reduce((s, pd) => s + (pd.total || 0), 0))}`, abertos.length ? 'text-amber-800' : ''],
+            ['Venceu sem pedir', moeda(venceuSemPedir), 'text-slate-600'],
+          ] as const
+        ).map(([k, v, cor]) => (
+          <div key={k} className="p-4 rounded-2xl bg-white border border-slate-200">
+            <p className="text-sm text-slate-500">{k}</p>
+            <p className={`mt-1 text-lg xl:text-xl font-bold tabular-nums whitespace-nowrap ${cor || 'text-[#0F2053]'}`}>{v}</p>
+          </div>
+        ))}
+      </div>
+
+      <div>
+        <h2 className="text-lg font-bold text-[#0F2053]">Avisos</h2>
+        {!avisos.length && <p className={`${cartao} mt-2 text-slate-600`}>Nada pedindo atenção agora.</p>}
+        <ul className="mt-2 space-y-2">
+          {mostrar.map((a, i) => (
+            <li key={i} className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 rounded-xl border-l-4 border border-slate-200 ${NIVEIS[a.nivel][1]}`}>
+              <span className="text-xs font-bold uppercase tracking-wide text-slate-500 w-20 shrink-0">{NIVEIS[a.nivel][0]}</span>
+              <span className="flex-1 min-w-[14rem] text-[15px] text-slate-800">{a.texto}</span>
+              {a.valor ? <span className="tabular-nums font-semibold text-[#0F2053]">{moeda(a.valor)}</span> : null}
+              {a.processo && (
+                <button type="button" onClick={() => verItens(a.processo as string)} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
+                  Ver os itens
+                </button>
+              )}
+              {a.pedido && (
+                <button type="button" onClick={() => verPedido(a.pedido as string)} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
+                  Ver o pedido
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        {avisos.length > 12 && (
+          <button
+            type="button"
+            onClick={() => setTodos((v) => !v)}
+            className={`${botao} mt-2 !py-2 border-2 border-slate-200 text-[#0F2053] hover:border-[#0478CA]`}
+          >
+            {todos ? 'Mostrar só os 12 primeiros' : `Mostrar os ${avisos.length} avisos`}
+          </button>
+        )}
+      </div>
+
+      <div>
+        <h2 className="text-lg font-bold text-[#0F2053]">Atas valendo</h2>
+        <div className="mt-2 overflow-x-auto rounded-2xl bg-white border border-slate-200">
+          <table className="w-full min-w-[60rem] text-sm">
+            <thead>
+              <tr className="text-left text-slate-500 border-b border-slate-200 bg-slate-50/70">
+                <Cabecalho id="processo" ordem={ordem} ordenar={ordenar}>
+                  Processo
+                </Cabecalho>
+                <Cabecalho id="orgao" ordem={ordem} ordenar={ordenar}>
+                  Órgão
+                </Cabecalho>
+                <Cabecalho id="validade" ordem={ordem} ordenar={ordenar}>
+                  Validade
+                </Cabecalho>
+                <Cabecalho id="ganho" ordem={ordem} ordenar={ordenar} direita>
+                  Ganho
+                </Cabecalho>
+                <Cabecalho id="pct" ordem={ordem} ordenar={ordenar}>
+                  Pedido
+                </Cabecalho>
+                <Cabecalho id="saldo" ordem={ordem} ordenar={ordenar} direita>
+                  Falta pedir
+                </Cabecalho>
+                <Cabecalho id="ultima" ordem={ordem} ordenar={ordenar}>
+                  Último movimento
+                </Cabecalho>
+                <th scope="col" className="p-3">
+                  <span className="sr-only">Ações</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {lista.map(({ p, c }) => (
+                <tr key={p.chave} className="border-b border-slate-100 align-top hover:bg-slate-50">
+                  <td className="p-3 font-bold text-[#0F2053] tabular-nums whitespace-nowrap">{rotuloProcesso(p.processo)}</td>
+                  <td className="p-3 min-w-[12rem]">{p.orgao}</td>
+                  <td className={`p-3 tabular-nums whitespace-nowrap ${c.v.situacao === 'vencendo' ? 'text-amber-800 font-bold' : ''}`}>
+                    {dataBR(c.v.validoAte || '')}
+                    <span className="block text-xs text-slate-500">
+                      {c.v.dias} {c.v.dias === 1 ? 'dia' : 'dias'}
+                      {c.v.prorrogada ? ' · prorrogada' : ''}
+                    </span>
+                  </td>
+                  <td className="p-3 text-right tabular-nums whitespace-nowrap">{moeda(c.ganho)}</td>
+                  <td className="p-3 min-w-[10rem]">
+                    <BarraPct pct={c.pct} />
+                    <span className="block mt-1 text-xs tabular-nums text-slate-600">
+                      {moeda(c.pedidoValor)} · {c.pct}%
+                    </span>
+                  </td>
+                  <td className="p-3 text-right tabular-nums whitespace-nowrap font-semibold text-[#0369B3]">{moeda(c.saldo)}</td>
+                  <td className="p-3 tabular-nums whitespace-nowrap">
+                    {c.ultima ? dataBR(c.ultima) : <span className="text-slate-400">nenhum</span>}
+                    {c.diasSemPedido != null && <span className="block text-xs text-slate-500">há {c.diasSemPedido} dias</span>}
+                  </td>
+                  <td className="p-3">
+                    <button
+                      type="button"
+                      onClick={() => verItens(p.chave)}
+                      className="text-sm font-bold text-[#0369B3] underline cursor-pointer whitespace-nowrap"
+                    >
+                      Itens
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!lista.length && <p className="p-6 text-center text-slate-600">Nenhuma ata valendo.</p>}
+        </div>
+      </div>
+
+      <div>
+        <h2 className="text-lg font-bold text-[#0F2053]">O que cada órgão pede na nota</h2>
+        {exigencias.length ? (
+          <ul className="mt-2 grid gap-2 md:grid-cols-2">
+            {exigencias.map(([orgao, lista]) => (
+              <li key={orgao} className={cartao}>
+                <p className="font-bold text-[#0F2053]">{orgao}</p>
+                <ul className="mt-1 list-disc pl-5 text-[15px] text-slate-700 space-y-0.5">
+                  {[...lista].map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={`${cartao} mt-2 text-slate-600`}>Aparece aqui quando os pedidos do e-mail forem lidos.</p>
+        )}
+      </div>
+
+      <p className="text-sm text-slate-500">
+        Como a central calcula: cada item de nota e de pedido é ligado ao item ganho pelo órgão (CNPJ ou cidade), pelo preço (inclusive caixa e fardo), pela
+        descrição e pelo processo citado. Notas iguais com o mesmo empenho contam uma vez só. A validade é de um ano a partir da homologação ou, quando o pedido
+        traz a "Vigência Final", a data dele (mais de 60 dias além de um ano conta como prorrogada).
+      </p>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- Pedidos
+
+const SITUACAO_PEDIDO: Record<string, [string, string]> = {
+  aberto: ['Em aberto', 'bg-sky-100 text-sky-900'],
+  atrasado: ['Atrasado', 'bg-red-100 text-red-800'],
+  faturado: ['Com nota', 'bg-emerald-100 text-emerald-800'],
+  cancelado: ['Cancelado', 'bg-slate-200 text-slate-700'],
+};
+
+function Pedidos({
+  pedidos,
+  central,
+  listas,
+  processos,
+  aberto,
+  abrir,
+  verItens,
+}: {
+  pedidos: Pedido[];
+  central: Central | null;
+  listas: Listas;
+  processos: Processo[];
+  aberto: string;
+  abrir: (id: string) => void;
+  verItens: (chave: string) => void;
+}) {
+  const [busca, setBusca] = useState('');
+  const [orgao, setOrgao] = useState('');
+  const [situacao, setSituacao] = useState('');
+  const { ordem, ordenar } = useOrdem('data');
+  const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
+  const orgaos = useMemo(() => [...new Set(pedidos.map((pd) => pd.orgao))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [pedidos]);
+  const sit = (pd: Pedido) => central?.pedidos.get(pd.id)?.situacao || (pd.cancelado ? 'cancelado' : 'aberto');
+  const lista = useMemo(() => {
+    const valor: Record<string, (pd: Pedido) => string | number | null> = {
+      data: (pd) => `${pd.data}#${pd.id}`,
+      orgao: (pd) => pd.orgao,
+      documento: (pd) => `${pd.documento.tipo} ${pd.documento.numero}`,
+      total: (pd) => pd.total,
+      prazo: (pd) => pd.prazo?.ate || null,
+    };
+    const f = valor[ordem.col] || valor.data;
+    return pedidos
+      .filter(
+        (pd) =>
+          (!orgao || pd.orgao === orgao) &&
+          (!situacao || sit(pd) === situacao) &&
+          contem(
+            `${pd.orgao} ${pd.documento.tipo} ${pd.documento.numero} ${pd.processo} ${pd.empenho.join(' ')} ${pd.itens.map((i) => i.descricao).join(' ')}`,
+            busca,
+          ),
+      )
+      .sort((a, b) => comparar(f(a), f(b), ordem.dir));
+  }, [pedidos, orgao, situacao, busca, ordem, central]);
+  useEffect(() => {
+    if (aberto) document.getElementById(`pedido-${aberto}`)?.scrollIntoView({ block: 'center' });
+  }, [aberto]);
+
+  if (!central && listas.notas.estado !== 'ok') return <ListasTrancadas listas={listas} oQue="A caixa de pedidos" />;
+  if (listas.pedidos.estado === 'bloqueado' || listas.pedidos.estado === 'senha')
+    return <Cadeado estado={listas.pedidos.estado} desbloquear={listas.desbloquear} oQue="A caixa de pedidos" />;
+  if (listas.pedidos.estado === 'erro') return <p className={`${cartao} text-red-800`}>Não deu para abrir os pedidos agora. Tente “Atualizar”.</p>;
+  if (listas.pedidos.estado === 'sem' || (!pedidos.length && listas.pedidos.estado !== 'abrindo'))
+    return (
+      <p className={`${cartao} text-[15px] text-slate-700`}>
+        A caixa de pedidos ainda não foi publicada. Os pedidos (AF, OF, ordem de compra, solicitação de empenho) são lidos do e-mail todo dia útil e aparecem
+        aqui cifrados, só para a equipe.
+      </p>
+    );
+  if (listas.pedidos.estado === 'abrindo') return <p className={`${cartao} text-slate-600 animate-pulse`}>Abrindo os pedidos…</p>;
+  const contagem = (id: string) => pedidos.filter((pd) => sit(pd) === id).length;
+
+  return (
+    <section aria-label="Pedidos">
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label="Situação do pedido" className="flex flex-wrap gap-2">
+          {[['', 'Todos'], ...Object.entries(SITUACAO_PEDIDO).map(([k, [n]]) => [k, n])].map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={situacao === v}
+              onClick={() => setSituacao(v)}
+              className={`px-3.5 py-2 rounded-full text-sm font-semibold border cursor-pointer ${
+                situacao === v ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0478CA]'
+              }`}
+            >
+              {label} <span className={situacao === v ? 'text-white/75' : 'text-slate-500'}>· {v ? contagem(v) : pedidos.length}</span>
+            </button>
+          ))}
+        </div>
+        <Opcoes valor={orgao} mudar={setOrgao} rotulo="Órgão" todos="Todos os órgãos" opcoes={orgaos} />
+        <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por órgão, documento, empenho, processo ou produto" />
+      </div>
+      <p className="mt-3 text-sm text-slate-600">
+        {pedidos.length} pedidos lidos do e-mail · atualizado em {dataBR(listas.pedidos.dados?.atualizadoEm || '')}. "Com nota" quando uma nota cita o mesmo
+        empenho, AF, OF ou ordem de compra.
+        {central?.notasAte && (
+          <>
+            {' '}
+            As notas lidas vão até <strong>{dataBR(central.notasAte)}</strong>: pedido mais novo que isso ainda pode ter nota.
+          </>
+        )}
+      </p>
+
+      <div className="mt-4 overflow-x-auto rounded-2xl bg-white border border-slate-200">
+        <table className="w-full min-w-[66rem] text-sm">
+          <thead>
+            <tr className="text-left text-slate-500 border-b border-slate-200 bg-slate-50/70">
+              <Cabecalho id="data" ordem={ordem} ordenar={ordenar}>
+                Data
+              </Cabecalho>
+              <Cabecalho id="orgao" ordem={ordem} ordenar={ordenar}>
+                Órgão
+              </Cabecalho>
+              <Cabecalho id="documento" ordem={ordem} ordenar={ordenar}>
+                Documento
+              </Cabecalho>
+              <th scope="col" className="p-3 font-semibold">
+                Processo
+              </th>
+              <th scope="col" className="p-3 font-semibold">
+                Empenho
+              </th>
+              <Cabecalho id="total" ordem={ordem} ordenar={ordenar} direita>
+                Valor
+              </Cabecalho>
+              <Cabecalho id="prazo" ordem={ordem} ordenar={ordenar}>
+                Prazo
+              </Cabecalho>
+              <th scope="col" className="p-3 font-semibold">
+                Situação
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {lista.map((pd) => {
+              const s = central?.pedidos.get(pd.id);
+              const abre = aberto === pd.id;
+              const [nomeSit, corSit] = SITUACAO_PEDIDO[sit(pd)] || SITUACAO_PEDIDO.aberto;
+              return (
+                <Fragment key={pd.id}>
+                  <tr id={`pedido-${pd.id}`} className={`border-b border-slate-100 align-top ${abre ? 'bg-[#0478CA]/5' : 'hover:bg-slate-50'}`}>
+                    <td className="p-3 whitespace-nowrap tabular-nums">
+                      <button
+                        type="button"
+                        onClick={() => abrir(abre ? '' : pd.id)}
+                        aria-expanded={abre}
+                        className="font-bold text-[#0F2053] cursor-pointer hover:text-[#0369B3]"
+                      >
+                        <span aria-hidden="true" className="inline-block w-4 text-slate-400">
+                          {abre ? '▾' : '▸'}
+                        </span>
+                        {dataBR(pd.data)}
+                      </button>
+                    </td>
+                    <td className="p-3 min-w-[12rem]">
+                      {pd.orgao}
+                      {pd.setor && <span className="block text-xs text-slate-500">{pd.setor}</span>}
+                    </td>
+                    <td className="p-3 whitespace-nowrap">
+                      <strong className="text-[#0F2053]">
+                        {pd.documento.tipo} {pd.documento.numero}
+                      </strong>
+                      <span className="block text-xs text-slate-500">{pd.itens.length === 1 ? '1 item' : `${pd.itens.length} itens`}</span>
+                    </td>
+                    <td className="p-3 tabular-nums whitespace-nowrap">
+                      {s?.processos.length
+                        ? s.processos.map((k) => (
+                            <button key={k} type="button" onClick={() => verItens(k)} className="block font-semibold text-[#0369B3] underline cursor-pointer">
+                              {porChave.get(k) ? rotuloProcesso(porChave.get(k)!.processo) : k}
+                            </button>
+                          ))
+                        : pd.processo || <span className="text-slate-400">—</span>}
+                    </td>
+                    <td className="p-3 tabular-nums">{pd.empenho.join(', ') || <span className="text-slate-400">—</span>}</td>
+                    <td className="p-3 text-right tabular-nums whitespace-nowrap font-bold text-[#0F2053]">{moeda(pd.total)}</td>
+                    <td className="p-3 tabular-nums whitespace-nowrap">
+                      {s?.prazo ? (
+                        dataBR(s.prazo)
+                      ) : pd.prazo?.ate ? (
+                        <span className="text-slate-400" title="Prazo igual à emissão ou anterior ao envio do e-mail: não conta como atraso">
+                          {dataBR(pd.prazo.ate)}
+                        </span>
+                      ) : (
+                        pd.prazo?.texto || <span className="text-slate-400">—</span>
+                      )}
+                      {s?.situacao !== 'faturado' && s?.situacao !== 'cancelado' && s?.dias != null && (
+                        <span className="block text-xs text-slate-500">chegou há {s.dias} dias</span>
+                      )}
+                    </td>
+                    <td className="p-3">
+                      <span className={`inline-block px-2 py-0.5 rounded-lg text-xs font-bold ${corSit}`}>{nomeSit}</span>
+                      {s?.notas.length ? (
+                        <span
+                          className="block text-xs text-slate-600"
+                          title={s.pelaSoma ? 'A nota não cita o pedido: ligada pelo mesmo órgão e o mesmo valor' : undefined}
+                        >
+                          nota {s.notas.join(', ')}
+                          {s.pelaSoma ? ' (pelo valor)' : ''}
+                        </span>
+                      ) : null}
+                    </td>
+                  </tr>
+                  {abre && (
+                    <tr className="border-b border-slate-200 bg-[#0478CA]/5">
+                      <td colSpan={8} className="px-4 pb-4 pt-1">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="text-left text-slate-500">
+                              <th className="py-1.5 pr-3 font-semibold">Produto</th>
+                              <th className="py-1.5 pr-3 font-semibold text-right">Qtde</th>
+                              <th className="py-1.5 pr-3 font-semibold text-right">Unitário</th>
+                              <th className="py-1.5 font-semibold text-right">Total</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pd.itens.map((i, k) => (
+                              <tr key={k} className="border-t border-slate-200/70 align-top">
+                                <td className="py-1.5 pr-3">
+                                  <TextoCurto texto={i.descricao} />
+                                  {i.marca && <span className="block text-xs text-slate-500">Marca: {i.marca}</span>}
+                                </td>
+                                <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap">
+                                  {qtd(i.quantidade)} {i.un}
+                                </td>
+                                <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap">{moeda(i.unitario)}</td>
+                                <td className="py-1.5 text-right tabular-nums whitespace-nowrap">{moeda(i.total)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        <div className="mt-2 grid gap-1 text-sm text-slate-700">
+                          {pd.exigencias.length > 0 && (
+                            <p>
+                              <strong>Na nota:</strong> {pd.exigencias.join(' · ')}
+                            </p>
+                          )}
+                          <p className="text-slate-600">
+                            {[
+                              pd.documento.nome,
+                              pd.modalidade,
+                              pd.ata && `Ata ${pd.ata}`,
+                              pd.solicitacao && `Solicitação ${pd.solicitacao}`,
+                              pd.vigencia?.fim && `Vigência até ${dataBR(pd.vigencia.fim)}`,
+                              pd.entrega && `Entrega: ${pd.entrega}`,
+                              pd.prazo?.texto && !pd.prazo.ate && `Prazo: ${pd.prazo.texto}`,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                          {pd.conferir && <p className="text-amber-800 font-semibold">A soma dos itens não bateu com o total do documento: confira no PDF.</p>}
+                          {pd.email && (
+                            <p>
+                              <a
+                                href={`https://mail.google.com/mail/u/0/#all/${pd.email.conversa}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold text-[#0369B3] underline"
+                              >
+                                Abrir o e-mail
+                              </a>{' '}
+                              <span className="text-slate-500">
+                                ({pd.email.assunto} · {pd.email.arquivo})
+                              </span>
+                            </p>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+          {lista.length > 0 && (
+            <tfoot>
+              <tr className="border-t-2 border-slate-200 font-bold text-[#0F2053]">
+                <td className="p-3" colSpan={5}>
+                  {lista.length} {lista.length === 1 ? 'pedido' : 'pedidos'}
+                </td>
+                <td className="p-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista, (pd) => pd.total))}</td>
+                <td colSpan={2} />
+              </tr>
+            </tfoot>
+          )}
+        </table>
+        {!lista.length && <p className="p-6 text-center text-slate-600">Nenhum pedido com esse filtro.</p>}
       </div>
     </section>
   );

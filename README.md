@@ -191,6 +191,14 @@ node -e "const c=require('crypto'),s=c.randomBytes(16).toString('hex');console.l
 
 O leitor de termos está em `src/lib/privado/termo.js` (formato AMM Licita / Licitar Digital); o planejamento das pastas, em `src/lib/privado/plano.js`.
 
+**Central das licitações ganhas** (`src/lib/privado/central.js`, abas da Licitações Ágil): junta as atas da pasta, as **notas emitidas** e os **pedidos do e-mail** (AF, OF, ordem de compra, solicitação de empenho, requisição).
+
+- **Itens ganhos:** PEDIDO (o que já foi pedido ou faturado do item), Falta Pedir (com o saldo em R$) e SITUAÇÃO (a pedir, parcial, esgotado, vencida, acima do ganho, vencendo). Cada item de nota e de pedido é ligado ao item da ata pelo órgão (CNPJ ou cidade), pelo preço (inclusive caixa e fardo), pela descrição e pelo processo citado; o pedido que já tem nota não conta duas vezes.
+- **Pedido → nota:** pelo mesmo empenho, AF, OF, solicitação ou ordem de compra citado na nota, com a nota emitida depois do pedido; nota que não cita documento nenhum liga pelo mesmo órgão e o mesmo valor quando só um pedido se encaixa ("pelo valor").
+- **Acompanhamento:** atas valendo (com quanto já foi pedido), avisos (pedido com prazo vencido e sem nota, item pedido acima do ganho, ata vencendo com saldo, ata valendo sem pedido, pedido sem nota há mais de 30 dias, notas repetidas, notas sem processo na pasta) e o que cada órgão pede na nota (tirado dos pedidos). Pedido mais novo que a última nota lida não vira atraso. A "Vigência Final" do pedido corrige a validade da ata; mais de 60 dias além de um ano conta como prorrogada.
+- **Dados só da equipe:** notas e pedidos ficam selados para a chave da equipe em `dados/privado/` (`notas.equipe`, `pedidos--AAAA-MM-DD.equipe`); a publicação do site (`scripts/equipe.mjs publicar`) abre os selos, junta os lotes de pedidos (o mais novo vale; `cancelados` marca) e grava `prospeccao/notas.bin` e `prospeccao/pedidos.bin`, cifrados com `PRIVADO_SENHA`. Nada do conteúdo vai em texto aberto para o repositório.
+- **Caixa de pedidos** (`scripts/pedidos.mjs`, leitor em `src/lib/privado/pedidos.js`): os PDFs baixados do e-mail são lidos com `pdftotext -layout` (`ler <pasta> <manifesto.json> <lote.json>`; o manifesto diz de que e-mail veio cada PDF e traz o texto do e-mail, de onde saem as exigências para a nota), selados (`selar <lote.json>`, com a chave pública do site) e os e-mails ficam anotados em `dados/privado/pedidos-lidos.json` só pelo SHA-256 do id. `marcar <id>` anota e-mails que não são pedido (lembrete, reenvio, notificação); `cancelar <lote.json> <cnpj> <tipo> <número>` cancela um pedido já publicado. O id do pedido sai do órgão, do tipo e do número, então o mesmo documento mandado de novo não duplica. O manifesto e o lote ficam só na máquina de quem roda, nunca no repositório.
+
 Histórico e detalhes: [documentação original do site recebido](docs/Site-original.md).
 
 ## Publicar pelo GitHub Pages
