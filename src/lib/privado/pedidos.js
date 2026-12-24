@@ -367,6 +367,23 @@ export function lerPedido(texto, { orgaos, extra = '' } = {}) {
   };
 }
 
-/** Pedido cancelado pelo órgão (no corpo dos e-mails da conversa) */
+const DOC_CANCELAVEL =
+  '(?:empenho|ordem\\s+de\\s+(?:compra|fornecimento|servi[çc]o)|pedido|autoriza[çc][ãa]o(?:\\s+de\\s+fornecimento)?|solicita[çc][ãa]o\\s+de\\s+empenho|\\b(?:AF|OF|OC|SE)\\b)';
+// "o empenho foi cancelado", "fica cancelada a Ordem de Compra", "comunicamos a anulação do empenho"
+const CANCELOU = [
+  new RegExp(`${DOC_CANCELAVEL}[^.]{0,60}?\\b(?:foi|foram|est[áa]o?|encontra-se|fica|ficam)\\s+(?:cancelad|anulad|estornad)[oa]s?`, 'i'),
+  new RegExp(`\\b(?:fica|ficam|foi|foram)\\s+(?:cancelad|anulad|estornad)[oa]s?\\s+(?:[oa]s?\\s+)?(?:referid[oa]s?\\s+)?${DOC_CANCELAVEL}`, 'i'),
+  new RegExp(
+    `\\b(?:informamos|comunicamos|notificamos|segue|seguem|realizad[oa]|efetuad[oa])\\b[^.]{0,80}?\\b(?:[oa]\\s+)?(?:cancelamento|anula[çc][ãa]o|estorno)\\s+d[oa]s?\\s+(?:respectiv[oa]s?\\s+)?${DOC_CANCELAVEL}`,
+    'i',
+  ),
+];
+// aviso do que pode acontecer não é cancelamento ("sob pena de ter o empenho cancelado", "poderá acarretar o cancelamento")
+const SO_AVISO = /\b(pena|poder[áa]|poder[ãa]o|ser[áa]|ser[ãa]o|caso|sob|acarret|sujeit|eventual|implicar|se\s+n[ãa]o)/i;
+
+/** Pedido cancelado pelo órgão (no corpo dos e-mails da conversa): só a frase que diz que foi cancelado */
 export const cancelamentoEm = (texto) =>
-  /(empenho|ordem\s+de\s+(?:compra|fornecimento)|pedido|autoriza[çc][ãa]o)[^.\n]{0,60}?(foi\s+)?cancelad[oa]/i.test(String(texto || ''));
+  String(texto || '')
+    .replace(/\s+/g, ' ')
+    .split(/(?<=[.!?;])\s+/)
+    .some((f) => !SO_AVISO.test(f) && CANCELOU.some((re) => re.test(f)));

@@ -374,7 +374,13 @@ test('leitor de pedidos: números, datas e cancelamento', () => {
   assert.equal(dataIso('20 de Agosto de 2026'), '2026-08-20');
   assert.equal(dataIso('17/6/2026'), '2026-06-17');
   assert.ok(cancelamentoEm('informamos que o respectivo empenho foi cancelado'));
+  assert.ok(cancelamentoEm('Bom dia. Fica cancelada a Ordem de Compra 1234/2026.'));
+  assert.ok(cancelamentoEm('Comunicamos a anulação do empenho nº 5555/2026'));
   assert.ok(!cancelamentoEm('segue o empenho para entrega'));
+  assert.ok(!cancelamentoEm('Entregar no prazo, sob pena de ter o empenho cancelado.'));
+  assert.ok(!cancelamentoEm('O atraso poderá acarretar o cancelamento do empenho.'));
+  assert.ok(!cancelamentoEm('Em caso de não entrega, o empenho será anulado.'));
+  assert.ok(!cancelamentoEm('Solicitamos o cancelamento da nota fiscal 12 emitida com erro.'));
 });
 
 test('o mesmo pedido mandado de novo: conteúdo do mais novo, chegada do primeiro e cancelado continua', () => {
