@@ -13,9 +13,11 @@ permissions:
   contents: read
   pages: read
 
+# uma publicação por vez: a que já começou termina (não é cancelada pela seguinte); se várias chegarem juntas, só a
+# última da fila roda depois dela
 concurrency:
   group: github-pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -23,17 +25,17 @@ jobs:
     env:
       TEM_DOCPREF: ${{ secrets.DOCPREF_PASTA_ID != '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
       - name: Configurar Pages
         id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - run: npm ci
       - name: Recuperar a última leitura da pasta do Privado
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             privado-cache.json
@@ -47,7 +49,7 @@ jobs:
         run: node scripts/privado-dados.mjs
       - name: Guardar a leitura da pasta
         if: always() && hashFiles('privado-cache.json') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             privado-cache.json
@@ -65,7 +67,7 @@ jobs:
         continue-on-error: true
         run: node scripts/onde-atuamos.mjs
       - name: Recuperar a última leitura das pastas do DocPref
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             docpref-cache.json
@@ -86,7 +88,7 @@ jobs:
           DOCPREF_PASTA_ID: ${{ secrets.DOCPREF_PASTA_ID }}
       - name: Guardar a leitura do DocPref
         if: always() && hashFiles('docpref-cache.json') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             docpref-cache.json
@@ -95,7 +97,7 @@ jobs:
       - name: Recuperar o que já foi lido das atas (Possíveis clientes e Campeões)
         # a leitura das atas roda no workflow Prospecção (prospeccao.yml), que guarda o cache; aqui só se usa o último
         # (os dois caminhos ficam como estão para o cache continuar valendo)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             clientes-cache.json
@@ -111,7 +113,7 @@ jobs:
           PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}
       - name: Recuperar o cadastro de CNPJ das cidades (Consulta CNPJ)
         # extraído do cnpj.db do Drive pelo workflow Cadastro CNPJ (cadastro-cnpj.yml)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: cadastro-cnpj.json.gz
           key: cadastro-cnpj-${{ github.run_id }}
@@ -123,7 +125,7 @@ jobs:
           PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}
       - name: Recuperar a lista CNPJ problemático (Consulta CNPJ)
         # extraída da base da Receita, já cifrada, pelo workflow CNPJ problemático (cnpj-problematico.yml)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: cnpj-problematico.bin
           key: cnpj-problematico-${{ github.run_id }}
@@ -141,7 +143,7 @@ jobs:
           SITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
           VITE_STATIC_HOST: 'true'
           CF_WEB_ANALYTICS_TOKEN: ${{ vars.CF_WEB_ANALYTICS_TOKEN }}
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
@@ -157,4 +159,4 @@ jobs:
     steps:
       - name: Publicar
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

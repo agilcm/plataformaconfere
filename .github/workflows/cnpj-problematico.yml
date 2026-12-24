@@ -38,14 +38,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - name: Recuperar a lista anterior (para os sócios, se o Drive bloquear o arquivo por cota)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: cnpj-problematico.bin
           key: cnpj-problematico-${{ github.run_id }}
@@ -58,7 +58,7 @@ jobs:
           CNPJ_DB_ID: ${{ inputs.arquivo }}
           PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}
       - name: Guardar a lista (cifrada)
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: cnpj-problematico.bin
           key: cnpj-problematico-${{ github.run_id }}
