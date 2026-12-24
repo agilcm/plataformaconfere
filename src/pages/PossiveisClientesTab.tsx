@@ -496,7 +496,7 @@ function CartaoEmpresa({
 }
 
 export default function PossiveisClientesTab() {
-  const { dados, estado, desbloquear } = useClientesCifrados<Dados>();
+  const { dados, estado } = useClientesCifrados<Dados>();
   const [cidade, setCidade] = useState('');
   const [vista, setVista] = useState<Vista>('zm');
   const [soFora, setSoFora] = useState(false);
@@ -626,7 +626,7 @@ export default function PossiveisClientesTab() {
           participa, mas perde: é para essas empresas que a assessoria em licitações faz diferença.
         </p>
 
-        {estado !== 'ok' && <Cadeado estado={estado} desbloquear={desbloquear} />}
+        {estado !== 'ok' && <Cadeado estado={estado} />}
         {estado === 'ok' && <p className="mt-2 text-sm text-slate-600">Lista só da equipe, aberta com o login do Privado.</p>}
 
         {estado === 'ok' && dados && metaVista && (

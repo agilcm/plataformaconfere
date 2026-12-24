@@ -3,15 +3,15 @@
 // e só abre com a chave que o login libera: a própria senha, se for a das listas, ou a ponte do login (privado/ponte.json),
 // que o GitHub sela para a chave pública do login (dados/privado/logins.json). Assim o login basta, sem outra senha.
 import { LOGIN } from '../../data/privadoConfig.ts';
-import { abrirSelo, chaveDaSenha, chaveDoTexto, chaveParaTexto, deBase64, decifrar, desembrulhar, embrulhar, paraBase64, parDoLogin } from '../cofre.js';
+import { abrirSelo, chaveDaSenha, chaveDoTexto, chaveParaTexto, deBase64, decifrar, paraBase64, parDoLogin } from '../cofre.js';
 
 const CHAVE = 'agilcm:privado:sessao';
 /** Chave das listas da equipe (cifradas com a senha do PRIVADO_SENHA), guardada só enquanto a aba do navegador estiver aberta */
 export const CHAVE_PROSPECCAO = 'agilcm:prospeccao:chave';
-/** Chave tirada da senha com que a pessoa entrou (sessão): abre a ponte do login e a chave lembrada neste computador */
+/** Chave tirada da senha com que a pessoa entrou (sessão): abre a ponte do login */
 const CHAVE_LOGIN = 'agilcm:privado:chave-login';
-/** Chave das listas lembrada neste computador, cifrada com a chave do login (localStorage) */
-const LEMBRADA = 'agilcm:privado:listas';
+/** Onde ficava a senha das listas guardada no computador (versão antiga): apagada no login */
+const LEMBRADA_ANTIGA = 'agilcm:privado:listas';
 const BASE = import.meta.env.BASE_URL;
 const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 const deHex = (h: string) => new Uint8Array(h.match(/../g)!.map((x) => parseInt(x, 16)));
@@ -94,6 +94,7 @@ export async function conferirLogin(email: string, senha: string): Promise<boole
     sessionStorage.setItem(CHAVE_LOGIN, texto);
     if (listas) sessionStorage.setItem(CHAVE_PROSPECCAO, listas);
     else sessionStorage.removeItem(CHAVE_PROSPECCAO);
+    localStorage.removeItem(LEMBRADA_ANTIGA);
   } catch {
     /* sem armazenamento: vale só enquanto a página estiver aberta */
   }
@@ -101,19 +102,15 @@ export async function conferirLogin(email: string, senha: string): Promise<boole
 }
 
 /**
- * A chave das listas pelo login desta aba, quando a senha de entrada não é a das listas: a da ponte do login (vale em
- * qualquer computador) ou a que este computador guardou quando alguém digitou a senha das listas.
+ * A chave das listas pelo login desta aba, quando a senha de entrada não é a das listas: a da ponte do login, que vale
+ * em qualquer computador.
  * @param tentada  chave da sessão que não abriu: numa sessão antiga, é a do login
  */
 export async function chavePeloLogin(tentada = ''): Promise<string> {
   try {
     if (tentada && !sessionStorage.getItem(CHAVE_LOGIN) && sessaoAtiva()) sessionStorage.setItem(CHAVE_LOGIN, tentada);
     const login = sessionStorage.getItem(CHAVE_LOGIN);
-    if (!login) return '';
-    const daPonte = await chaveDaPonte(login);
-    if (daPonte) return daPonte;
-    const guardada = localStorage.getItem(LEMBRADA);
-    return guardada ? await desembrulhar(guardada, await chaveDoTexto(login)) : '';
+    return login ? await chaveDaPonte(login) : '';
   } catch {
     return '';
   }
@@ -141,17 +138,6 @@ export async function listasDoLogin(): Promise<'ok' | 'falta' | 'sem'> {
     /* vale só enquanto a página estiver aberta */
   }
   return 'ok';
-}
-
-/** Guarda neste computador a chave das listas, cifrada com a chave do login: da próxima vez, entrar no Privado basta */
-export async function lembrarChave(textoChave: string): Promise<void> {
-  try {
-    const login = sessionStorage.getItem(CHAVE_LOGIN);
-    if (!login || login === textoChave) return;
-    localStorage.setItem(LEMBRADA, await embrulhar(textoChave, await chaveDoTexto(login)));
-  } catch {
-    /* sem armazenamento: pede a senha de novo da próxima vez */
-  }
 }
 
 /**

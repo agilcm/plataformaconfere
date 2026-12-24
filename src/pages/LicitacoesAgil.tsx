@@ -227,13 +227,11 @@ interface AvisoCentral {
 interface Cofre<T> {
   dados: T | null;
   estado: EstadoCofre;
-  desbloquear: (senha: string) => Promise<void>;
 }
 /** As duas listas cifradas da central (notas e pedidos) abrem juntas, com o login do Privado */
 interface Listas {
   notas: Cofre<NotasDados>;
   pedidos: Cofre<PedidosDados>;
-  desbloquear: (senha: string) => Promise<void>;
 }
 
 const RELER_AGORA = 'https://github.com/agilcm/plataformaconfere/actions/workflows/pages.yml';
@@ -413,10 +411,6 @@ export default function LicitacoesAgil() {
   const listas: Listas = {
     notas: cofreNotas,
     pedidos: cofrePedidos,
-    desbloquear: async (senha) => {
-      await cofreNotas.desbloquear(senha);
-      await cofrePedidos.desbloquear(senha);
-    },
   };
 
   const carregar = async () => {
@@ -990,7 +984,7 @@ function ItensGanhos({
       </div>
       {travado && (
         <div className="mt-4">
-          <Cadeado estado={listas.notas.estado} desbloquear={listas.desbloquear} oQue="PEDIDO, Falta Pedir e SITUAÇÃO (saem das notas e dos pedidos)" />
+          <Cadeado estado={listas.notas.estado} oQue="PEDIDO, Falta Pedir e SITUAÇÃO (saem das notas e dos pedidos)" />
         </div>
       )}
       {doProcesso && (
@@ -1164,7 +1158,6 @@ const referencia = (n: Nota) =>
 
 function NotasEmitidas({ listas, central, processos }: { listas: Listas; central: Central | null; processos: Processo[] }) {
   const { dados, estado } = listas.notas;
-  const { desbloquear } = listas;
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
   const [ligacao, setLigacao] = useState('');
   const [busca, setBusca] = useState('');
@@ -1198,7 +1191,7 @@ function NotasEmitidas({ listas, central, processos }: { listas: Listas; central
       .sort((a, b) => comparar(f(a), f(b), ordem.dir));
   }, [notas, orgao, ano, busca, ordem, ligacao, central]);
 
-  if (estado === 'bloqueado' || estado === 'senha') return <Cadeado estado={estado} desbloquear={desbloquear} oQue="A lista de notas emitidas" />;
+  if (estado === 'bloqueado' || estado === 'senha') return <Cadeado estado={estado} oQue="A lista de notas emitidas" />;
   if (estado === 'abrindo') return <p className={`${cartao} text-slate-600 animate-pulse`}>Abrindo as notas…</p>;
   if (estado === 'sem')
     return (
@@ -1448,7 +1441,7 @@ function ProcessoDaNota({ info, porChave }: { info?: Central['notas'] extends Ma
 /** Quando as listas da central estão trancadas (o login abre sozinho; aqui é só a reserva) */
 function ListasTrancadas({ listas, oQue }: { listas: Listas; oQue: string }) {
   const { estado } = listas.notas;
-  if (estado === 'bloqueado' || estado === 'senha') return <Cadeado estado={estado} desbloquear={listas.desbloquear} oQue={oQue} />;
+  if (estado === 'bloqueado' || estado === 'senha') return <Cadeado estado={estado} oQue={oQue} />;
   if (estado === 'abrindo') return <p className={`${cartao} text-slate-600 animate-pulse`}>Abrindo as notas e os pedidos…</p>;
   if (estado === 'sem')
     return (
@@ -1755,8 +1748,7 @@ function Pedidos({
   }, [aberto]);
 
   if (!central && listas.notas.estado !== 'ok') return <ListasTrancadas listas={listas} oQue="A caixa de pedidos" />;
-  if (listas.pedidos.estado === 'bloqueado' || listas.pedidos.estado === 'senha')
-    return <Cadeado estado={listas.pedidos.estado} desbloquear={listas.desbloquear} oQue="A caixa de pedidos" />;
+  if (listas.pedidos.estado === 'bloqueado' || listas.pedidos.estado === 'senha') return <Cadeado estado={listas.pedidos.estado} oQue="A caixa de pedidos" />;
   if (listas.pedidos.estado === 'erro') return <p className={`${cartao} text-red-800`}>Não deu para abrir os pedidos agora. Tente “Atualizar”.</p>;
   if (listas.pedidos.estado === 'sem' || (!pedidos.length && listas.pedidos.estado !== 'abrindo'))
     return (

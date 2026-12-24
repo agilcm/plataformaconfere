@@ -403,7 +403,7 @@ function Cartao({
 }
 
 export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: string) => void }) {
-  const { dados, estado, desbloquear } = useClientesCifrados<Dados>('problematicos');
+  const { dados, estado } = useClientesCifrados<Dados>('problematicos');
   const funil = useFunil();
   const [q, setQ] = useState('');
   const [busca, setBusca] = useState('');
@@ -588,7 +588,7 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
         </div>
 
         {manual && <ManualProblematico onFechar={() => abrirManual(false)} />}
-        {!manual && estado !== 'ok' && <Cadeado estado={estado} desbloquear={desbloquear} oQue="A lista de CNPJs problemáticos" />}
+        {!manual && estado !== 'ok' && <Cadeado estado={estado} oQue="A lista de CNPJs problemáticos" />}
         {!manual && estado === 'ok' && dados && (
           <>
             <p className="mt-2 text-sm text-slate-600">

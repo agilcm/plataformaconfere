@@ -159,7 +159,7 @@ function Cartao({ e, cnae, registro, ramos }: { e: Empresa; cnae: Record<string,
 }
 
 export default function EmpresasRegiao({ onConsultar }: { onConsultar: (cnpj: string) => void }) {
-  const { dados, estado, desbloquear } = useClientesCifrados<Cadastro>('cadastro');
+  const { dados, estado } = useClientesCifrados<Cadastro>('cadastro');
   const funil = useFunil();
   const [q, setQ] = useState('');
   const [busca, setBusca] = useState('');
@@ -217,7 +217,7 @@ export default function EmpresasRegiao({ onConsultar }: { onConsultar: (cnpj: st
           Serve para achar clientes novos, inclusive quem ainda não vende para prefeituras.
         </p>
 
-        {estado !== 'ok' && <Cadeado estado={estado} desbloquear={desbloquear} oQue="O cadastro das empresas da região" />}
+        {estado !== 'ok' && <Cadeado estado={estado} oQue="O cadastro das empresas da região" />}
         {estado === 'ok' && dados && (
           <>
             <p className="mt-2 text-sm text-slate-600">

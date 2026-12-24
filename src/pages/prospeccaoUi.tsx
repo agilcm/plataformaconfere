@@ -1,8 +1,8 @@
 // Peças comuns das abas "Possíveis clientes" e "Campeões" (Licitações): carregar a lista publicada, estilos e a nota
 // sobre de onde vêm os dados.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { chaveDaSenha, chaveDoTexto, chaveParaTexto, decifrar } from '../lib/cofre.js';
-import { CHAVE_PROSPECCAO, chavePeloLogin, lembrarChave } from '../lib/privado/auth.ts';
+import { chaveDoTexto, decifrar } from '../lib/cofre.js';
+import { CHAVE_PROSPECCAO, chavePeloLogin } from '../lib/privado/auth.ts';
 import { Icon } from '../components/ui.tsx';
 import { CodigoDasListas } from '../components/CodigoListas.tsx';
 
@@ -78,7 +78,7 @@ export function useProspeccao<T extends { empresas: unknown[] }>(arquivo: 'clien
   return { dados, estado };
 }
 
-/** Estado da lista cifrada: sem a chave ('bloqueado'), senha errada ('senha'), aberta ('ok') ou ainda não publicada ('sem') */
+/** Estado da lista cifrada: o login não abre ('bloqueado'; 'senha' é a chave tentada que não abriu), aberta ('ok') ou ainda não publicada ('sem') */
 export type EstadoCofre = 'bloqueado' | 'abrindo' | 'senha' | 'ok' | 'sem' | 'erro';
 
 /**
@@ -147,36 +147,17 @@ export function useClientesCifrados<T>(arquivo: 'clientes' | 'cadastro' | 'probl
         /* sem armazenamento */
       }
       if (daSessao && (await abrirCom([daSessao])) !== 'senha') return;
-      // a senha de entrada não é a das listas: a ponte do login (ou a chave que este computador guardou)
+      // a senha de entrada não é a das listas: a ponte do login
       const peloLogin = await chavePeloLogin(daSessao);
       // sem chave nenhuma, baixa assim mesmo: lista ainda não publicada é 'sem', não falta de liberação
       if ((await abrirCom(peloLogin && peloLogin !== daSessao ? [peloLogin] : [])) === 'senha') setEstado('bloqueado');
     })().catch(() => setEstado('bloqueado'));
   }, [abrirCom]);
-  const desbloquear = useCallback(
-    async (senha: string) => {
-      const texto = await chaveParaTexto(await chaveDaSenha(senha));
-      if ((await abrirCom([texto])) === 'ok') await lembrarChave(texto);
-    },
-    [abrirCom],
-  );
-  return { dados, estado, desbloquear };
+  return { dados, estado };
 }
 
-/**
- * A lista só da equipe não abriu com o login desta aba: o código que libera o login (uma vez só, vale em qualquer
- * computador) e, para quem sabe, a senha das listas
- */
-export function Cadeado({
-  estado,
-  desbloquear,
-  oQue = 'A lista de possíveis clientes',
-}: {
-  estado: EstadoCofre;
-  desbloquear: (senha: string) => Promise<void>;
-  oQue?: string;
-}) {
-  const [senha, setSenha] = useState('');
+/** A lista só da equipe não abriu com o login desta aba: o código que libera o login (uma vez só, vale em qualquer computador) */
+export function Cadeado({ estado, oQue = 'A lista de possíveis clientes' }: { estado: EstadoCofre; oQue?: string }) {
   if (estado === 'abrindo')
     return (
       <p role="status" className="mt-6 text-[15px] text-slate-600 animate-pulse">
@@ -198,45 +179,10 @@ export function Cadeado({
         Falta liberar este login
       </h3>
       <p className="mt-2 text-[16px] text-slate-700 leading-relaxed">
-        {oQue} é só da equipe e abre sozinha com o login do Privado, sem outra senha. Este login ainda não foi liberado: copie o código e mande para quem cuida
-        do site. É uma vez só; depois da próxima atualização do site, entrar no Privado basta, em qualquer computador.
+        {oQue} é só da equipe e abre com o login do Privado. Este login ainda não foi liberado: copie o código e mande para quem cuida do site. É uma vez só;
+        depois, entrar no Privado basta, em qualquer computador.
       </p>
       <CodigoDasListas />
-      <details open={estado === 'senha'} className="mt-5 pt-4 border-t border-slate-100">
-        <summary className="cursor-pointer text-[15px] font-bold text-[#0369B3]">Sabe a senha das listas? Abra agora com ela</summary>
-        <form
-          onSubmit={(ev) => {
-            ev.preventDefault();
-            if (senha) void desbloquear(senha);
-          }}
-          className="mt-3 flex flex-col sm:flex-row gap-3 sm:items-end"
-        >
-          <label className="flex-1 block">
-            <span className="text-sm font-bold text-slate-700">Senha das listas da equipe</span>
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={senha}
-              onChange={(ev) => setSenha(ev.target.value)}
-              aria-invalid={estado === 'senha'}
-              aria-describedby={estado === 'senha' ? 'cadeado-erro' : undefined}
-              className={`mt-1 ${campo}`}
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={!senha}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0F2053] hover:bg-[#13306f] text-white text-base font-bold cursor-pointer disabled:opacity-60"
-          >
-            Abrir a lista
-          </button>
-        </form>
-        {estado === 'senha' && (
-          <p id="cadeado-erro" role="alert" className="mt-3 text-[15px] text-red-700 font-semibold">
-            Senha errada. É a senha das listas da equipe (a do segredo PRIVADO_SENHA no GitHub).
-          </p>
-        )}
-      </details>
     </div>
   );
 }

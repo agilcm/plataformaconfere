@@ -43,24 +43,6 @@ export async function cifrar(dados, chave) {
 }
 
 /**
- * Uma chave (em texto) guardada cifrada com outra: a chave das listas, embrulhada com a chave da senha de entrada do
- * Privado, fica no computador e só abre com o login.
- * @returns {Promise<string>}  base64
- */
-export async function embrulhar(textoChave, chave) {
-  const b = await cifrar(deHex(textoChave), chave);
-  let s = '';
-  for (const x of b) s += String.fromCharCode(x);
-  return btoa(s);
-}
-
-/** @returns {Promise<string>}  a chave em texto; falha com a chave errada */
-export async function desembrulhar(embrulhada, chave) {
-  const b = Uint8Array.from(atob(String(embrulhada)), (c) => c.charCodeAt(0));
-  return hex(await decifrar(b, chave));
-}
-
-/**
  * @param {Uint8Array} arquivo
  * @returns {Promise<Uint8Array>}  falha (DOMException/Error) com a chave errada
  */
