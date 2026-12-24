@@ -6,6 +6,7 @@ import {
   diferenca,
   filtrarCampeoes,
   filtrarClientes,
+  itensGanhos,
   linhasPlanilha,
   linhasPlanilhaCampeoes,
   montarCampeoes,
@@ -13,7 +14,7 @@ import {
   nomeSemCpf,
   textoColocacao,
 } from '../src/lib/possiveisClientes.js';
-import { pdfDoZip, quinzenas } from '../scripts/possiveis-clientes.mjs';
+import { filaResultados, lerResultados, pdfDoZip, portalDaDisputa, quinzenas } from '../scripts/possiveis-clientes.mjs';
 
 // Ata de mentira, no formato das linhas que saem do PDF do Portal de Compras Públicas (colunas separadas por 3 espaços)
 const ATA = `ATA FINAL
@@ -427,6 +428,169 @@ test('campeões: quem ganhou e levou cada item, de qualquer cidade, com o total 
   assert.equal(linhas[0]['Valor total ganho'], 55);
   assert.equal(linhas[0]['Cidade da empresa'], 'Cataguases - RJ');
   assert.equal(linhas[0]['Link no PNCP'], 'https://pncp.gov.br/app/editais/18000000000100/2026/7');
+});
+
+test('campeões: vencedoras dos outros portais (resultado do PNCP) e filtro pelo portal da licitação', () => {
+  const nomeCidade = (m) => m.charAt(0) + m.slice(1).toLowerCase();
+  const cache = {
+    ...CACHE,
+    cnpj: { ...CACHE.cnpj, 88888888000188: { r: 'ETA AREIA LTDA', f: '', m: 'MIRAI', u: 'MG', p: 'MICRO EMPRESA', a: 'Extração de areia', s: 'ATIVA' } },
+    pncp: {
+      '19000000000100/2026/3': {
+        orgao: 'Prefeitura de Rodeiro',
+        municipio: 'Rodeiro',
+        uf: 'MG',
+        titulo: 'Edital nº 3/2026',
+        objeto: 'Areia e brita '.repeat(40),
+        modalidade: 'Pregão - Eletrônico',
+        data: '2026-06-01',
+        portal: 'Licitar Digital',
+        itens: [
+          { n: '1', d: 'AREIA LAVADA', w: [['88888888000188', 90, 9000, 'ETA AREIA LTDA', 'MICRO EMPRESA']] },
+          {
+            n: '2',
+            d: 'BRITA 1',
+            w: [
+              ['88888888000188', 50, 500, 'ETA AREIA LTDA', 'MICRO EMPRESA'],
+              ['99999999000199', 52, 520, 'TETA PEDRAS LTDA', 'EMPRESA DE PEQUENO PORTE'],
+            ],
+          },
+        ],
+      },
+      // a mesma licitação lida pela ata não conta duas vezes
+      '18000000000100/2026/7': {
+        orgao: 'x',
+        municipio: 'Ubá',
+        uf: 'MG',
+        titulo: 'x',
+        objeto: '',
+        modalidade: '',
+        data: '2026-04-08',
+        portal: 'BLL',
+        itens: [],
+      },
+    },
+  };
+  const d = montarCampeoes(cache, CIDADES, {}, { nomeCidade });
+  assert.deepEqual(d.resumo, { empresas: 4, itens: 6, licitacoes: 2 });
+  assert.deepEqual(d.portais, [
+    { nome: 'Licitar Digital', licitacoes: 1 },
+    { nome: 'Portal de Compras Públicas', licitacoes: 1 },
+  ]);
+  const eta = d.empresas.find((e) => e.razao === 'ETA AREIA LTDA');
+  assert.equal(eta.cidade, 'Miraí');
+  assert.equal(eta.alvo, true);
+  assert.equal(eta.total, 9500);
+  assert.deepEqual(
+    eta.vitorias[0],
+    { lic: 0, item: '', desc: 'AREIA LAVADA; BRITA 1', valor: null, total: 9500, participantes: null, itens: 2 },
+    'outros portais: uma vitória por licitação, com os itens juntos (o PNCP não diz quantas disputaram)',
+  );
+  assert.equal(itensGanhos(eta), 2);
+  assert.deepEqual(
+    d.empresas.find((e) => e.cnpj === '99999999000199').vitorias[0],
+    { lic: 0, item: '2', desc: 'BRITA 1', valor: 52, total: 520, participantes: null },
+    'com um item só, a vitória é como a da ata',
+  );
+  const teta = d.empresas.find((e) => e.cnpj === '99999999000199');
+  assert.deepEqual([teta.razao, teta.porte, teta.cidade], ['TETA PEDRAS LTDA', 'EMPRESA DE PEQUENO PORTE', ''], 'sem cadastro: nome e porte do PNCP');
+  assert.ok(d.licitacoes[0].objeto.length <= 301, 'o objeto vai encurtado');
+  assert.equal(d.licitacoes[1].portal, 'Portal de Compras Públicas');
+
+  assert.deepEqual(
+    filtrarCampeoes(d, { portal: 'Licitar Digital' }).map((e) => [e.razao.split(' ')[0], itensGanhos(e), e.total]),
+    [
+      ['ETA', 2, 9500],
+      ['TETA', 1, 520],
+    ],
+  );
+  assert.deepEqual(
+    filtrarCampeoes(d, { portal: 'Portal de Compras Públicas' }).map((e) => e.razao.split(' ')[0]),
+    ['GAMA', 'ALFA'],
+  );
+  assert.deepEqual(
+    filtrarCampeoes(d, { portal: 'Licitar Digital', cidade: '*' }).map((e) => e.razao.split(' ')[0]),
+    ['ETA'],
+    'portal e cidade juntos',
+  );
+  assert.equal(filtrarCampeoes(d, { portal: 'BLL' }).length, 0);
+  const linhas = linhasPlanilhaCampeoes(d, filtrarCampeoes(d, { portal: 'Licitar Digital' }));
+  assert.equal(linhas[0].Portal, 'Licitar Digital');
+  assert.equal(linhas[0]['Empresas no item'], '');
+  assert.equal(linhas[0].Item, '2 itens');
+  assert.equal(linhas[0]['Valor vencedor'], '');
+  assert.deepEqual(
+    filtrarCampeoes(d, { q: 'brita' }).map((e) => e.razao.split(' ')[0]),
+    ['ETA', 'TETA'],
+    'a busca acha o item dentro da vitória que junta vários',
+  );
+  assert.equal(linhasPlanilhaCampeoes(d, filtrarCampeoes(d, { q: 'caneta' }))[0].Portal, 'Portal de Compras Públicas');
+});
+
+test('outros portais: vencedora de cada item pelo resultado do PNCP, sem CPF, e fila de leitura', async () => {
+  const respostas = {
+    '/itens?pagina=1': [
+      { numeroItem: 1, descricao: 'AREIA LAVADA MÉDIA', situacaoCompraItemNome: 'Homologado', temResultado: true },
+      { numeroItem: 2, descricao: 'BRITA', situacaoCompraItemNome: 'Homologado', temResultado: true },
+      { numeroItem: 3, descricao: 'CAL', situacaoCompraItemNome: 'Deserto', temResultado: false },
+      { numeroItem: 4, descricao: 'CIMENTO', situacaoCompraItemNome: 'Em andamento', temResultado: false },
+    ],
+    '/itens/1/resultados': [
+      {
+        niFornecedor: '88888888000188',
+        nomeRazaoSocialFornecedor: 'ETA AREIA LTDA',
+        porteFornecedorNome: 'ME',
+        valorUnitarioHomologado: 90,
+        valorTotalHomologado: 9000,
+      },
+      {
+        niFornecedor: '99999999000199',
+        nomeRazaoSocialFornecedor: 'CANCELADA',
+        valorUnitarioHomologado: 1,
+        valorTotalHomologado: 1,
+        dataCancelamento: '2026-01-01',
+      },
+    ],
+    '/itens/2/resultados': [{ niFornecedor: '05604031607', nomeRazaoSocialFornecedor: 'FULANO', valorUnitarioHomologado: 5, valorTotalHomologado: 50 }],
+  };
+  const pedidos = [];
+  const falso = async (url) => {
+    pedidos.push(url);
+    const chave = Object.keys(respostas).find((k) => url.includes(k));
+    return { ok: true, status: 200, text: async () => JSON.stringify(respostas[chave] ?? []) };
+  };
+  const r = await lerResultados({ cnpj: '19000000000100', ano: '2026', seq: '3' }, falso);
+  assert.deepEqual(r, { itens: [{ n: '1', d: 'AREIA LAVADA MÉDIA', w: [['88888888000188', 90, 9000, 'ETA AREIA LTDA', 'MICRO EMPRESA']] }], pendente: true });
+  assert.equal(pedidos.length, 3, 'só pergunta o resultado dos itens que têm resultado');
+
+  const hoje = '2026-12-20';
+  const c = (data, municipio = 'Rodeiro') => ({ municipio, uf: 'MG', data });
+  const cache = {
+    outros: {
+      nova: c('2026-12-18'),
+      quinzeDias: c('2026-12-05'),
+      pronta: c('2026-11-01'),
+      longe: c('2026-11-01', 'Juiz de Fora'),
+      lida: c('2026-10-01'),
+      pendenteVelha: c('2026-05-01'),
+      pendenteRecente: c('2026-10-01'),
+      errou: c('2026-10-01'),
+    },
+    pncp: {
+      lida: { itens: [], lidoEm: '2026-11-01' },
+      pendenteVelha: { itens: [], pendente: true, lidoEm: '2026-11-01' },
+      pendenteRecente: { itens: [], pendente: true, lidoEm: '2026-12-01' },
+    },
+    tentouPncp: { errou: '2026-12-18' },
+  };
+  assert.equal(portalDaDisputa({ link_sistema_origem: 'https://bllcompras.com/Process/1', usuario_nome: 'IPM Sistemas' }), 'BLL Compras');
+  assert.equal(portalDaDisputa({ link_sistema_origem: 'https://pncp.gov.br/app/editais/1', usuario_nome: 'Compras.gov.br' }), 'Compras.gov.br');
+  assert.equal(portalDaDisputa({ link_sistema_origem: '', usuario_nome: 'IPM SISTEMAS LTDA' }), 'IPM Sistemas');
+  assert.deepEqual(
+    filaResultados(cache, hoje).map(([k]) => k),
+    ['pronta', 'pendenteRecente', 'longe'],
+    'antes de 20 dias o resultado ainda não saiu; a lida sem pendência não volta; a pendente com mais de 150 dias sai; a que errou espera 5 dias',
+  );
 });
 
 test('maior desconto: os valores são percentuais, sem diferença em %, e a planilha não os trata como reais', () => {

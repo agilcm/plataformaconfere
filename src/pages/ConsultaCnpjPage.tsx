@@ -1,12 +1,13 @@
-// Área "Consulta CNPJ" (/consulta-cnpj/), separada das Licitações:
+// Área "Consulta CNPJ" (/consulta-cnpj/), dentro do Privado (abre só com o login da área da equipe: src/cnpj-main.tsx):
 //   Consultar um CNPJ   qualquer empresa do Brasil: o cadastro da Receita na hora (BrasilAPI ou minhareceita.org) e o
 //                       histórico em licitações nas atas lidas (as partes públicas do diagnóstico por CNPJ);
 //   Vários CNPJs        uma lista colada, conferida de uma vez, com planilha Excel;
-//   Empresas da região  as empresas ativas das cidades escolhidas, tiradas do cnpj.db (só da equipe, com senha);
+//   Empresas da região  as empresas ativas das cidades escolhidas, tiradas do cnpj.db (cifradas com a senha do Privado);
 //   CNPJ problemático   inaptas e excluídas do Simples e do MEI da região, com sócios e o motivo provável (só da equipe).
 // Sócios (pessoas físicas) só aparecem no CNPJ problemático, que é cifrado com a senha do Privado.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Header from '../components/Header.tsx';
+import { BarraPrivado } from '../components/AreaPrivada.tsx';
 import Footer from '../components/Footer.tsx';
 import { Container, Icon } from '../components/ui.tsx';
 import { ROUTES } from '../lib/routes.ts';
@@ -493,6 +494,7 @@ export default function ConsultaCnpjPage() {
         Pular para o conteúdo
       </a>
       <Header page="cnpj" />
+      <BarraPrivado atual="cnpj" />
       <main id="conteudo">
         <section className="relative bg-gradient-to-br from-[#0F2053] via-[#13306f] to-[#0A1640] text-white overflow-hidden">
           <div aria-hidden="true" className="absolute -top-32 -right-20 w-[30rem] h-[30rem] rounded-full bg-[#0478CA]/30 blur-3xl" />

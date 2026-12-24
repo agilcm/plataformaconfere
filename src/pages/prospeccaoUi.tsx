@@ -30,6 +30,8 @@ export interface Licitacao {
   data: string;
   /** licitação da Zona da Mata */
   zm?: number;
+  /** portal onde a licitação aconteceu (Campeões) */
+  portal?: string;
 }
 export interface MetaProspeccao {
   atualizadoEm?: string;
@@ -46,6 +48,8 @@ export interface MetaProspeccao {
   aindaNaFila?: number;
   /** licitações recentes cuja ata ainda não saiu */
   aguardandoAta?: number;
+  /** Campeões: leitura dos resultados dos outros portais no PNCP (Zona da Mata) */
+  outrosPortais?: { encontradas: number; lidas: number; comVencedor: number; naFila: number };
   cidades: string[];
   licitacoes: Licitacao[];
 }
@@ -261,6 +265,9 @@ export function Periodo({ dados }: { dados: MetaProspeccao }) {
   const naFila = dados.aindaNaFila ?? 0;
   const busca = dados.buscaFeita ?? 100;
   const emAndamento = naFila > 0 || busca < 100;
+  const outros = dados.outrosPortais;
+  // nos Campeões a leitura tem duas partes: as atas do Portal de Compras Públicas e os resultados dos outros portais
+  const doPortal = outros ? `${dados.portal || 'Portal de Compras Públicas'}: ` : '';
   return (
     <div className="mt-4 p-3 sm:p-4 rounded-2xl bg-white border border-slate-200 text-[15px] text-slate-700 leading-relaxed">
       <p>
@@ -274,15 +281,23 @@ export function Periodo({ dados }: { dados: MetaProspeccao }) {
       </p>
       {emAndamento ? (
         <p className="mt-1">
-          <span className="font-semibold text-amber-800">Leitura em andamento:</span> {lidas} atas lidas de {total} licitações já encontradas
+          <span className="font-semibold text-amber-800">Leitura em andamento:</span> {doPortal}
+          {lidas} atas lidas de {total} licitações já encontradas
           {naFila ? ` (${naFila} na fila)` : ''}
           {busca < 100 ? `; a busca das licitações no PNCP está em ${busca}%` : ''}. A lista cresce a cada leitura (8 por dia), começando pelas licitações mais
           perto das cidades escolhidas, até cobrir o período inteiro.
         </p>
       ) : (
         <p className="mt-1">
-          Todas as {total} licitações do período {ondeTexto(dados)} já foram procuradas: {lidas} tinham a ata com os lances
+          {doPortal}
+          {outros ? 'todas' : 'Todas'} as {total} licitações do período {ondeTexto(dados)} já foram procuradas: {lidas} tinham a ata com os lances
           {dados.aguardandoAta ? ` e ${dados.aguardandoAta} ainda esperam a ata da sessão` : ''}.
+        </p>
+      )}
+      {outros && (
+        <p className="mt-1">
+          Outros portais: {outros.lidas} de {outros.encontradas} licitações já conferidas no PNCP ({outros.comVencedor} com vencedora registrada)
+          {outros.naFila ? `; ${outros.naFila} na fila, das mais perto das cidades escolhidas para as mais longe` : ''}.
         </p>
       )}
     </div>
@@ -295,18 +310,29 @@ export function NotaFonte({ dados, campeoes = false }: { dados: MetaProspeccao; 
       <h3 className="text-base font-bold text-[#0F2053]">De onde vem a lista e o que fica de fora</h3>
       <p>
         {campeoes
-          ? 'A vencedora de cada item e o valor que ela levou saem da ata da sessão'
+          ? 'No Portal de Compras Públicas, a vencedora de cada item e o valor que ela levou saem da ata da sessão'
           : 'O PNCP só registra a vencedora de cada item. A colocação das outras empresas sai da ata da sessão'}{' '}
         que o {dados.portal || 'Portal de Compras Públicas'} anexa no PNCP, com todos os lances: {dados.licitacoesLidas ?? 0} atas lidas de{' '}
         {dados.licitacoesNoPeriodo ?? 0} licitações desse portal {ondeTexto(dados)} desde {dataBR(dados.desde)}
         {dados.aindaNaFila ? ` (${dados.aindaNaFila} ainda na fila; a lista cresce a cada atualização)` : ''}.
       </p>
-      <p>
-        Licitações feitas no Compras.gov.br, na Licitar Digital e em outros portais não entram, porque eles não publicam a ata com os lances no PNCP. A cidade
-        de cada empresa vem do cadastro do CNPJ na Receita Federal. Pessoas físicas (CPF) ficam de fora.
-        {campeoes &&
-          ' O valor ganho é o da ata da sessão; o homologado pelo órgão pode mudar depois de recursos. Em registro de preços, o total é o da ata (quantidade estimada): o órgão pode comprar menos.'}
-      </p>
+      {campeoes ? (
+        <p>
+          Nos outros portais (Compras.gov.br, Licitar Digital, BLL, Licitanet e os demais), a vencedora e o valor homologado vêm do resultado de cada item que o
+          órgão registra no PNCP
+          {dados.outrosPortais
+            ? `: ${dados.outrosPortais.lidas} de ${dados.outrosPortais.encontradas} licitações já conferidas, ${dados.outrosPortais.comVencedor} com vencedora registrada`
+            : ''}
+          . Esses portais não publicam os lances, então ali não dá para saber quantas empresas disputaram. O portal é o informado pelo órgão no PNCP. A cidade
+          de cada empresa vem do cadastro do CNPJ na Receita Federal. Pessoas físicas (CPF) ficam de fora. Na ata, o valor ganho pode mudar depois de recursos;
+          em registro de preços, o total é o da quantidade estimada, e o órgão pode comprar menos.
+        </p>
+      ) : (
+        <p>
+          Licitações feitas no Compras.gov.br, na Licitar Digital e em outros portais não entram, porque eles não publicam a ata com os lances no PNCP. A cidade
+          de cada empresa vem do cadastro do CNPJ na Receita Federal. Pessoas físicas (CPF) ficam de fora.
+        </p>
+      )}
       {dados.atualizadoEm && <p>Atualizada em {new Date(dados.atualizadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.</p>}
     </div>
   );
@@ -316,7 +342,8 @@ export function NotaFonte({ dados, campeoes = false }: { dados: MetaProspeccao; 
 export function LinhaLicitacao({ lic }: { lic: Licitacao }) {
   return (
     <p className="mt-1 text-slate-700">
-      <strong className="text-[#0F2053]">{lic.orgao}</strong> · {lic.municipio} - {lic.uf} · {lic.titulo} · {dataBR(lic.data)} ·{' '}
+      <strong className="text-[#0F2053]">{lic.orgao}</strong> · {lic.municipio} - {lic.uf} · {lic.titulo} · {dataBR(lic.data)}
+      {lic.portal && <> · {lic.portal}</>} ·{' '}
       <a
         href={`https://pncp.gov.br/app/editais/${lic.id}`}
         target="_blank"

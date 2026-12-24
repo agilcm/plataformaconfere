@@ -8,12 +8,11 @@ import EditaisTab from './EditaisTab.tsx';
 import ContratosTab from './ContratosTab.tsx';
 import MeusEditaisTab from './MeusEditaisTab.tsx';
 import RaioXTab from './RaioXTab.tsx';
-import PossiveisClientesTab from './PossiveisClientesTab.tsx';
 import CampeoesTab from './CampeoesTab.tsx';
 import { useMeusEditais } from '../lib/meusEditais.ts';
 import { diasPara } from '../lib/filtrosEditais.js';
 
-type Aba = 'editais' | 'contratos' | 'agil' | 'raiox' | 'meus' | 'clientes' | 'campeoes';
+type Aba = 'editais' | 'contratos' | 'agil' | 'raiox' | 'meus' | 'campeoes';
 
 // As abas seguem a ordem do trabalho numa licitação: encontrar o edital, filtrar pelo ramo, analisar,
 // pesquisar o preço que as prefeituras já pagaram e acompanhar os prazos do que foi salvo.
@@ -23,7 +22,6 @@ const ABAS: { id: Aba; passo: string; label: string; desc: string; icon: string 
   { id: 'raiox', passo: 'Analisar', label: 'Raio-X', desc: 'Qualquer edital pelo link do PNCP', icon: 'doc' },
   { id: 'contratos', passo: 'Pesquisar preços', label: 'Contratos', desc: 'Quem comprou, o quê e por quanto', icon: 'receipt' },
   { id: 'meus', passo: 'Acompanhar', label: 'Meus editais', desc: 'Salvos, etapas e prazos na agenda', icon: 'star' },
-  { id: 'clientes', passo: 'Prospectar', label: 'Possíveis clientes', desc: 'Só para a equipe (senha do Privado)', icon: 'users' },
   { id: 'campeoes', passo: 'Quem vence', label: 'Campeões', desc: 'Quem ganhou e levou cada item', icon: 'star' },
 ];
 const ENCERRADAS = new Set(['ganhamos', 'perdemos', 'desistimos']);
@@ -55,7 +53,6 @@ const HASH_ABA: Record<string, Aba> = {
   '#agil-cnae': 'agil',
   '#raio-x': 'raiox',
   '#meus-editais': 'meus',
-  '#possiveis-clientes': 'clientes',
   '#campeoes': 'campeoes',
 };
 const ABA_HASH: Record<Aba, string> = {
@@ -64,7 +61,6 @@ const ABA_HASH: Record<Aba, string> = {
   agil: '#agil-cnae',
   raiox: '#raio-x',
   meus: '#meus-editais',
-  clientes: '#possiveis-clientes',
   campeoes: '#campeoes',
 };
 
@@ -87,7 +83,14 @@ export default function LicitacoesPage() {
       window.location.replace(ROUTES.consultaCnpj);
       return;
     }
-    const fromHash = () => setAba(HASH_ABA[window.location.hash] ?? 'editais');
+    const fromHash = () => {
+      // Possíveis clientes saiu daqui: hoje fica dentro do Privado (área da equipe)
+      if (window.location.hash === '#possiveis-clientes') {
+        window.location.replace(`${ROUTES.privado}#possiveis-clientes`);
+        return;
+      }
+      setAba(HASH_ABA[window.location.hash] ?? 'editais');
+    };
     fromHash();
 
     window.addEventListener('hashchange', fromHash);
@@ -210,9 +213,7 @@ export default function LicitacoesPage() {
         )}
 
         <div id="painel" role="tabpanel" aria-labelledby={`aba-${aba}`}>
-          {aba === 'clientes' ? (
-            <PossiveisClientesTab />
-          ) : aba === 'campeoes' ? (
+          {aba === 'campeoes' ? (
             <CampeoesTab />
           ) : aba === 'contratos' ? (
             <ContratosTab />

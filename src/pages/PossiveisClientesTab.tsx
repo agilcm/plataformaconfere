@@ -1,4 +1,4 @@
-// Aba "Possíveis clientes" das Licitações (aberta a todos): empresas das cidades vizinhas que disputaram licitações de
+// Aba "Possíveis clientes" da área Privado (/privado/#possiveis-clientes): empresas das cidades vizinhas que disputaram licitações de
 // Minas Gerais e ficaram do 2º ao 5º lugar (ou ofertaram o melhor preço e não levaram), com a licitação, o item e a
 // colocação. Só para a equipe: os dados vêm de prospeccao/clientes.bin, cifrado com a senha do Privado (src/lib/cofre.js),
 // gerado por scripts/possiveis-clientes.mjs a partir das atas do PNCP.

@@ -1,6 +1,6 @@
 import BrandLogo from './BrandLogo.tsx';
 import { COMPANY_PROFILE, whatsappLink } from '../data/servicesData.ts';
-import { AREA_EQUIPE, LICITACOES_PAGE, NAV_LINKS } from './Header.tsx';
+import { LICITACOES_PAGE, NAV_LINKS } from './Header.tsx';
 import { ROUTES, rotaServico } from '../lib/routes.ts';
 import { PAGINAS_SERVICO } from '../data/paginasServico.ts';
 
@@ -86,15 +86,9 @@ export default function Footer({ page = 'home' }: { page?: 'home' | 'licitacoes'
           </p>
           <p>Inscrição Estadual {COMPANY_PROFILE.inscricaoEstadual}</p>
           <p>
-            Área da equipe:{' '}
-            {AREA_EQUIPE.map((l, i) => (
-              <span key={l.href}>
-                {i > 0 && ' · '}
-                <a href={l.href} className="hover:text-white underline-offset-4 hover:underline">
-                  {l.label}
-                </a>
-              </span>
-            ))}
+            <a href={ROUTES.privado} className="hover:text-white underline-offset-4 hover:underline">
+              Privado · área da equipe
+            </a>
           </p>
         </div>
       </div>

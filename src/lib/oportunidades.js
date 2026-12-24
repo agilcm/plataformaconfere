@@ -73,7 +73,7 @@ function linhaItem(i) {
  */
 export function mensagemOportunidades(lista, o = {}) {
   if (!lista.length) return '';
-  const site = o.site || 'https://www.agilcm.com.br/licitacoes/#possiveis-clientes';
+  const site = o.site || 'https://www.agilcm.com.br/privado/#possiveis-clientes';
   const max = o.max ?? 15;
   const L = [`🎯 <b>Possíveis clientes: ${lista.length} ${lista.length === 1 ? 'oportunidade nova' : 'oportunidades novas'}</b>`];
   // com a região marcada, primeiro as licitações da Zona da Mata e depois as do resto de Minas, cada grupo com o título

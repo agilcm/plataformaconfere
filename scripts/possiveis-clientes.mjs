@@ -14,7 +14,10 @@
 //   3) consulta a cidade de cada CNPJ no cadastro público da Receita (BrasilAPI, minhareceita.org e publica.cnpj.ws);
 //   e no fim grava public/prospeccao/clientes.bin (cifrado com a senha do Privado: segredo PRIVADO_SENHA),
 //   public/prospeccao/campeoes.json e as partes do diagnóstico por CNPJ (public/prospeccao/cnpj/).
-// Compras.gov.br, Licitar Digital e outros portais não anexam a ata no PNCP: essas licitações ficam de fora.
+// Compras.gov.br, Licitar Digital e outros portais não anexam a ata no PNCP: deles, só entram nos Campeões (Zona da
+// Mata) a vencedora de cada item e o valor homologado, lidos no resultado do item que o órgão registra no PNCP
+// (cache.outros: as licitações achadas; cache.pncp: os resultados lidos). Esses não entram em Possíveis clientes (o
+// PNCP não diz quem ficou em 2º, 3º...).
 // CPF não entra (pessoa física fica de fora) e nomes de MEI saem sem os números do CPF.
 //
 // O que já foi lido fica em clientes-cache.json (cache do Actions). Cada execução trabalha alguns minutos
@@ -26,7 +29,7 @@ import { CIDADES_MG, COORDS } from '../src/data/coordenadasMunicipios.js';
 import { microrregiaoDe } from '../src/data/zonaDaMata.js';
 import { classificarItem, descricaoCurta, ehAtaPcp, lerAtaPcp } from '../src/lib/ataPcp.js';
 import { MAX_COLOCACAO, montarCampeoes, montarClientes, montarDiagnosticos, nomeSemCpf, normCidade } from '../src/lib/possiveisClientes.js';
-import { fetchJson, fixText, fonteDe } from '../src/lib/pncp.js';
+import { fetchItensCompra, fetchJson, fetchResultadosItem, fixText, fonteDe, localDoPregao } from '../src/lib/pncp.js';
 import { linhasDoPdf } from '../src/lib/privado/pdfTexto.js';
 import { mensagemOportunidades, oportunidades } from '../src/lib/oportunidades.js';
 import { chaveDaSenha, cifrar } from '../src/lib/cofre.js';
@@ -168,22 +171,36 @@ async function consultaPncp(url) {
   }
 }
 
-/** As licitações do Portal de Compras Públicas de uma modalidade, em Minas, publicadas entre `de` e `ate` */
-async function varrerJanela(mod, de, ate, achadas) {
+/** Portal onde a disputa aconteceu: o do link informado no PNCP; um link do próprio PNCP não diz, e vale quem publicou */
+export function portalDaDisputa(fonte) {
+  const local = localDoPregao(fonte).nome;
+  return /(^|\.)pncp\.gov\.br$/i.test(local) ? fonteDe(fonte) : local;
+}
+
+/**
+ * As licitações de uma modalidade, em Minas, publicadas entre `de` e `ate`: as do Portal de Compras Públicas vão para
+ * `achadas` (a ata é lida); as dos outros portais, só da Zona da Mata, vão para `outros` (o resultado é lido no PNCP).
+ */
+async function varrerJanela(mod, de, ate, achadas, outros = new Map()) {
   const url = (p) =>
     `https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao?dataInicial=${ymd(de)}&dataFinal=${ymd(ate)}&codigoModalidadeContratacao=${mod}&uf=MG&pagina=${p}&tamanhoPagina=50`;
   const guardar = (d) => {
     for (const c of d?.data || []) {
-      if (fonteDe({ usuario_nome: c.usuarioNome, link_sistema_origem: c.linkSistemaOrigem }) !== PORTAL) continue;
       const cnpj = c.orgaoEntidade?.cnpj;
       if (!cnpj) continue;
-      achadas.set(`${cnpj}/${c.anoCompra}/${c.sequencialCompra}`, {
+      const fonte = { usuario_nome: c.usuarioNome, link_sistema_origem: c.linkSistemaOrigem, modalidade_licitacao_nome: c.modalidadeNome };
+      const doPortal = fonteDe(fonte) === PORTAL;
+      const municipio = fixText(c.unidadeOrgao?.municipioNome);
+      const uf = c.unidadeOrgao?.ufSigla || 'MG';
+      // anulada ou revogada não tem vencedora
+      if (!doPortal && (!naZonaDaMata({ municipio, uf }) || /anulad|revogad|cancelad/i.test(c.situacaoCompraNome || ''))) continue;
+      (doPortal ? achadas : outros).set(`${cnpj}/${c.anoCompra}/${c.sequencialCompra}`, {
         cnpj,
         ano: String(c.anoCompra),
         seq: String(c.sequencialCompra),
         orgao: fixText(c.orgaoEntidade?.razaoSocial),
-        municipio: fixText(c.unidadeOrgao?.municipioNome),
-        uf: c.unidadeOrgao?.ufSigla || 'MG',
+        municipio,
+        uf,
         ...(c.unidadeOrgao?.codigoIbge ? { ibge: String(c.unidadeOrgao.codigoIbge) } : {}),
         titulo: /^\d+$/.test(String(c.numeroCompra || ''))
           ? `Edital nº ${c.numeroCompra}/${c.anoCompra}`
@@ -191,6 +208,8 @@ async function varrerJanela(mod, de, ate, achadas) {
         objeto: fixText(c.objetoCompra),
         modalidade: c.modalidadeNome,
         data: String(c.dataPublicacaoPncp || '').slice(0, 10),
+        // onde a disputa aconteceu (o link da plataforma informado no PNCP)
+        ...(doPortal ? {} : { portal: portalDaDisputa(fonte) }),
       });
     }
   };
@@ -222,14 +241,17 @@ async function varrerJanela(mod, de, ate, achadas) {
  */
 async function buscarEmMinas(desde, hoje, cache, aoAchar) {
   cache.mg ??= {};
+  // cache.mgo: a mesma marca, da busca que também guarda os outros portais (a quinzena varrida antes disso é vista de novo)
+  cache.mgo ??= {};
   const janelas = [];
   for (const mod of MODALIDADES)
     for (const [q, ini, fim] of quinzenas(desde, hoje)) {
       const k = `${mod}|${q}`;
-      const feita = cache.mg[k];
-      if (feita && (feita > fim || feita === hoje)) continue;
-      const de = feita && diasAntes(feita, 3) > ini ? diasAntes(feita, 3) : ini;
-      janelas.push({ k, mod, de, ate: fim < hoje ? fim : hoje, nova: !feita });
+      const pronta = (f) => !!f && (f > fim || f === hoje);
+      if (pronta(cache.mg[k]) && pronta(cache.mgo[k])) continue;
+      const inicio = (f) => (f && diasAntes(f, 3) > ini ? diasAntes(f, 3) : ini);
+      const de = [inicio(cache.mg[k]), inicio(cache.mgo[k])].sort()[0];
+      janelas.push({ k, mod, de, ate: fim < hoje ? fim : hoje, nova: !cache.mg[k] || !cache.mgo[k] });
     }
   // primeiro as atualizações (rápidas); depois as quinzenas nunca vistas: pregão, concorrência e dispensa, das mais novas para as mais antigas
   janelas.sort((a, b) => Number(a.nova) - Number(b.nova) || MODALIDADES.indexOf(a.mod) - MODALIDADES.indexOf(b.mod) || b.de.localeCompare(a.de));
@@ -238,14 +260,16 @@ async function buscarEmMinas(desde, hoje, cache, aoAchar) {
   for (const j of janelas) {
     if (restam() < 180e3) break;
     const novas = new Map();
+    const outros = new Map();
     try {
-      await varrerJanela(j.mod, j.de, j.ate, novas);
+      await varrerJanela(j.mod, j.de, j.ate, novas, outros);
       cache.mg[j.k] = hoje;
+      cache.mgo[j.k] = hoje;
       feitas++;
     } catch (e) {
       falhas.push(`${j.k} (${e.message})`);
     }
-    aoAchar(novas);
+    aoAchar(novas, outros);
   }
   return { feitas, falhas, faltam: janelas.length - feitas };
 }
@@ -291,6 +315,76 @@ async function lerCompra(c, hoje) {
     });
   }
   return { itens, parcial: !/final/i.test(nome(ata)) };
+}
+
+// Resultados dos outros portais: um pedido por item, numa fila própria (dois por segundo, no máximo); no 429 ("muitas
+// consultas"), a fila para 30 s. Assim não atrapalha a busca nem a leitura das atas, que têm o próprio ritmo.
+const INTERVALO_RESULTADOS = 500;
+let proximoResultado = 0;
+async function fetchDevagar(url, init) {
+  const agora = Date.now();
+  const vez = Math.max(agora, proximoResultado);
+  proximoResultado = vez + INTERVALO_RESULTADOS;
+  if (vez > agora) await sleep(vez - agora);
+  const r = await fetch(url, init);
+  if (r.status === 429) proximoResultado = Math.max(proximoResultado, Date.now() + 30e3);
+  return r;
+}
+const PORTE_PNCP = { ME: 'MICRO EMPRESA', EPP: 'EMPRESA DE PEQUENO PORTE', Demais: 'DEMAIS' };
+
+/**
+ * Vencedora de cada item de uma licitação de outro portal, pelo resultado que o órgão registra no PNCP (sem os outros
+ * lances: o PNCP não guarda). w: [cnpj, valor unitário homologado, valor total homologado, nome, porte]; mais de uma
+ * vencedora quando o item foi dividido. Pessoa física (CPF) fica de fora.
+ * @param {() => boolean} [continuar]  false quando o tempo da execução acabou: para no meio (erro com .tempo) e tenta depois
+ * @returns {Promise<{ itens: any[], pendente?: true }>}  pendente: ainda há item em andamento (ler de novo depois)
+ */
+export async function lerResultados(c, f = fetchDevagar, continuar = () => true) {
+  const itens = await fetchItensCompra(c, f, 10, { retries: 2, timeout: 45000 });
+  const out = [];
+  let pendente = false;
+  for (const it of itens) {
+    if (!it.temResultado) {
+      if (/andamento/i.test(it.situacao)) pendente = true;
+      continue;
+    }
+    if (!continuar()) throw Object.assign(new Error('acabou o tempo'), { tempo: true });
+    const w = (await fetchResultadosItem(c, it.numero, f))
+      .filter((r) => /^\d{14}$/.test(r.fornecedorDoc) && r.valorUnitario != null)
+      .map((r) => [r.fornecedorDoc, r.valorUnitario, r.valorTotal, nomeSemCpf(r.fornecedor), PORTE_PNCP[r.porte] || '']);
+    if (w.length) out.push({ n: String(it.numero), d: descricaoCurta(it.descricao), w });
+  }
+  return { itens: out, ...(pendente ? { pendente: true } : {}) };
+}
+
+/**
+ * Licitações de outros portais cujo resultado vale ler agora, das mais perto das cidades escolhidas para as mais longe.
+ * O resultado costuma ser registrado semanas depois da publicação: a licitação é lida pela primeira vez com 20 dias; a que
+ * deu erro volta em 5 dias; a lida com item em andamento volta a cada 7 dias, enquanto tiver menos de 150 dias.
+ */
+export function filaResultados(cache, hoje) {
+  return Object.entries(cache.outros || {})
+    .filter(([k, c]) => {
+      if (String(c.data) > diasAntes(hoje, 20)) return false;
+      const t = cache.tentouPncp?.[k];
+      if (t && t > diasAntes(hoje, 5)) return false;
+      const lido = cache.pncp?.[k];
+      if (!lido) return true;
+      return !!lido.pendente && lido.lidoEm <= diasAntes(hoje, 7) && String(c.data) >= diasAntes(hoje, 150);
+    })
+    .sort((a, b) => ordemDeLeitura(a[1], b[1]));
+}
+
+/** Andamento da leitura dos outros portais (Zona da Mata) */
+function resumoOutros(cache, hoje) {
+  const achadas = Object.keys(cache.outros || {});
+  const lidas = achadas.filter((k) => cache.pncp?.[k]);
+  return {
+    encontradas: achadas.length,
+    lidas: lidas.length,
+    comVencedor: lidas.filter((k) => cache.pncp[k].itens.length).length,
+    naFila: filaResultados(cache, hoje).filter(([k]) => !cache.pncp?.[k]).length,
+  };
 }
 
 /**
@@ -439,7 +533,7 @@ async function gravarListas(cache, desde, hoje) {
   // Possíveis clientes tem duas listas na tela (licitações da Zona da Mata e de Minas inteira): vai o andamento das duas
   const metaClientes = { ...comum, abrangencia: 'Minas Gerais', ...resumoDaLeitura(cache, hoje), zonaDaMata: resumoDaLeitura(cache, hoje, naZonaDaMata) };
   // Campeões fica na Zona da Mata (Minas inteira deixaria a lista grande demais para abrir no celular)
-  const metaCampeoes = { ...comum, abrangencia: 'Zona da Mata', ...resumoDaLeitura(cache, hoje, naZonaDaMata) };
+  const metaCampeoes = { ...comum, abrangencia: 'Zona da Mata', ...resumoDaLeitura(cache, hoje, naZonaDaMata), outrosPortais: resumoOutros(cache, hoje) };
   const cidadesMG = new Map(CIDADES_MG.map(([nome]) => [normCidade(nome), nome]));
   const nomeCidade = (mun, u) =>
     (u === 'MG' && cidadesMG.get(normCidade(mun))) ||
@@ -448,7 +542,13 @@ async function gravarListas(cache, desde, hoje) {
       .replace(/(^|\s)(\S)/g, (x) => x.toUpperCase())
       .replace(/ (De|Da|Do|Das|Dos|E) /g, (x) => x.toLowerCase());
   const saida = montarClientes(cache, CIDADES_CLIENTES, metaClientes, { naZonaDaMata });
-  const soZm = { ...cache, compras: Object.fromEntries(Object.entries(cache.compras).filter(([, c]) => naZonaDaMata(c))) };
+  // resultados dos outros portais: os dados da licitação ficam em cache.outros e os itens em cache.pncp
+  const pncp = Object.fromEntries(
+    Object.entries(cache.pncp || {})
+      .filter(([k]) => cache.outros?.[k])
+      .map(([k, r]) => [k, { ...cache.outros[k], ...r }]),
+  );
+  const soZm = { ...cache, compras: Object.fromEntries(Object.entries(cache.compras).filter(([, c]) => naZonaDaMata(c))), pncp };
   const campeoes = montarCampeoes(soZm, CIDADES_CLIENTES, metaCampeoes, { nomeCidade });
   fs.mkdirSync(SAIDA, { recursive: true });
   // Possíveis clientes é só da equipe: vai cifrado com a senha do Privado. Sem o segredo, a lista não é publicada.
@@ -486,7 +586,8 @@ async function gravarListas(cache, desde, hoje) {
   console.log(
     `Listas: ${metaClientes.licitacoesLidas} atas lidas de ${metaClientes.licitacoesNoPeriodo} licitações em Minas desde ${desde} ` +
       `(${metaClientes.aindaNaFila} na fila, ${metaClientes.aguardandoAta} esperando a ata; busca no PNCP ${comum.buscaFeita}% feita). ` +
-      `Possíveis clientes: ${saida.empresas.length} empresas; Campeões (Zona da Mata): ${campeoes.resumo.empresas} empresas; ` +
+      `Possíveis clientes: ${saida.empresas.length} empresas; Campeões (Zona da Mata): ${campeoes.resumo.empresas} empresas ` +
+      `(outros portais: ${metaCampeoes.outrosPortais.lidas} de ${metaCampeoes.outrosPortais.encontradas} licitações lidas no PNCP); ` +
       `diagnóstico por CNPJ: ${empresasDiag} empresas em ${partes.size} partes.`,
   );
   return { saida, campeoes };
@@ -508,6 +609,9 @@ async function main() {
   delete cache.buscaGrupo;
   cache.achadas ??= {};
   cache.tentouEm ??= {};
+  cache.outros ??= {};
+  cache.pncp ??= {};
+  cache.tentouPncp ??= {};
   const hoje = new Date().toISOString().slice(0, 10);
   const d = new Date();
   d.setMonth(d.getMonth() - MESES_CLIENTES);
@@ -516,6 +620,9 @@ async function main() {
   for (const k of Object.keys(cache.compras)) if (cache.compras[k].data < desde) delete cache.compras[k];
   for (const k of Object.keys(cache.achadas)) if (cache.achadas[k].data < desde) delete cache.achadas[k];
   for (const k of Object.keys(cache.tentouEm)) if (!cache.achadas[k] || cache.compras[k]) delete cache.tentouEm[k];
+  for (const k of Object.keys(cache.outros)) if (cache.outros[k].data < desde) delete cache.outros[k];
+  for (const k of Object.keys(cache.pncp)) if (!cache.outros[k]) delete cache.pncp[k];
+  for (const k of Object.keys(cache.tentouPncp)) if (!cache.outros[k] || cache.pncp[k]) delete cache.tentouPncp[k];
   if (SO_MONTAR) {
     // publicação do site: só remonta as listas com o que a leitura (workflow Prospecção) já guardou
     await gravarListas(cache, desde, hoje);
@@ -545,7 +652,17 @@ async function main() {
           filaCnpj.push(cnpj);
         }
   };
+  // vencedoras dos outros portais (Campeões): depois das que entram em Possíveis clientes
+  const enfileirarVencedoras = (itens) => {
+    for (const it of itens || [])
+      for (const [cnpj] of it.w)
+        if (!naFilaCnpj.has(cnpj) && semCadastro(cnpj)) {
+          naFilaCnpj.add(cnpj);
+          filaCnpj.push(cnpj);
+        }
+  };
   for (const c of Object.values(cache.compras).sort(ordemDeLeitura)) enfileirarCnpjs(c.itens);
+  for (const [k] of Object.entries(cache.outros).sort((a, b) => ordemDeLeitura(a[1], b[1]))) enfileirarVencedoras(cache.pncp[k]?.itens);
   let lendo = true;
   let consultados = 0;
   const consultasCnpj = [FONTES_CNPJ, [...FONTES_CNPJ].reverse()].map(async (fontes) => {
@@ -568,8 +685,9 @@ async function main() {
   // 1) busca em Minas inteira, ao mesmo tempo que 2) a leitura das atas (que vai pegando o que a busca acha)
   let buscando = true;
   let vistasAgora = 0;
-  const busca = buscarEmMinas(desde, hoje, cache, (novas) => {
+  const busca = buscarEmMinas(desde, hoje, cache, (novas, outros) => {
     for (const [k, c] of novas) if (c.data >= desde) cache.achadas[k] = c;
+    for (const [k, c] of outros) if (c.data >= desde) cache.outros[k] = c;
     vistasAgora += novas.size;
   }).finally(() => {
     buscando = false;
@@ -616,8 +734,52 @@ async function main() {
     }
   })();
 
+  // 2b) resultados dos outros portais (Campeões), ao mesmo tempo, na fila própria
+  let lidosPncp = 0;
+  let falhasPncp = 0;
+  const tentadasO = new Set();
+  let loteO = [];
+  // dois leitores, cada um numa licitação; a fila é refeita de 25 em 25 (o que a busca acabou de achar perto entra na frente)
+  const proximaO = () => {
+    loteO = loteO.filter(([k]) => !tentadasO.has(k));
+    if (!loteO.length)
+      loteO = filaResultados(cache, hoje)
+        .filter(([k]) => !tentadasO.has(k))
+        .slice(0, 25);
+    const prox = loteO.shift();
+    if (prox) tentadasO.add(prox[0]);
+    return prox;
+  };
+  const leitorOutros = async () => {
+    while (restam() > 90e3) {
+      const prox = proximaO();
+      if (!prox) {
+        if (!buscando) break;
+        await sleep(5e3);
+        continue;
+      }
+      const [k, c] = prox;
+      try {
+        const r = await lerResultados(c, fetchDevagar, () => restam() > 60e3);
+        cache.pncp[k] = { ...r, lidoEm: hoje };
+        delete cache.tentouPncp[k];
+        lidosPncp++;
+        enfileirarVencedoras(r.itens);
+      } catch (e) {
+        if (e.tempo) break; // acabou o tempo no meio da licitação: ela fica para a próxima execução
+        cache.tentouPncp[k] = hoje;
+        falhasPncp++;
+        if (falhasPncp <= 5) console.log(`  resultado ${k}: ${e.message}`);
+        if (e.status === 429) await sleep(30e3);
+      }
+      if (Date.now() - salvoEm > 10 * 60e3) salvar();
+    }
+  };
+  const leituraOutros = Promise.all([leitorOutros(), leitorOutros()]);
+
   const resultadoBusca = await busca;
   await leitura;
+  await leituraOutros;
   lendo = false;
   await Promise.all(consultasCnpj);
 
@@ -650,7 +812,8 @@ async function main() {
   const { saida, campeoes } = await gravarListas(cache, desde, hoje);
   const comAta = Object.values(cache.compras).filter((c) => c.itens);
   console.log(
-    `Lidas agora: ${lidas} atas (${falhas} falhas); no total ${comAta.length} com ata. CNPJs consultados agora: ${consultados}; sem cidade ainda: ${filaCnpj.length}. ` +
+    `Lidas agora: ${lidas} atas (${falhas} falhas); no total ${comAta.length} com ata. ` +
+      `Outros portais: ${lidosPncp} resultados lidos agora (${falhasPncp} falhas). CNPJs consultados agora: ${consultados}; sem cidade ainda: ${filaCnpj.length}. ` +
       `Possíveis clientes (${CIDADES_CLIENTES.length} cidades): ${saida.empresas.length} empresas, ${saida.resumo.disputas} itens. ` +
       `Campeões: ${campeoes.resumo.empresas} empresas, ${campeoes.resumo.itens} itens. ${Math.round((Date.now() - t0) / 1000)} s.`,
   );

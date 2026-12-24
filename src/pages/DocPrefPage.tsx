@@ -6,6 +6,7 @@
 // compartilhada por todos os fiscais (lib/docprefStore.ts e scripts/apps-script/docpref.gs).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Header from '../components/Header.tsx';
+import { BarraPrivado } from '../components/AreaPrivada.tsx';
 import { Container, Icon } from '../components/ui.tsx';
 import { COMPANY_PROFILE } from '../data/servicesData.ts';
 import {
@@ -201,6 +202,7 @@ export default function DocPrefPage() {
   return (
     <>
       <Header page="docpref" />
+      <BarraPrivado atual="docpref" />
       <main id="conteudo" className="bg-[#F4F7FB] min-h-screen pb-10 sm:pb-14">
         <section aria-labelledby="titulo-docpref" className="bg-gradient-to-br from-[#0F2053] via-[#13306f] to-[#0A1640] text-white">
           <Container className="py-8 sm:py-10">

@@ -213,9 +213,26 @@ const tituloCidade = (m) =>
     .replace(/(^|\s)(\S)/g, (x) => x.toUpperCase())
     .replace(/ (De|Da|Do|Das|Dos|E) /g, (x) => x.toLowerCase());
 
+/** Portal das licitações lidas pela ata (as do PNCP trazem o próprio portal) */
+export const PORTAL_ATAS = 'Portal de Compras Públicas';
+/** Texto encurtado no fim de uma palavra (a lista dos campeões abre no celular) */
+const encurtar = (o, max) => {
+  const t = String(o || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return t.length > max ? `${t.slice(0, max).replace(/\s+\S*$/, '')}…` : t;
+};
+const objetoCurto = (o) => encurtar(o, 300);
+/** Itens ganhos por uma empresa nos campeões: a vitória dos outros portais junta os itens de uma licitação */
+export const itensGanhos = (e) => e.vitorias.reduce((s, v) => s + (v.itens || 1), 0);
+
 /**
- * Campeões: quem ganhou e levou cada item (a vencedora da ata), de qualquer cidade.
- * @param {{ compras: Record<string, any>, cnpj: Record<string, any> }} cache
+ * Campeões: quem ganhou e levou cada item, de qualquer cidade. Duas fontes:
+ *   cache.compras  atas do Portal de Compras Públicas (todos os lances: sabe quantas empresas disputaram);
+ *   cache.pncp     resultado de cada item registrado no PNCP pelos outros portais (só a vencedora e o valor homologado).
+ *                  Para a lista caber no celular, esses entram por empresa e licitação: quantos itens ela ganhou, o total e
+ *                  o nome de alguns itens ({ itens, desc } na vitória); com um item só, a vitória é como a da ata.
+ * @param {{ compras: Record<string, any>, pncp?: Record<string, any>, cnpj: Record<string, any> }} cache
  * @param {{ nome: string, uf: string }[]} cidades  as cidades escolhidas (marcadas em cada empresa)
  * @param {Record<string, any>} [meta]
  * @param {{ nomeCidade?: (municipio: string, uf: string) => string }} [o]  nome da cidade com acento
@@ -227,36 +244,87 @@ export function montarCampeoes(cache, cidades, meta = {}, o = {}) {
   const iLic = new Map();
   const empresas = new Map();
   let itens = 0;
-  for (const [id, c] of Object.entries(cache.compras || {}).sort((a, b) => String(b[1].data).localeCompare(String(a[1].data)))) {
+  const empresa = (cnpj, nomeFonte, porteFonte) => {
+    if (!empresas.has(cnpj)) {
+      const cad = cache.cnpj?.[cnpj] || {};
+      const daLista = cad.m ? alvo.get(`${normCidade(cad.m)}|${cad.u}`) : undefined;
+      empresas.set(cnpj, {
+        cnpj,
+        razao: nomeSemCpf(cad.r || nomeFonte),
+        fantasia: nomeSemCpf(cad.f),
+        cidade: daLista || (cad.m ? nomeCidade(cad.m, cad.u) : ''),
+        uf: cad.u || '',
+        alvo: !!daLista,
+        porte: cad.p || porteFonte || '',
+        atividade: cad.a || '',
+        situacao: cad.s || '',
+        total: 0,
+        vitorias: [],
+      });
+    }
+    return empresas.get(cnpj);
+  };
+  const licitacao = (id, c, portal) => {
+    if (!iLic.has(id)) {
+      iLic.set(id, licitacoes.length);
+      licitacoes.push({
+        id,
+        orgao: c.orgao,
+        municipio: c.municipio,
+        uf: c.uf,
+        titulo: c.titulo,
+        objeto: objetoCurto(c.objeto),
+        modalidade: c.modalidade,
+        data: c.data,
+        portal,
+      });
+    }
+    return iLic.get(id);
+  };
+  const todas = [
+    ...Object.entries(cache.compras || {}).map(([id, c]) => [id, c, false]),
+    ...Object.entries(cache.pncp || {})
+      .filter(([id]) => !cache.compras?.[id])
+      .map(([id, c]) => [id, c, true]),
+  ].sort((a, b) => String(b[1].data).localeCompare(String(a[1].data)));
+  for (const [id, c, doPncp] of todas) {
+    if (doPncp) {
+      // w: [cnpj, valor unitário homologado, valor total homologado, nome, porte]; mais de uma quando o item foi dividido
+      const porEmpresa = new Map();
+      for (const it of c.itens || [])
+        for (const [cnpj, valor, total, nome, porte] of it.w || []) {
+          if (!porEmpresa.has(cnpj))
+            porEmpresa.set(cnpj, { nome, porte, n: 0, total: 0, comTotal: false, primeiro: { item: it.n, desc: it.d, valor }, descs: [] });
+          const g = porEmpresa.get(cnpj);
+          g.n++;
+          if (total != null) {
+            g.total += total;
+            g.comTotal = true;
+          }
+          if (g.descs.length < 4) g.descs.push(encurtar(it.d, 50).replace(/[\s…,;:.–-]+$/, ''));
+        }
+      for (const [cnpj, g] of porEmpresa) {
+        const e = empresa(cnpj, g.nome, g.porte);
+        const lic = licitacao(id, c, c.portal || 'Não informado');
+        const total = g.comTotal ? Math.round(g.total * 100) / 100 : null;
+        e.vitorias.push(
+          g.n === 1
+            ? { lic, item: g.primeiro.item, desc: g.primeiro.desc, valor: g.primeiro.valor, total, participantes: null }
+            : { lic, item: '', desc: `${g.descs.join('; ')}${g.n > g.descs.length ? '…' : ''}`, valor: null, total, participantes: null, itens: g.n },
+        );
+        if (total != null) e.total += total;
+        itens += g.n;
+      }
+      continue;
+    }
     for (const it of c.itens || []) {
       if (it.v == null) continue; // sem vencedora identificada na ata
       const venc = it.c.find((x) => x[1] === 1);
       if (!venc) continue;
       const [cnpj, , melhor, , nomeAta] = venc;
-      const cad = cache.cnpj?.[cnpj] || {};
-      if (!empresas.has(cnpj)) {
-        const daLista = cad.m ? alvo.get(`${normCidade(cad.m)}|${cad.u}`) : undefined;
-        empresas.set(cnpj, {
-          cnpj,
-          razao: nomeSemCpf(cad.r || nomeAta),
-          fantasia: nomeSemCpf(cad.f),
-          cidade: daLista || (cad.m ? nomeCidade(cad.m, cad.u) : ''),
-          uf: cad.u || '',
-          alvo: !!daLista,
-          porte: cad.p || '',
-          atividade: cad.a || '',
-          situacao: cad.s || '',
-          total: 0,
-          vitorias: [],
-        });
-      }
-      if (!iLic.has(id)) {
-        iLic.set(id, licitacoes.length);
-        licitacoes.push({ id, orgao: c.orgao, municipio: c.municipio, uf: c.uf, titulo: c.titulo, objeto: c.objeto, modalidade: c.modalidade, data: c.data });
-      }
-      const e = empresas.get(cnpj);
+      const e = empresa(cnpj, nomeAta);
       e.vitorias.push({
-        lic: iLic.get(id),
+        lic: licitacao(id, c, c.portal || PORTAL_ATAS),
         item: it.n,
         desc: it.d,
         valor: melhor,
@@ -271,19 +339,28 @@ export function montarCampeoes(cache, cidades, meta = {}, o = {}) {
   }
   const lista = [...empresas.values()]
     .map((e) => ({ ...e, total: Math.round(e.total * 100) / 100 }))
-    .sort((a, b) => b.vitorias.length - a.vitorias.length || b.total - a.total || a.razao.localeCompare(b.razao, 'pt-BR'));
+    .sort((a, b) => itensGanhos(b) - itensGanhos(a) || b.total - a.total || a.razao.localeCompare(b.razao, 'pt-BR'));
+  const porPortal = {};
+  for (const l of licitacoes) porPortal[l.portal] = (porPortal[l.portal] || 0) + 1;
   return {
     ...meta,
     cidades: cidades.map((c) => c.nome),
     resumo: { empresas: lista.length, itens, licitacoes: licitacoes.length },
+    portais: Object.entries(porPortal)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'))
+      .map(([nome, n]) => ({ nome, licitacoes: n })),
     licitacoes,
     empresas: lista,
   };
 }
 
+/** Texto de busca de cada vitória, normalizado uma vez só (a busca roda a cada letra digitada) */
+const TEXTO_BUSCA = new WeakMap();
+
 /**
  * @param {any} dados  saída de montarCampeoes
- * @param {{ cidade?: string, q?: string }} f  cidade: '' = todas; '*' = só as cidades escolhidas; ou o nome de uma delas
+ * @param {{ cidade?: string, q?: string, portal?: string }} f  cidade: '' = todas; '*' = só as cidades escolhidas; ou o
+ *   nome de uma delas. portal: '' = todos; ou o nome do portal onde a licitação aconteceu.
  */
 export function filtrarCampeoes(dados, f = {}) {
   const termos = normCidade(f.q || '')
@@ -293,9 +370,14 @@ export function filtrarCampeoes(dados, f = {}) {
   for (const e of dados.empresas || []) {
     if (f.cidade === '*' ? !e.alvo : f.cidade && e.cidade !== f.cidade) continue;
     const vitorias = e.vitorias.filter((v) => {
-      if (!termos.length) return true;
       const lic = dados.licitacoes[v.lic];
-      const texto = normCidade(`${e.razao} ${e.fantasia} ${e.cnpj} ${e.cidade} ${e.atividade} ${v.desc} ${lic.orgao} ${lic.municipio} ${lic.objeto}`);
+      if (f.portal && (lic.portal || PORTAL_ATAS) !== f.portal) return false;
+      if (!termos.length) return true;
+      let texto = TEXTO_BUSCA.get(v);
+      if (texto == null) {
+        texto = normCidade(`${e.razao} ${e.fantasia} ${e.cnpj} ${e.cidade} ${e.atividade} ${v.desc} ${lic.orgao} ${lic.municipio} ${lic.objeto}`);
+        TEXTO_BUSCA.set(v, texto);
+      }
       return termos.every((t) => texto.includes(t));
     });
     if (vitorias.length) out.push({ ...e, vitorias, total: Math.round(vitorias.reduce((s, v) => s + (v.total || 0), 0) * 100) / 100 });
@@ -315,12 +397,13 @@ export function linhasPlanilhaCampeoes(dados, empresas) {
         'Cidade da empresa': e.cidade ? `${e.cidade} - ${e.uf}` : '',
         Porte: e.porte,
         'Atividade principal': e.atividade,
-        Item: v.lote ? `Lote ${Number(v.item) || v.item}` : v.item,
+        Item: v.itens ? `${v.itens} itens` : v.lote ? `Lote ${Number(v.item) || v.item}` : v.item,
         'Descrição do item': v.desc,
         Critério: v.desconto ? 'Maior desconto (%)' : 'Menor preço (R$)',
-        'Valor vencedor': celulaValor(v.valor, v.desconto),
+        'Valor vencedor': v.valor == null ? '' : celulaValor(v.valor, v.desconto),
         'Valor total ganho': v.total ?? '',
-        'Empresas no item': v.participantes,
+        'Empresas no item': v.participantes ?? '',
+        Portal: lic.portal || PORTAL_ATAS,
         Órgão: lic.orgao,
         'Cidade da licitação': `${lic.municipio} - ${lic.uf}`,
         Licitação: lic.titulo,

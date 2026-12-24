@@ -48,7 +48,7 @@ try {
 
 const retornos = retornosDoFunil(j.editais, hoje);
 const quentes = quentesSemContato(clientes, retornos.noFunil, hoje);
-const texto = mensagemRetornos(retornos, quentes, { hoje, site: `${SITE}/licitacoes/#possiveis-clientes` });
+const texto = mensagemRetornos(retornos, quentes, { hoje, site: `${SITE}/privado/#possiveis-clientes` });
 console.log(
   `Prospecção ${hoje}: ${retornos.noFunil.size} empresa(s) no funil, ${retornos.hoje.length} para hoje, ${retornos.atrasados.length} atrasada(s), ${quentes.length} quente(s) sem contato.`,
 );
