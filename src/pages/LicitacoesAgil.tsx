@@ -2519,12 +2519,21 @@ function Agenda({
   const lista = agenda.filter((e) => !tipo || e.tipo === tipo);
   const grupos = new Map<string, ItemAgenda[]>();
   for (const e of lista) {
-    const k = e.atrasado ? 'atrasado' : e.dia < hoje ? 'passou' : e.dia;
+    // entrega atrasada continua até a nota sair; prazo do portal que passou fica 7 dias como "encerrado"
+    const k = e.atrasado ? (e.tipo === 'entrega' ? 'atrasado' : 'encerrado') : e.dia < hoje ? 'passou' : e.dia;
     if (k === 'passou') continue;
     grupos.set(k, [...(grupos.get(k) || []), e]);
   }
   const titulo = (k: string) =>
-    k === 'atrasado' ? 'Atrasado' : k === hoje ? 'Hoje' : k === amanha ? 'Amanhã' : `${DIAS_SEMANA[new Date(`${k}T12:00:00Z`).getUTCDay()]}, ${dataBR(k)}`;
+    k === 'atrasado'
+      ? 'Entrega atrasada'
+      : k === 'encerrado'
+        ? 'Prazo encerrado nos últimos 7 dias'
+        : k === hoje
+          ? 'Hoje'
+          : k === amanha
+            ? 'Amanhã'
+            : `${DIAS_SEMANA[new Date(`${k}T12:00:00Z`).getUTCDay()]}, ${dataBR(k)}`;
   return (
     <section aria-label="Agenda" className="space-y-4">
       <div className={cartao}>
@@ -2551,58 +2560,61 @@ function Agenda({
         ))}
       </div>
       {!grupos.size && <p className={`${cartao} text-slate-600`}>Nada marcado.</p>}
-      {[...grupos].map(([k, itens]) => (
-        <div key={k} className={`${cartao} ${k === 'atrasado' ? 'border-red-300' : k === hoje || k === amanha ? 'border-[#0478CA]/40' : ''}`}>
-          <h3 className={`text-lg font-bold ${k === 'atrasado' ? 'text-red-700' : 'text-[#0F2053]'}`}>{titulo(k)}</h3>
-          <ul className="mt-2 divide-y divide-slate-100">
-            {itens.map((e) => {
-              const [rotulo, cor] = TIPO_AGENDA[e.tipo];
-              const h = /T12:00:00-03:00$/.test(e.data) ? '' : new Date(e.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-              return (
-                <li key={`${e.tipo}|${e.data}|${e.chave}|${e.titulo}`} className="py-2.5 flex flex-wrap items-start justify-between gap-3">
-                  <span className="min-w-[16rem] flex-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      {h && <span className="tabular-nums font-bold text-[#0F2053]">{h}</span>}
-                      <span className={`px-2 py-0.5 rounded-lg text-xs font-bold ${cor}`}>{rotulo}</span>
-                      <strong className="text-[15px] text-[#0F2053]">{e.titulo}</strong>
-                      {k === 'atrasado' && <span className="text-xs font-bold text-red-700">desde {dataBR(e.dia)}</span>}
+      {[...grupos]
+        .sort(([a], [b]) => (a === 'encerrado' ? 1 : b === 'encerrado' ? -1 : 0))
+        .map(([k, itens]) => (
+          <div key={k} className={`${cartao} ${k === 'atrasado' ? 'border-red-300' : k === hoje || k === amanha ? 'border-[#0478CA]/40' : ''}`}>
+            <h3 className={`text-lg font-bold ${k === 'atrasado' ? 'text-red-700' : 'text-[#0F2053]'}`}>{titulo(k)}</h3>
+            <ul className="mt-2 divide-y divide-slate-100">
+              {itens.map((e) => {
+                const [rotulo, cor] = TIPO_AGENDA[e.tipo];
+                const h = /T12:00:00-03:00$/.test(e.data) ? '' : new Date(e.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                return (
+                  <li key={`${e.tipo}|${e.data}|${e.chave}|${e.titulo}`} className="py-2.5 flex flex-wrap items-start justify-between gap-3">
+                    <span className="min-w-[16rem] flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        {h && <span className="tabular-nums font-bold text-[#0F2053]">{h}</span>}
+                        <span className={`px-2 py-0.5 rounded-lg text-xs font-bold ${cor}`}>{rotulo}</span>
+                        <strong className="text-[15px] text-[#0F2053]">{e.titulo}</strong>
+                        {k === 'atrasado' && <span className="text-xs font-bold text-red-700">desde {dataBR(e.dia)}</span>}
+                        {k === 'encerrado' && <span className="text-xs font-bold text-slate-500">encerrou em {dataBR(e.dia)}</span>}
+                      </span>
+                      <span className="mt-0.5 block text-sm text-slate-700">
+                        {e.orgao}
+                        {e.processo ? ` · ${e.processo}` : ''}
+                        {e.detalhe ? ` · ${e.detalhe}` : ''}
+                      </span>
                     </span>
-                    <span className="mt-0.5 block text-sm text-slate-700">
-                      {e.orgao}
-                      {e.processo ? ` · ${e.processo}` : ''}
-                      {e.detalhe ? ` · ${e.detalhe}` : ''}
-                    </span>
-                  </span>
-                  <span className="flex gap-3 text-sm">
-                    {e.tipo === 'entrega' && (
-                      <button type="button" onClick={() => verPedido(e.chave)} className="font-bold text-[#0369B3] underline cursor-pointer">
-                        Ver o pedido
-                      </button>
-                    )}
-                    {e.tipo === 'ata' && (
-                      <button type="button" onClick={() => verItens(e.chave)} className="font-bold text-[#0369B3] underline cursor-pointer">
-                        Ver os itens
-                      </button>
-                    )}
-                    {(e.tipo === 'prazo' || e.tipo === 'disputa') && (
-                      <>
-                        {e.link && (
-                          <a href={e.link} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
-                            Abrir
-                          </a>
-                        )}
-                        <button type="button" onClick={() => irPara('disputa')} className="font-bold text-[#0369B3] underline cursor-pointer">
-                          Ver a disputa
+                    <span className="flex gap-3 text-sm">
+                      {e.tipo === 'entrega' && (
+                        <button type="button" onClick={() => verPedido(e.chave)} className="font-bold text-[#0369B3] underline cursor-pointer">
+                          Ver o pedido
                         </button>
-                      </>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+                      )}
+                      {e.tipo === 'ata' && (
+                        <button type="button" onClick={() => verItens(e.chave)} className="font-bold text-[#0369B3] underline cursor-pointer">
+                          Ver os itens
+                        </button>
+                      )}
+                      {(e.tipo === 'prazo' || e.tipo === 'disputa') && (
+                        <>
+                          {e.link && (
+                            <a href={e.link} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
+                              Abrir
+                            </a>
+                          )}
+                          <button type="button" onClick={() => irPara('disputa')} className="font-bold text-[#0369B3] underline cursor-pointer">
+                            Ver a disputa
+                          </button>
+                        </>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
     </section>
   );
 }
