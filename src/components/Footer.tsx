@@ -1,6 +1,6 @@
 import BrandLogo from './BrandLogo.tsx';
 import { COMPANY_PROFILE, whatsappLink } from '../data/servicesData.ts';
-import { LICITACOES_PAGE, NAV_LINKS } from './Header.tsx';
+import { AREA_EQUIPE, LICITACOES_PAGE, NAV_LINKS } from './Header.tsx';
 import { ROUTES, rotaServico } from '../lib/routes.ts';
 import { PAGINAS_SERVICO } from '../data/paginasServico.ts';
 
@@ -51,11 +51,6 @@ export default function Footer({ page = 'home' }: { page?: 'home' | 'licitacoes'
                   Diagnóstico de licitações grátis
                 </a>
               </li>
-              <li>
-                <a href={ROUTES.consultaCnpj} className="hover:text-white">
-                  Consulta CNPJ
-                </a>
-              </li>
               {NAV_LINKS.filter((l) => l.href.startsWith('#')).map((l) => (
                 <li key={l.href}>
                   <a href={base + l.href} className="hover:text-white">
@@ -90,6 +85,17 @@ export default function Footer({ page = 'home' }: { page?: 'home' | 'licitacoes'
             © {new Date().getFullYear()} Ágil CM Soluções Integradas · CNPJ {COMPANY_PROFILE.cnpj}
           </p>
           <p>Inscrição Estadual {COMPANY_PROFILE.inscricaoEstadual}</p>
+          <p>
+            Área da equipe:{' '}
+            {AREA_EQUIPE.map((l, i) => (
+              <span key={l.href}>
+                {i > 0 && ' · '}
+                <a href={l.href} className="hover:text-white underline-offset-4 hover:underline">
+                  {l.label}
+                </a>
+              </span>
+            ))}
+          </p>
         </div>
       </div>
     </footer>
