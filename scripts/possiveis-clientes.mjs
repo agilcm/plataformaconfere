@@ -384,6 +384,9 @@ export function filaResultados(cache, hoje) {
     .sort((a, b) => ordemDeLeitura(a[1], b[1]));
 }
 
+/** Nomes antigos de portal guardados em cache.outros: o mesmo portal com o nome de hoje */
+const PORTAL_MESMO = { Licitapp: 'SH3 / Licitapp' };
+
 /** Tamanho máximo de prospeccao/campeoes.json, em letras: a lista abre no celular */
 const LIMITE_CAMPEOES = 10e6;
 
@@ -577,7 +580,7 @@ async function gravarListas(cache, desde, hoje) {
   const pncp = Object.fromEntries(
     Object.entries(cache.pncp || {})
       .filter(([k]) => cache.outros?.[k])
-      .map(([k, r]) => [k, { ...cache.outros[k], ...r }]),
+      .map(([k, r]) => [k, { ...cache.outros[k], portal: PORTAL_MESMO[cache.outros[k].portal] || cache.outros[k].portal, ...r }]),
   );
   const soZm = { ...cache, compras: Object.fromEntries(Object.entries(cache.compras).filter(([, c]) => naZonaDaMata(c))) };
   const { campeoes, json: jsonCampeoes } = campeoesNoLimite(

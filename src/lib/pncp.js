@@ -41,10 +41,7 @@ export async function fetchJson(url, { retries = 3, timeout = 15000, fetchImpl =
       const text = await res.text();
       return text ? JSON.parse(text) : null;
     } catch (e) {
-      last =
-        e instanceof PncpError
-          ? e
-          : new PncpError(e?.name === 'AbortError' ? 'PNCP demorou demais para responder' : 'Falha de conexão com o PNCP');
+      last = e instanceof PncpError ? e : new PncpError(e?.name === 'AbortError' ? 'PNCP demorou demais para responder' : 'Falha de conexão com o PNCP');
       if (!last.retryable || attempt === retries) break;
       await sleep(Math.min(8000, 700 * 2 ** attempt) + Math.random() * 300);
     } finally {
@@ -73,7 +70,10 @@ const norm = (s) =>
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase();
 
-const termsOf = (q) => norm(q).split(/[^a-z0-9/.,-]+/).filter((t) => t.length > 1);
+const termsOf = (q) =>
+  norm(q)
+    .split(/[^a-z0-9/.,-]+/)
+    .filter((t) => t.length > 1);
 const matchesAll = (text, terms) => {
   const hay = norm(text);
   return terms.every((t) => hay.includes(t));
@@ -190,7 +190,7 @@ const LOCAIS_CONHECIDOS = [
   [/licitacoes-e|licitacoes-e2/i, 'Licitações-e (BB)'],
   [/comprasbr/i, 'ComprasBR'],
   [/publicenter/i, 'Publicenter'],
-  [/licitapp/i, 'Licitapp'],
+  [/licitapp/i, 'SH3 / Licitapp'], // o mesmo nome da fonte (FONTES_CONHECIDAS)
   [/novobbmnet|bbm/i, 'BBMNET'],
   [/portaldecompras|compraspublicas/i, 'Portal de Compras Públicas'],
 ];
@@ -260,8 +260,7 @@ export function mapItem(it) {
   };
 }
 
-export const sortByUpdate = (list) =>
-  [...list].sort((a, b) => (b.atualizadoEm || '').localeCompare(a.atualizadoEm || ''));
+export const sortByUpdate = (list) => [...list].sort((a, b) => (b.atualizadoEm || '').localeCompare(a.atualizadoEm || ''));
 
 /** @param {{ pagina?: number, tamanho?: number, q?: string, uf?: string, municipios?: string[] }} [o] */
 export async function fetchPage({ pagina = 1, tamanho = 50, q = '', uf = 'MG', municipios = [] } = {}, fetchImpl = fetch) {
@@ -338,8 +337,20 @@ export async function fetchMunicipios(municipios, { onProgress } = {}, fetchImpl
  */
 export function filterEditais(list, { regiao = 'mg', micro = '', q = '', fontes = [], locais = [] } = {}) {
   const terms = norm(q).split(/\s+/).filter(Boolean);
-  const fs = new Set(Array.isArray(fontes) ? fontes : String(fontes || '').split('|').filter(Boolean));
-  const ls = new Set(Array.isArray(locais) ? locais : String(locais || '').split('|').filter(Boolean));
+  const fs = new Set(
+    Array.isArray(fontes)
+      ? fontes
+      : String(fontes || '')
+          .split('|')
+          .filter(Boolean),
+  );
+  const ls = new Set(
+    Array.isArray(locais)
+      ? locais
+      : String(locais || '')
+          .split('|')
+          .filter(Boolean),
+  );
   return list.filter((e) => {
     if (fs.size && !fs.has(e.fonte || 'Não informada')) return false;
     if (ls.size && !ls.has(e.local || 'Não informado')) return false;
@@ -378,7 +389,13 @@ export async function fetchItensCompra({ cnpj, ano, seq }, fetchImpl = fetch, ma
 }
 
 // tipo de benefício às micro e pequenas empresas (LC 123/2006), quando o PNCP manda só o número
-const BENEFICIOS = { 1: 'Participação exclusiva para ME/EPP', 2: 'Subcontratação para ME/EPP', 3: 'Cota reservada para ME/EPP', 4: 'Sem benefício', 5: 'Não se aplica' };
+const BENEFICIOS = {
+  1: 'Participação exclusiva para ME/EPP',
+  2: 'Subcontratação para ME/EPP',
+  3: 'Cota reservada para ME/EPP',
+  4: 'Sem benefício',
+  5: 'Não se aplica',
+};
 
 export async function fetchResultadosItem({ cnpj, ano, seq }, numeroItem, fetchImpl = fetch) {
   const arr = await fetchJson(`${API}/orgaos/${cnpj}/compras/${ano}/${seq}/itens/${numeroItem}/resultados`, { fetchImpl, retries: 2 });

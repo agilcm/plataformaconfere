@@ -558,6 +558,28 @@ test('campeões: vencedoras dos outros portais (resultado do PNCP) e filtro pelo
   assert.equal(linhasPlanilhaCampeoes(d, filtrarCampeoes(d, { q: 'caneta' }))[0].Portal, 'Portal de Compras Públicas');
 });
 
+test('campeões: nos outros portais, a vitória que junta itens mostra até três nomes diferentes', () => {
+  const lic = (itens) => ({
+    orgao: 'x',
+    municipio: 'Rodeiro',
+    uf: 'MG',
+    titulo: 'x',
+    objeto: '',
+    modalidade: '',
+    data: '2026-06-01',
+    portal: 'Compras.gov.br',
+    itens,
+  });
+  const ganhou = (n, d) => ({ n, d, w: [['77777777000177', 10, 100, 'ZETA LTDA', 'MICRO EMPRESA']] });
+  const desc = (itens) => montarCampeoes({ compras: {}, cnpj: {}, pncp: { 'a/2026/1': lic(itens) } }, CIDADES, {}).empresas[0].vitorias[0].desc;
+  assert.equal(
+    desc(['PERÍCIA', 'PERÍCIA', 'LAUDO', 'PERÍCIA'].map((d, i) => ganhou(String(i + 1), d))),
+    'PERÍCIA; LAUDO',
+    'nome repetido aparece uma vez, sem "…"',
+  );
+  assert.equal(desc(['A', 'B', 'C', 'C', 'D'].map((d, i) => ganhou(String(i + 1), d))), 'A; B; C…', 'mais nomes diferentes do que cabem: "…"');
+});
+
 test('campeões no limite de tamanho: os outros portais mais antigos saem primeiro; as atas ficam', () => {
   const hoje = '2026-12-20';
   // uma licitação de outro portal por mês, de jan a dez; a ata do Portal de Compras Públicas fica sempre
@@ -637,6 +659,11 @@ test('outros portais: vencedora de cada item pelo resultado do PNCP, sem CPF, e 
   assert.equal(portalDaDisputa({ link_sistema_origem: 'https://bllcompras.com/Process/1', usuario_nome: 'IPM Sistemas' }), 'BLL Compras');
   assert.equal(portalDaDisputa({ link_sistema_origem: 'https://pncp.gov.br/app/editais/1', usuario_nome: 'Compras.gov.br' }), 'Compras.gov.br');
   assert.equal(portalDaDisputa({ link_sistema_origem: '', usuario_nome: 'IPM SISTEMAS LTDA' }), 'IPM Sistemas');
+  assert.equal(
+    portalDaDisputa({ link_sistema_origem: 'https://app.licitapp.com.br/sessao/9', usuario_nome: 'X' }),
+    portalDaDisputa({ link_sistema_origem: '', usuario_nome: 'SH3 INFORMATICA LTDA' }),
+    'o mesmo portal com ou sem o link da disputa',
+  );
   assert.deepEqual(
     filaResultados(cache, hoje).map(([k]) => k),
     ['pronta', 'pendenteRecente', 'longe'],

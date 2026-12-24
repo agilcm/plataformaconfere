@@ -296,14 +296,19 @@ export function montarCampeoes(cache, cidades, meta = {}, o = {}) {
       for (const it of c.itens || [])
         for (const [cnpj, valor, total, nome, porte] of it.w || []) {
           if (!porEmpresa.has(cnpj))
-            porEmpresa.set(cnpj, { nome, porte, n: 0, total: 0, comTotal: false, primeiro: { item: it.n, desc: it.d, valor }, descs: [] });
+            porEmpresa.set(cnpj, { nome, porte, n: 0, total: 0, comTotal: false, primeiro: { item: it.n, desc: it.d, valor }, descs: [], maisNomes: false });
           const g = porEmpresa.get(cnpj);
           g.n++;
           if (total != null) {
             g.total += total;
             g.comTotal = true;
           }
-          if (g.descs.length < 3) g.descs.push(encurtar(it.d, 40).replace(/[\s…,;:.–-]+$/, ''));
+          // até três nomes diferentes (no Compras.gov.br, muitos itens têm o mesmo nome do catálogo)
+          const nomeItem = encurtar(it.d, 40).replace(/[\s…,;:.–-]+$/, '');
+          if (!g.descs.includes(nomeItem)) {
+            if (g.descs.length < 3) g.descs.push(nomeItem);
+            else g.maisNomes = true;
+          }
         }
       for (const [cnpj, g] of porEmpresa) {
         const e = empresa(cnpj, g.nome, g.porte);
@@ -313,7 +318,7 @@ export function montarCampeoes(cache, cidades, meta = {}, o = {}) {
         e.vitorias.push(
           g.n === 1
             ? { lic, item: g.primeiro.item, desc: g.primeiro.desc, valor: g.primeiro.valor, ...comTotal }
-            : { lic, desc: `${g.descs.join('; ')}${g.n > g.descs.length ? '…' : ''}`, itens: g.n, ...comTotal },
+            : { lic, desc: `${g.descs.join('; ')}${g.maisNomes ? '…' : ''}`, itens: g.n, ...comTotal },
         );
         if (total != null) e.total += total;
         itens += g.n;
