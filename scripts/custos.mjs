@@ -7,13 +7,13 @@
 //       valores.json: o que o get_values devolveu (o objeto com "values" ou só a tabela). Sela os custos preenchidos;
 //       se nada mudou desde a última vez, não sela de novo (dados/privado/custos-lidos.json guarda só um hash).
 //   node scripts/custos.mjs faltando <valores.json>
-//       os itens das atas valendo que ainda não estão na planilha, no formato para escrever na aba Custos
+//       os itens das licitações homologadas (valendo ou vencidas) que ainda não estão na planilha, no formato para
+//       escrever na aba Custos
 //       (update_formulas a partir da célula que sai em "inicio"); nada faltando: { "linhas": [] }
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { chavePublicaDe, PASTA_SELOS, selar } from './equipe.mjs';
-import { vigencia } from '../src/lib/privado/relatorios.js';
 import { consertarAcentos } from '../src/lib/privado/texto.js';
 
 const LIDOS = `${PASTA_SELOS}/custos-lidos.json`;
@@ -73,15 +73,15 @@ export function custosDaTabela(tabela) {
 }
 
 /**
- * Linhas para a aba Custos: os itens das atas valendo que ainda não estão lá (fórmulas com ";", a planilha é pt-BR).
+ * Linhas para a aba Custos: os itens das licitações homologadas que ainda não estão lá (fórmulas com ";", a planilha é
+ * pt-BR). Entram as atas vencidas também: o lucro de cada pregão fica completo.
  * @param {any[]} processos  privado/leitura.json → resultado.processos
  * @param {Set<string>} ja  chaves que a planilha já tem
  * @param {number} proxima  número da próxima linha livre
  */
-export function linhasQueFaltam(processos, ja, proxima, hoje = new Date()) {
+export function linhasQueFaltam(processos, ja, proxima) {
   const linhas = [];
-  const valendo = processos.filter((p) => p.situacao === 'homologado' && vigencia(p, hoje).situacao !== 'vencido');
-  for (const p of valendo)
+  for (const p of processos.filter((x) => x.situacao === 'homologado'))
     for (const it of p.itens || []) {
       const chave = `${p.chave}|${it.lote ?? ''}`;
       if (ja.has(chave) || it.unitario == null) continue;

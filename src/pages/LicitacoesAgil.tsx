@@ -814,7 +814,7 @@ export default function LicitacoesAgil() {
             {aba === 'agenda' && <Agenda agenda={agenda} verPedido={verPedido} verItens={verItens} irPara={setAba} />}
             {aba === 'disputa' && <EmDisputa disputas={disputas} listas={listas} verItens={verItens} />}
             {aba === 'lance' && <AntesDoLance precos={cofrePrecos} processos={processos} notas={notas} central={central} />}
-            {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} />}
+            {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} custos={custos} />}
             {aba === 'acompanhamento' && (
               <Acompanhamento
                 processos={processos}
@@ -872,7 +872,17 @@ export default function LicitacoesAgil() {
 
 // ---------------------------------------------------------------- Inicial
 
-function Inicial({ processos, verItens, central }: { processos: Processo[]; verItens: (chave: string) => void; central: Central | null }) {
+function Inicial({
+  processos,
+  verItens,
+  central,
+  custos,
+}: {
+  processos: Processo[];
+  verItens: (chave: string) => void;
+  central: Central | null;
+  custos: MapaCustos;
+}) {
   const [busca, setBusca] = useState('');
   const [situacao, setSituacao] = useState<'' | Situacao>('');
   const [estado, setEstado] = useState<'' | EstadoPregaoId>('');
@@ -1086,7 +1096,7 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
                   {abrir && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
                       <td colSpan={9} className="px-4 pb-4 pt-1">
-                        <Detalhe p={p} verItens={() => verItens(p.chave)} c={central?.processos.get(p.chave) || null} />
+                        <Detalhe p={p} verItens={() => verItens(p.chave)} c={central?.processos.get(p.chave) || null} custos={custos} />
                       </td>
                     </tr>
                   )}
@@ -1117,7 +1127,8 @@ function Inicial({ processos, verItens, central }: { processos: Processo[]; verI
   );
 }
 
-function Detalhe({ p, verItens, c }: { p: Processo; verItens: () => void; c: ProcessoCentral | null }) {
+function Detalhe({ p, verItens, c, custos }: { p: Processo; verItens: () => void; c: ProcessoCentral | null; custos: MapaCustos }) {
+  const m = custos.size ? margemDoProcesso(p, custos) : null;
   const v = c?.v || vigencia(p);
   const link = 'font-semibold text-[#0369B3] underline';
   return (
@@ -1143,6 +1154,17 @@ function Detalhe({ p, verItens, c }: { p: Processo; verItens: () => void; c: Pro
             <strong className="block text-amber-800">A soma dos itens ({moeda(p.somaItens)}) não bate com o total do termo: confira.</strong>
           )}
         </p>
+        {m && (
+          <p className="mt-1 text-sm text-slate-700">
+            {m.comCusto ? (
+              <>
+                Lucro previsto: <MargemDoProcesso m={m} /> <span className="text-slate-500">(preço da ata − custo da planilha, × quantidade ganha)</span>
+              </>
+            ) : (
+              <span className="text-slate-500">Sem custo na planilha de custos para os itens deste pregão.</span>
+            )}
+          </p>
+        )}
         {c && (
           <p className="mt-1 text-sm text-slate-700">
             <strong>{c.estado.texto}</strong>

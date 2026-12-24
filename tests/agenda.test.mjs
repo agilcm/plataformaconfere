@@ -147,7 +147,7 @@ test('custos: a planilha vira a lista de custos, com número em formato brasilei
       ],
     },
   ];
-  const faltam = linhasQueFaltam(processos, new Set(['prefeitura-municipal-de-vila-teste|35|2026|18']), 4, new Date('2026-12-24'));
+  const faltam = linhasQueFaltam(processos, new Set(['prefeitura-municipal-de-vila-teste|35|2026|18']), 4);
   assert.equal(faltam.length, 1);
   assert.equal(faltam[0][0], "'prefeitura-municipal-de-vila-teste|35|2026|30");
   assert.equal(faltam[0][4], 'COLHER DESCARTÁVEL', 'acento dobrado consertado');
