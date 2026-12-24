@@ -48,7 +48,7 @@ jobs:
           restore-keys: clientes-
       - name: Ler as atas e consultar os CNPJs
         continue-on-error: true
-        timeout-minutes: ${{ fromJSON(inputs.minutos || '50') + 10 }}
+        timeout-minutes: ${{ inputs.minutos && 345 || 60 }}
         run: node scripts/possiveis-clientes.mjs
         env:
           CLIENTES_TEMPO_MIN: ${{ inputs.minutos || '50' }}
