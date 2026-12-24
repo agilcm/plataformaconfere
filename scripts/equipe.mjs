@@ -122,6 +122,20 @@ async function publicar() {
  * Junta lotes em ordem: as listas de objetos com "id" somam (o mesmo id do lote mais novo vale), "cancelados" marca
  * os ids como cancelados e o resto fica com o valor do último lote.
  */
+/**
+ * O mesmo pedido duas vezes (lembrete, "ENC", lote mais novo): vale o conteúdo do envio mais novo, a chegada do mais
+ * antigo (é dela que contam o prazo e os dias sem nota) e cancelado continua cancelado. Sem data, vale a ordem.
+ */
+export function juntarPedido(antes, depois) {
+  if (!antes) return depois;
+  const chegou = (o) => String(o?.email?.data || '');
+  const [velho, novo] = chegou(antes) && chegou(depois) && chegou(antes) > chegou(depois) ? [depois, antes] : [antes, depois];
+  const out = { ...novo };
+  if (chegou(velho) && chegou(novo) && chegou(velho) < chegou(novo)) Object.assign(out, { email: velho.email, reenviadoEm: novo.email.data });
+  if (velho.cancelado || novo.cancelado) out.cancelado = true;
+  return out;
+}
+
 export function juntarLotes(partes) {
   const out = {};
   const cancelados = new Set();
@@ -130,7 +144,7 @@ export function juntarLotes(partes) {
       if (k === 'cancelados' && Array.isArray(v)) v.forEach((id) => cancelados.add(id));
       else if (Array.isArray(v) && v.every((x) => x && typeof x === 'object' && 'id' in x)) {
         const porId = new Map((out[k] || []).map((x) => [x.id, x]));
-        for (const x of v) porId.set(x.id, x);
+        for (const x of v) porId.set(x.id, juntarPedido(porId.get(x.id), x));
         out[k] = [...porId.values()];
       } else out[k] = v;
     }

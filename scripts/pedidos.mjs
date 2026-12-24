@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { cancelamentoEm, lerPedido } from '../src/lib/privado/pedidos.js';
-import { chavePublicaDe, PASTA_SELOS, selar } from './equipe.mjs';
+import { chavePublicaDe, juntarPedido, PASTA_SELOS, selar } from './equipe.mjs';
 
 export const LIDOS = `${PASTA_SELOS}/pedidos-lidos.json`;
 export const marcaDoEmail = (id) => createHash('sha256').update(`agilcm-pedido:${id}`).digest('hex').slice(0, 20);
@@ -80,13 +80,16 @@ export function lerLote(pasta, manifesto) {
       if (!p) return;
       achou++;
       const id = idDoPedido(p, m.mensagem, m.arquivo, k);
-      if (pedidos.some((x) => x.id === id)) return; // o mesmo documento em outro e-mail do lote
-      pedidos.push({
+      const novo = {
         id,
         ...p,
         email: { conversa: m.conversa || m.mensagem, data: m.data || '', assunto: String(m.assunto || '').slice(0, 140), arquivo: basename(m.arquivo) },
         ...(m.cancelado || cancelamentoEm(m.corpo) ? { cancelado: true } : {}),
-      });
+      };
+      // o mesmo documento em outro e-mail do lote (lembrete, reenvio): um pedido só, com a primeira chegada
+      const i = pedidos.findIndex((x) => x.id === id);
+      if (i >= 0) pedidos[i] = juntarPedido(pedidos[i], novo);
+      else pedidos.push(novo);
     });
     if (!achou) naoPedidos.push({ arquivo: m.arquivo, motivo: 'não é um pedido para a AGIL' });
   }

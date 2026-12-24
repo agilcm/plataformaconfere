@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { avisosDaCentral, casarItens, fino, montarCentral, notasRepetidas, pacote, refChave, situacaoItem } from '../src/lib/privado/central.js';
 import { cancelamentoEm, dataIso, lerPedido, numero } from '../src/lib/privado/pedidos.js';
-import { juntarLotes } from '../scripts/equipe.mjs';
+import { juntarLotes, juntarPedido } from '../scripts/equipe.mjs';
 
 const HOJE = new Date('2026-12-24T12:00:00');
 const proc = (chave, extra = {}) => ({
@@ -375,6 +375,20 @@ test('leitor de pedidos: números, datas e cancelamento', () => {
   assert.equal(dataIso('17/6/2026'), '2026-06-17');
   assert.ok(cancelamentoEm('informamos que o respectivo empenho foi cancelado'));
   assert.ok(!cancelamentoEm('segue o empenho para entrega'));
+});
+
+test('o mesmo pedido mandado de novo: conteúdo do mais novo, chegada do primeiro e cancelado continua', () => {
+  const primeiro = { id: 'x', total: 10, email: { data: '2026-11-26T18:00:00Z', assunto: 'AF' }, cancelado: true };
+  const lembrete = { id: 'x', total: 12, email: { data: '2026-12-09T10:00:00Z', assunto: 'Lembrete: AF' } };
+  for (const junto of [juntarPedido(primeiro, lembrete), juntarPedido(lembrete, primeiro)]) {
+    assert.equal(junto.total, 12);
+    assert.equal(junto.email.data, '2026-11-26T18:00:00Z');
+    assert.equal(junto.reenviadoEm, '2026-12-09T10:00:00Z');
+    assert.equal(junto.cancelado, true);
+  }
+  const lotes = juntarLotes([{ pedidos: [primeiro] }, { pedidos: [lembrete] }]);
+  assert.equal(lotes.pedidos.length, 1);
+  assert.equal(lotes.pedidos[0].email.data, '2026-11-26T18:00:00Z');
 });
 
 test('lotes de pedidos: o mais novo vale e "cancelados" marca', () => {
