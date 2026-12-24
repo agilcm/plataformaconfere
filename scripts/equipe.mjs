@@ -72,6 +72,8 @@ async function publicar() {
     'public/privado/equipe.json',
     JSON.stringify({ versao: 1, selo: 'X25519 + HKDF-SHA256 + AES-256-GCM', chave: par.publicaBruta.toString('base64') }, null, 1),
   );
+  // a senha das listas também entra no Privado: o login confere se ela abre este arquivo (src/lib/privado/auth.ts)
+  writeFileSync('public/privado/acesso.bin', await cifrar(new TextEncoder().encode('agilcm-privado'), chaveAes));
   let selos = [];
   try {
     selos = readdirSync(PASTA_SELOS).filter((n) => n.endsWith('.equipe'));

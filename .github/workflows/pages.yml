@@ -54,7 +54,8 @@ jobs:
             public/privado/leitura.json
           key: privado-${{ github.run_id }}
       - name: Abrir os dados da equipe (notas emitidas) e cifrar com a senha do Privado
-        # os selos (dados/privado/*.equipe) só abrem com a chave que sai da senha; publica também a chave pública
+        # os selos (dados/privado/*.equipe) só abrem com a chave que sai da senha; publica também a chave pública e o
+        # privado/acesso.bin, com que o login do Privado confere a senha das listas
         continue-on-error: true
         env:
           PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}

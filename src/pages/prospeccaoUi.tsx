@@ -1,8 +1,8 @@
 // Peças comuns das abas "Possíveis clientes" e "Campeões" (Licitações): carregar a lista publicada, estilos e a nota
 // sobre de onde vêm os dados.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { chaveDaSenha, chaveDoTexto, chaveParaTexto, decifrar } from '../lib/cofre.js';
-import { CHAVE_PROSPECCAO } from '../lib/privado/auth.ts';
+import { CHAVE_PROSPECCAO, chaveLembrada, lembrarChave } from '../lib/privado/auth.ts';
 import { ROUTES } from '../lib/routes.ts';
 import { Icon } from '../components/ui.tsx';
 
@@ -82,78 +82,83 @@ export function useProspeccao<T extends { empresas: unknown[] }>(arquivo: 'clien
 export type EstadoCofre = 'bloqueado' | 'abrindo' | 'senha' | 'ok' | 'sem' | 'erro';
 
 /**
- * Uma lista só da equipe, cifrada com a senha do Privado (src/lib/cofre.js): Possíveis clientes
- * (prospeccao/clientes.bin), o cadastro da Consulta CNPJ (prospeccao/cadastro.bin) ou o CNPJ problemático
- * (prospeccao/problematicos.bin).
- * Quem já entrou no Privado nesta aba do navegador abre direto; os outros digitam a senha.
+ * Uma lista só da equipe, cifrada com a senha das listas (segredo PRIVADO_SENHA; src/lib/cofre.js): Possíveis clientes
+ * (prospeccao/clientes.bin), o cadastro da Consulta CNPJ (prospeccao/cadastro.bin), o CNPJ problemático
+ * (prospeccao/problematicos.bin) ou as notas emitidas (prospeccao/notas.bin).
+ * Quem entrou no Privado abre direto: com a chave da sessão ou, se a senha de entrada não for a das listas, com a chave
+ * que este computador guardou depois da primeira vez (auth.ts, chaveLembrada).
  */
 export function useClientesCifrados<T>(arquivo: 'clientes' | 'cadastro' | 'problematicos' | 'notas' = 'clientes') {
   const [dados, setDados] = useState<T | null>(null);
   const [estado, setEstado] = useState<EstadoCofre>('abrindo');
-  const abrir = useCallback(
-    async (chave: CryptoKey): Promise<boolean> => {
+  const baixado = useRef<Uint8Array | null>(null);
+
+  /** Tenta abrir a lista com cada chave (em texto); a que abrir fica na sessão */
+  const abrirCom = useCallback(
+    async (chaves: string[]): Promise<EstadoCofre> => {
       setEstado('abrindo');
-      let bytes: Uint8Array;
-      try {
-        const r = await fetch(`${import.meta.env.BASE_URL}prospeccao/${arquivo}.bin?t=${Date.now()}`, { cache: 'no-store' });
-        if (!r.ok) {
-          setEstado(r.status === 404 ? 'sem' : 'erro');
-          return false;
+      if (!baixado.current) {
+        try {
+          const r = await fetch(`${import.meta.env.BASE_URL}prospeccao/${arquivo}.bin?t=${Date.now()}`, { cache: 'no-store' });
+          if (!r.ok) {
+            const e = r.status === 404 ? 'sem' : 'erro';
+            setEstado(e);
+            return e;
+          }
+          baixado.current = new Uint8Array(await r.arrayBuffer());
+        } catch {
+          setEstado('erro');
+          return 'erro';
         }
-        bytes = new Uint8Array(await r.arrayBuffer());
-      } catch {
-        setEstado('erro');
-        return false;
       }
-      let aberto: Uint8Array;
-      try {
-        aberto = await decifrar(bytes, chave);
-      } catch {
-        setEstado('senha');
-        return false;
-      }
-      try {
-        const texto = await new Response(new Blob([aberto as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-        setDados(JSON.parse(texto));
+      for (const texto of chaves) {
+        let aberto: Uint8Array;
+        try {
+          aberto = await decifrar(baixado.current, await chaveDoTexto(texto));
+        } catch {
+          continue;
+        }
+        try {
+          const json = await new Response(new Blob([aberto as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+          setDados(JSON.parse(json));
+        } catch {
+          setEstado('erro');
+          return 'erro';
+        }
+        try {
+          sessionStorage.setItem(CHAVE_PROSPECCAO, texto);
+        } catch {
+          /* vale só enquanto a página estiver aberta */
+        }
         setEstado('ok');
-        return true;
-      } catch {
-        setEstado('erro');
-        return false;
+        return 'ok';
       }
+      setEstado('senha');
+      return 'senha';
     },
     [arquivo],
   );
   useEffect(() => {
-    let guardada = '';
-    try {
-      guardada = sessionStorage.getItem(CHAVE_PROSPECCAO) || '';
-    } catch {
-      /* sem armazenamento */
-    }
-    if (!guardada) {
+    (async () => {
+      let daSessao = '';
+      try {
+        daSessao = sessionStorage.getItem(CHAVE_PROSPECCAO) || '';
+      } catch {
+        /* sem armazenamento */
+      }
+      if (daSessao && (await abrirCom([daSessao])) !== 'senha') return;
+      // a senha de entrada não é a das listas: a chave que este computador guardou com o login
+      const lembrada = await chaveLembrada(daSessao);
+      if (lembrada && lembrada !== daSessao && (await abrirCom([lembrada])) !== 'senha') return;
       setEstado('bloqueado');
-      return;
-    }
-    chaveDoTexto(guardada)
-      .then((chave) => abrir(chave))
-      .then((ok) => {
-        if (!ok) setEstado((e) => (e === 'senha' ? 'bloqueado' : e));
-      })
-      .catch(() => setEstado('bloqueado'));
-  }, [abrir]);
+    })().catch(() => setEstado('bloqueado'));
+  }, [abrirCom]);
   const desbloquear = useCallback(
     async (senha: string) => {
-      const chave = await chaveDaSenha(senha);
-      if (await abrir(chave)) {
-        try {
-          sessionStorage.setItem(CHAVE_PROSPECCAO, await chaveParaTexto(chave));
-        } catch {
-          /* vale só enquanto a página estiver aberta */
-        }
-      }
+      const texto = await chaveParaTexto(await chaveDaSenha(senha));
+      if ((await abrirCom([texto])) === 'ok') await lembrarChave(texto);
     },
-    [abrir],
+    [abrirCom],
   );
   const trancar = useCallback(() => {
     try {
@@ -186,7 +191,8 @@ export function Cadeado({
         Área da equipe da Ágil CM
       </h3>
       <p className="mt-2 text-[16px] text-slate-700 leading-relaxed">
-        {oQue} é só da equipe. Digite a senha do Privado para abrir (quem já entrou no Privado nesta aba do navegador abre direto).
+        {oQue} é só da equipe e abre com a senha das listas da equipe. Digite uma vez: este computador guarda a chave junto com o seu login do Privado e, da
+        próxima vez, entrar no Privado basta.
       </p>
       <form
         onSubmit={(ev) => {
@@ -196,7 +202,7 @@ export function Cadeado({
         className="mt-4 flex flex-col sm:flex-row gap-3 sm:items-end"
       >
         <label className="flex-1 block">
-          <span className="text-sm font-bold text-slate-700">Senha do Privado</span>
+          <span className="text-sm font-bold text-slate-700">Senha das listas da equipe</span>
           <input
             type="password"
             autoComplete="current-password"
@@ -218,7 +224,7 @@ export function Cadeado({
       <div role="status" className="mt-3 text-[15px]">
         {estado === 'senha' && (
           <p id="cadeado-erro" className="text-red-700 font-semibold">
-            Senha errada. Use a mesma senha do Privado.
+            Senha errada. É a senha das listas da equipe (a do segredo PRIVADO_SENHA no GitHub).
           </p>
         )}
         {estado === 'sem' && (
