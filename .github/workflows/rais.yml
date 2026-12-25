@@ -1,0 +1,43 @@
+name: RAIS (empresas com mais de 50 funcionários)
+# Baixa os microdados públicos de estabelecimentos da RAIS (FTP do PDET, Ministério do Trabalho), guarda os da Zona da
+# Mata com mais de 50 vínculos ativos (cidade, CEP, atividade, natureza jurídica, vínculos; o arquivo público não tem CNPJ)
+# e chama o Cadastro CNPJ, que acha a empresa de cada um no cadastro da Receita (scripts/rais.mjs, scripts/cadastro-cnpj.mjs).
+on:
+  workflow_dispatch:
+    inputs:
+      cruzar:
+        description: 'Chamar o Cadastro CNPJ no fim, para cruzar com o cadastro da Receita'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: write # para chamar o Cadastro CNPJ no fim
+
+concurrency:
+  group: rais
+  cancel-in-progress: false
+
+jobs:
+  rais:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: 7-Zip
+        run: command -v 7z || (sudo apt-get update -q && sudo apt-get install -y -q p7zip-full)
+      - name: Baixar e filtrar a RAIS de estabelecimentos
+        run: node scripts/rais.mjs
+      - name: Guardar o filtro da RAIS
+        uses: actions/cache/save@v5
+        with:
+          path: rais-zm.json
+          key: rais-zm-${{ github.run_id }}
+      - name: Cruzar com o cadastro de CNPJ (Cadastro CNPJ)
+        if: inputs.cruzar
+        run: gh workflow run cadastro-cnpj.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

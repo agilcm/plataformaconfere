@@ -179,6 +179,8 @@ const OUTRAS_GRAFIAS = {
   // grafia oficial do IBGE (o PNCP e a Receita usam esta)
   Silveirânia: 'Silverânia',
   'Dona Eusébia': 'Dona Euzébia',
+  // grafia oficial do IBGE e da Receita
+  'Barão de Monte Alto': 'Barão do Monte Alto',
 };
 for (const [outra, oficial] of Object.entries(OUTRAS_GRAFIAS)) INDEX.set(normalizeName(outra), INDEX.get(normalizeName(oficial)));
 

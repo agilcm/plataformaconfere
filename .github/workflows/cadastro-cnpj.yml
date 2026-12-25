@@ -33,6 +33,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Recuperar o filtro da RAIS (empresas com mais de 50 funcionários)
+        # gravado pelo workflow RAIS (rais.yml); sem ele, a extração segue sem essa lista
+        uses: actions/cache/restore@v5
+        with:
+          path: rais-zm.json
+          key: rais-zm-${{ github.run_id }}
+          restore-keys: rais-zm-
       - name: Ler o cnpj.db do Drive e separar as cidades escolhidas
         run: node scripts/cadastro-cnpj.mjs
         env:
