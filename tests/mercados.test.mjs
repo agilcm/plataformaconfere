@@ -338,4 +338,10 @@ test('tela das empresas com mais de 50 funcionários: setor, faixa, ordem, mensa
   assert.deepEqual(linhas[0].slice(0, 6), ['LOJA C', 'C LTDA', '33.333.333/0001-01', 120, 'Comércio', 'Comércio varejista de artigos do vestuário']);
   assert.equal(linhas[0][18], 'Simples Nacional');
   assert.equal(linhas[0][19], 'Alta (mesma natureza jurídica)');
+  assert.equal(linhas[0][20], 'Sim', '120 funcionários: obrigada à cota de PcD e ao relatório de igualdade salarial');
+  // 100 ou mais: filtro próprio e a mensagem cita as obrigações; abaixo de 100, não
+  assert.equal(m.filtrarMercados(lista, { funcionarios: '100+' }).length, 2);
+  assert.match(m.mensagemGrande(lista[0]), /cota de PcD e entregar o Relatório de Transparência Salarial/);
+  assert.ok(!/cota de PcD/.test(m.mensagemGrande(lista[1])), '75 funcionários: sem a parte das obrigações');
+  assert.ok(m.obrigada100({ vinculos: 100 }) && !m.obrigada100({ vinculos: 99 }), '100 ou mais (a lei fala em 100 ou mais empregados)');
 });

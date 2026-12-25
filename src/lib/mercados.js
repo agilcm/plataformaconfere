@@ -62,7 +62,13 @@ export function setorDe(cnae) {
   );
   return String(FAIXAS_SETOR.find(([a, b]) => d >= Number(a) && d <= Number(b))?.[2] || 'Outros');
 }
+/** A partir de 100 empregados: cota de PcD (Lei 8.213/1991, art. 93) e Relatório de Transparência Salarial (Lei 14.611/2023) */
+export const OBRIGADA_100 = 100;
+export const obrigada100 = (x) => (x.vinculos || 0) >= OBRIGADA_100;
+/** Sistema do Ministério do Trabalho que emite a Certidão de Cota PcD pelo CNPJ (tem captcha: só pela pessoa) */
+export const SITE_CERTIDAO_PCD = 'https://certidoes.sit.trabalho.gov.br/pcdreab';
 export const FAIXAS_FUNCIONARIOS = [
+  ['100+', '100 ou mais (cota de PcD e igualdade salarial)', 100, Infinity],
   ['51-99', 'De 51 a 99', 51, 99],
   ['100-249', 'De 100 a 249', 100, 249],
   ['250-499', 'De 250 a 499', 250, 499],
@@ -149,6 +155,10 @@ export function mensagemGrande(x) {
     `Atendemos empresas da Zona da Mata com equipe grande: revisão dos encargos da folha e dos tributos pagos a mais, ` +
     `planejamento tributário (Lucro Presumido ou Real) e apoio na folha de pagamento e no eSocial. Quando há pagamento a mais, ` +
     `dá para recuperar o que foi pago nos últimos 5 anos.\n\n` +
+    (obrigada100(x)
+      ? `Com 100 funcionários ou mais, a empresa também precisa cumprir a cota de PcD e entregar o Relatório de Transparência Salarial ` +
+        `duas vezes por ano. Ajudamos a deixar as informações do eSocial em ordem para isso.\n\n`
+      : '') +
     `Fazemos um diagnóstico inicial sem custo para ${nome || 'a sua empresa'}${x.cidade ? ` (${nomeDaCidade(x.cidade)})` : ''}. Podemos conversar?`
   );
 }
@@ -178,6 +188,7 @@ export function linhasGrandes(lista, dados, contatados = {}) {
     x.email || '',
     x.simples ? 'Simples Nacional' : 'Lucro Presumido ou Real',
     x.certeza === 'alta' ? 'Alta (mesma natureza jurídica)' : 'Média (só CEP e atividade)',
+    obrigada100(x) ? 'Sim' : 'Não',
     dados?.natureza?.[x.natureza] || x.natureza || '',
     contatados[x.cnpj] ? contatados[x.cnpj].split('-').reverse().join('/') : '',
   ]);

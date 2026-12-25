@@ -15,12 +15,14 @@ import {
   linhasGrandes,
   mensagemGrande,
   microDe,
+  obrigada100,
   nomeDaCidade,
   nomeDoMercado,
   ORDENS_GRANDES,
   ordenarMercados,
   PORTES,
   setorDe,
+  SITE_CERTIDAO_PCD,
   telefoneFormatado,
 } from '../lib/mercados.js';
 import { Cadeado, campo, useClientesCifrados } from './prospeccaoUi.tsx';
@@ -86,6 +88,7 @@ export default function GrandesZonaDaMata() {
   const [mostrar, setMostrar] = useState(30);
   const [contatados, setContatados] = useState<Record<string, string>>(lerContatos);
   const [copiado, setCopiado] = useState('');
+  const [cnpjCopiado, setCnpjCopiado] = useState('');
   const [verTexto, setVerTexto] = useState(false);
   useEffect(() => {
     localStorage.setItem(CHAVE_CONTATOS, JSON.stringify(contatados));
@@ -124,6 +127,17 @@ export default function GrandesZonaDaMata() {
       window.prompt('Copie a mensagem:', mensagemGrande(x));
     }
   };
+  // a certidão tem captcha: copia o CNPJ e abre o site, a pessoa cola e confere
+  const certidao = async (x: Grande) => {
+    try {
+      await navigator.clipboard.writeText(x.cnpj);
+      setCnpjCopiado(x.cnpj);
+      setTimeout(() => setCnpjCopiado((v) => (v === x.cnpj ? '' : v)), 4000);
+    } catch {
+      /* sem permissão para copiar: o CNPJ está no cartão */
+    }
+    window.open(SITE_CERTIDAO_PCD, '_blank', 'noopener');
+  };
   const marcar = (x: Grande) =>
     setContatados((atual) => {
       const n = { ...atual };
@@ -154,6 +168,7 @@ export default function GrandesZonaDaMata() {
       { titulo: 'E-mail', largura: 30 },
       { titulo: 'Regime', largura: 22 },
       { titulo: 'Certeza do cruzamento', largura: 28 },
+      { titulo: '100 ou mais (cota de PcD e igualdade salarial)', largura: 16 },
       { titulo: 'Natureza jurídica', largura: 30 },
       { titulo: 'Contatado em', largura: 14 },
     ];
@@ -205,6 +220,11 @@ export default function GrandesZonaDaMata() {
                 </div>
               ))}
             </div>
+            <p className="mt-2 text-sm text-slate-700">
+              <strong>{todos.filter(obrigada100).length.toLocaleString('pt-BR')}</strong> têm 100 funcionários ou mais: por lei, precisam cumprir a cota de PcD
+              (Lei 8.213/1991, art. 93) e entregar o Relatório de Transparência Salarial duas vezes por ano (Lei 14.611/2023). A certidão de cota PcD de cada
+              empresa sai pelo CNPJ no site do Ministério do Trabalho (com verificação de robô, então é você quem consulta).
+            </p>
             {c.rais != null && (
               <p className="mt-2 text-sm text-slate-600">
                 Na RAIS, {Number(c.rais).toLocaleString('pt-BR')} estabelecimentos da Zona da Mata têm mais de 50 funcionários (sem contar órgãos públicos).{' '}
@@ -391,6 +411,11 @@ export default function GrandesZonaDaMata() {
                       {tels.length > 0 && <> · {tels.map(telefoneFormatado).join(' · ')}</>}
                       {x.email && <> · {x.email}</>}
                     </p>
+                    {obrigada100(x) && (
+                      <p className="mt-1 text-sm font-semibold text-[#0F2053]">
+                        100+ funcionários: obrigada à cota de PcD e ao relatório de igualdade salarial
+                      </p>
+                    )}
                     <p className={`mt-1 text-xs ${x.certeza === 'alta' ? 'text-emerald-700' : 'text-amber-800'}`}>
                       {x.certeza === 'alta'
                         ? 'Cruzamento conferido: mesmo CEP, atividade e natureza jurídica da RAIS'
@@ -419,6 +444,14 @@ export default function GrandesZonaDaMata() {
                           E-mail
                         </a>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => certidao(x)}
+                        title="Copia o CNPJ e abre o site da Certidão de Cota PcD do Ministério do Trabalho"
+                        className={`${botao} border-2 border-slate-200 text-[#0F2053] hover:border-[#0478CA]`}
+                      >
+                        {cnpjCopiado === x.cnpj ? 'CNPJ copiado: cole no site' : 'Certidão de cota PcD'}
+                      </button>
                       <a
                         href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(local)}`}
                         target="_blank"
