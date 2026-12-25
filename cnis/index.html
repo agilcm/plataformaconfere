@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CNIS e aposentadoria | Ágil CM</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#0F2053" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/favicon.png" />
+  </head>
+  <body>
+    <header class="w">
+      <div class="top">
+        <div class="brand">
+          <a href="/" aria-label="Site da Ágil CM"
+            ><img class="cl" src="/brand/logo-emblema.webp" alt="Ágil CM" width="121" height="120" /><img
+              class="bk"
+              src="/brand/logo-emblema-branco.webp"
+              alt="Ágil CM"
+              width="121"
+              height="120"
+          /></a>
+          <h1>CNIS e aposentadoria</h1>
+        </div>
+        <div class="acts">
+          <label class="btn"><input type="file" id="file" accept="application/pdf,.pdf,.txt,text/plain" />Importar PDF do CNIS</label
+          ><button class="ghost" id="pasteBtn" type="button">Colar texto</button><button class="ghost" id="sampleBtn" type="button">Exemplo</button>
+        </div>
+      </div>
+      <div id="pasteBox" hidden>
+        <textarea
+          id="pasteTxt"
+          aria-label="Texto do extrato"
+          placeholder="Abra o PDF, selecione tudo (Ctrl+A), copie (Ctrl+C) e cole aqui."
+        ></textarea
+        ><button id="pasteGo" type="button">Calcular</button>
+      </div>
+      <p id="status" role="status"></p>
+    </header>
+    <nav class="tabs" aria-label="Seções">
+      <div class="w">
+        <a href="#resposta" data-v="resposta">Painel</a><a href="#calculo" data-v="calculo">Memória de cálculo</a
+        ><a href="#ano-a-ano" data-v="ano-a-ano">Ano a ano</a><a href="#relatorio" data-v="relatorio">Relatório</a
+        ><a href="#pendencias" data-v="pendencias">Pendências <span id="tabN"></span></a><a href="#extrato" data-v="extrato">Extrato e CNPJs</a>
+      </div>
+    </nav>
+    <main class="w" id="mn">
+      <form id="pf" autocomplete="off">
+        <div class="bar">
+          <div class="fld">
+            <span>Sexo</span>
+            <div class="seg" role="group" aria-label="Sexo">
+              <button type="button" data-s="F" aria-pressed="true">Mulher</button><button type="button" data-s="M" aria-pressed="false">Homem</button>
+            </div>
+            <select id="pSx" hidden>
+              <option value="F">Mulher</option>
+              <option value="M">Homem</option>
+            </select>
+          </div>
+          <label id="pSalL"
+            ><span id="pSalT">Último salário no CNIS</span><i class="un"><b>R$</b><input id="pSal" inputmode="decimal" /></i
+            ><input type="range" id="rSal" min="1621" max="8480" step="10" aria-label="Arrastar: último salário"
+          /></label>
+          <label id="pGL"
+            ><span>Salário sobe por ano</span><i class="un"><b>%</b><input id="pG" inputmode="decimal" value="7" /></i
+            ><input type="range" id="rG" min="0" max="15" step="0.5" aria-label="Arrastar: salário sobe por ano"
+          /></label>
+          <label
+            ><span>Mínimo sobe por ano</span><i class="un"><b>%</b><input id="pSm" inputmode="decimal" value="7" /></i
+            ><input type="range" id="rSm" min="0" max="12" step="0.5" aria-label="Arrastar: mínimo sobe por ano"
+          /></label>
+          <label
+            ><span>Inflação por ano</span><i class="un"><b>%</b><input id="pInf" inputmode="decimal" value="4,5" /></i
+            ><input type="range" id="rInf" min="0" max="12" step="0.5" aria-label="Arrastar: inflação por ano"
+          /></label>
+        </div>
+        <details id="pp">
+          <summary><u>Mais opções</u><span id="ppS"></span></summary>
+          <div class="more">
+            <label>Nascimento<input id="pNasc" type="date" /></label>
+            <label class="ck" id="pMeiL"><input type="checkbox" id="pMei" checked />Contar com o acerto dos meses pendentes</label>
+            <label class="ck" id="pFixL"><input type="checkbox" id="pFix" />Contar com a correção dos meses sem remuneração</label>
+            <label class="ck"><input type="checkbox" id="pCap" />Limitar a 100% da média</label>
+            <label class="ck"><input type="checkbox" id="pProf" />Professor(a) da educação básica</label>
+            <label id="pMagL" hidden>Início no magistério<input id="pMag" type="month" /></label>
+          </div>
+        </details>
+      </form>
+      <p id="needN" class="call" hidden>Informe a data de nascimento em "Mais opções" para ver o resultado.</p>
+      <section id="hero" class="hero" aria-label="Resposta">
+        <div class="ht">
+          <div>
+            <span class="lb" id="hLb"></span>
+            <p class="word" id="hWord" aria-live="polite"></p>
+            <p id="hP"></p>
+          </div>
+          <div>
+            <div class="seg2" role="group" aria-label="Mostrar valores">
+              <button type="button" data-m="h">Dinheiro de hoje</button><button type="button" data-m="n">Valor na época</button>
+            </div>
+            <dl id="kpis">
+              <div>
+                <dt>Vai receber por mês</dt>
+                <dd id="kR"></dd>
+              </div>
+              <div>
+                <dt>Já pagou de INSS</dt>
+                <dd id="kD"></dd>
+              </div>
+              <div id="kPb">
+                <dt>Ainda vai pagar de INSS</dt>
+                <dd id="kP"></dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+        <div class="life">
+          <p><b id="lPct"></b> <span id="lTxt"></span></p>
+          <div id="cells" role="img"></div>
+          <div class="lx"><span id="l0"></span><span id="lN">hoje</span><span id="l1"></span></div>
+        </div>
+      </section>
+      <section id="v-resposta">
+        <div id="avisos"></div>
+        <div class="acts">
+          <a class="btn" href="#relatorio">Ver relatório em PDF</a><button type="button" class="ghost" id="cpR">Copiar resumo para enviar</button>
+        </div>
+        <textarea id="bx1" class="bx" hidden readonly aria-label="Texto para copiar"></textarea>
+        <div class="blk" id="ptBox">
+          <div class="sec-h">
+            <h2 id="ptH"></h2>
+            <div class="seg2" id="ptR" role="group" aria-label="Regra"></div>
+          </div>
+          <p class="sub" id="ptS"></p>
+          <div class="pt">
+            <div>
+              <div class="read" id="r1">
+                <div><b></b><span></span></div>
+                <dl>
+                  <div>
+                    <dt><i class="k law"></i>A lei pede</dt>
+                    <dd></dd>
+                  </div>
+                  <div>
+                    <dt>Terá</dt>
+                    <dd></dd>
+                  </div>
+                  <div>
+                    <dt>Falta</dt>
+                    <dd></dd>
+                  </div>
+                </dl>
+              </div>
+              <div id="g1" class="g" tabindex="0" role="slider" aria-label="Exigência da lei por ano"><svg id="g1s" aria-hidden="true"></svg></div>
+              <div class="sec-h" style="margin: 8px 0 0; align-items: center">
+                <div class="leg" style="margin: 0">
+                  <span><i class="k law"></i>o que a lei pede no ano</span><span><i class="k me"></i>o que a pessoa terá</span>
+                </div>
+                <button type="button" class="ghost" id="gPlay">Ver ano a ano</button>
+              </div>
+            </div>
+            <div id="cal"></div>
+          </div>
+        </div>
+        <div class="blk" id="eqBox">
+          <div class="sec-h">
+            <h2>Como se chega ao valor</h2>
+            <a class="btn ghost" href="#calculo">Ver memória de cálculo</a>
+          </div>
+          <div id="eqI"></div>
+        </div>
+        <div class="blk">
+          <div class="sec-h"><h2>Quanto paga de INSS</h2></div>
+          <div class="trio" id="trio"></div>
+          <div class="read mt2" id="r2">
+            <div><b></b><span></span></div>
+            <dl>
+              <div>
+                <dt>INSS por mês</dt>
+                <dd></dd>
+              </div>
+              <div>
+                <dt>No ano</dt>
+                <dd></dd>
+              </div>
+              <div>
+                <dt>Somado até o ano</dt>
+                <dd></dd>
+              </div>
+            </dl>
+          </div>
+          <div id="g2" class="g" tabindex="0" role="slider" aria-label="INSS por ano"><svg id="g2s" aria-hidden="true"></svg></div>
+          <p class="fine" id="inN"></p>
+        </div>
+        <div class="duo blk" id="duo">
+          <div id="wBox">
+            <h2>E se esperar mais?</h2>
+            <p class="wd2" id="wD"></p>
+            <p class="wv" id="wV"></p>
+            <svg id="wS" aria-hidden="true"></svg><input type="range" id="wR" min="0" value="0" aria-label="Quantos meses esperar" />
+            <p class="fine" id="wT"></p>
+          </div>
+          <div id="ifBox">
+            <h2>O que muda a data</h2>
+            <p class="sub">Ligue e desligue para ver o efeito.</p>
+            <div id="ifs"></div>
+          </div>
+        </div>
+        <div class="blk">
+          <h2>Todas as regras</h2>
+          <p class="sub">O que a lei pede hoje e o que vai pedir quando a pessoa chegar lá.</p>
+          <div id="rgT"></div>
+        </div>
+        <div class="blk" id="fimBox">
+          <h2>No fim das contas</h2>
+          <p class="sub">Quanto valem o salário mínimo, o salário e a aposentadoria, hoje e na data.</p>
+          <div id="fim"></div>
+        </div>
+      </section>
+      <section id="v-calc" hidden>
+        <div id="calcI"></div>
+        <div id="calcT" class="mt">
+          <div class="sec-h">
+            <h2>Todos os salários da conta</h2>
+            <div class="seg2" role="group" aria-label="Detalhe">
+              <button type="button" data-c="ano">Por ano</button><button type="button" data-c="mes">Por mês</button>
+            </div>
+          </div>
+          <p class="sub" id="calcS"></p>
+          <div id="calcB"></div>
+          <div class="acts mt2">
+            <button type="button" class="ghost" id="cpM">Copiar para o Excel</button
+            ><button type="button" class="ghost" id="dlM">Baixar planilha</button>
+          </div>
+          <textarea id="bx6" class="bx" hidden readonly aria-label="Texto para copiar"></textarea>
+        </div>
+      </section>
+      <section id="v-ano" hidden>
+        <div class="sec-h">
+          <h2>Ano a ano até se aposentar</h2>
+          <div class="acts">
+            <div class="seg2" role="group" aria-label="Detalhe">
+              <button type="button" data-t="ano">Por ano</button><button type="button" data-t="mes">Por mês</button>
+            </div>
+            <div class="seg2" role="group" aria-label="Mostrar valores">
+              <button type="button" data-m="h">Dinheiro de hoje</button><button type="button" data-m="n">Valor na época</button>
+            </div>
+          </div>
+        </div>
+        <p class="sub" id="anS"></p>
+        <div id="anT"></div>
+        <div class="acts mt2">
+          <button type="button" class="ghost" id="cpA">Copiar para o Excel</button
+          ><button type="button" class="ghost" id="dlA">Baixar planilha</button>
+        </div>
+        <textarea id="bx0" class="bx" hidden readonly aria-label="Texto para copiar"></textarea>
+      </section>
+      <section id="v-rel" hidden>
+        <div class="rtool">
+          <label>Elaborado por (aparece no relatório)<input id="rBy" autocomplete="organization" placeholder="Nome ou empresa" /></label>
+          <div class="acts">
+            <button type="button" id="rPdf">Baixar PDF</button><button type="button" class="ghost" id="cpR2">Copiar resumo</button
+            ><button type="button" class="ghost" id="rZ">Ampliar</button>
+          </div>
+          <p id="rSt" role="status"></p>
+        </div>
+        <textarea id="bx5" class="bx" hidden readonly aria-label="Texto para copiar"></textarea>
+        <div id="pgs"></div>
+      </section>
+      <section id="v-pend" hidden></section>
+      <section id="v-extrato" hidden></section>
+    </main>
+    <button type="button" id="mini" aria-label="Voltar à resposta"><b id="mDate"></b><span id="mVal"></span><span id="mPay"></span></button>
+    <div id="tip" role="tooltip" hidden></div>
+    <footer class="w">
+      <p>
+        <b>Como a conta é feita.</b> Regras da Emenda Constitucional 103/2019 vigentes em dezembro de 2026. O tempo é contado em dias até 13/11/2019 e
+        por mês completo depois. A média usa todos os salários desde 07/1994, corrigidos pela tabela oficial do INSS e pelo INPC mensal até 11/2026,
+        descartando os que a reduzem quando a lei permite.
+      </p>
+      <p>
+        <b>"Dinheiro de hoje"</b> é o valor futuro sem a inflação do caminho, para comparar com os preços atuais. O teto e as faixas de desconto de
+        2027 em diante são estimados pela inflação, porque a portaria só sai em janeiro.
+      </p>
+      <p>
+        O PDF é lido só neste navegador. O resultado é uma estimativa: confirme no Meu INSS ou com um especialista antes de pedir o benefício ou pagar
+        guias.
+      </p>
+    </footer>
+    <script type="module" src="/src/cnis-main.js"></script>
+  </body>
+</html>
