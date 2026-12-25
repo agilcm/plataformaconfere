@@ -10,7 +10,9 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
-import { CNAES_MERCADO, listaDeMercados } from '../scripts/cadastro-cnpj.mjs';
+import { chaveRais, CNAES_MERCADO, cruzarRais, listaDeMercados } from '../scripts/cadastro-cnpj.mjs';
+import { ZM_IBGE6 } from '../scripts/rais.mjs';
+import { writeFileSync } from 'node:fs';
 import { chaveDaSenha, decifrar } from '../src/lib/cofre.js';
 
 const rodar = promisify(execFile);
@@ -131,6 +133,21 @@ test('extração: mercados ativos da Zona da Mata (MG) e o cadastro das cidades 
   const banco = join(pasta, 'cnpj.db');
   criarBanco(banco);
   const srv = await servir(banco);
+  // RAIS (sem CNPJ): Viçosa casa com o supermercado; Ubá casa com a loja; prefeitura e CEP sem empresa ficam de fora
+  const ibge = (nome) => [...ZM_IBGE6].find(([, n]) => n === nome)[0];
+  writeFileSync(
+    join(pasta, 'rais-zm.json'),
+    JSON.stringify({
+      ano: '2025',
+      fonte: 'teste',
+      estabelecimentos: [
+        [ibge('Viçosa'), '36000000', '4711302', '2062', 0, 120],
+        [ibge('Ubá'), '36000000', '4781400', '2062', 1, 60],
+        [ibge('Ubá'), '36000000', '4711302', '1031', 0, 300],
+        [ibge('Ubá'), '36999999', '4711302', '2062', 0, 70],
+      ],
+    }),
+  );
   try {
     const env = { ...process.env, CNPJ_DB_URL: `http://127.0.0.1:${srv.address().port}/cnpj.db`, CADASTRO_SAIDA: join(pasta, 'cad.json.gz') };
     const { stdout } = await rodar('node', [resolve('scripts/cadastro-cnpj.mjs')], { cwd: pasta, env });
@@ -142,6 +159,12 @@ test('extração: mercados ativos da Zona da Mata (MG) e o cadastro das cidades 
     assert.equal(vicosa.cidade, 'VICOSA');
     assert.equal(vicosa.razao, 'SUPERMERCADO TESTE LTDA');
     assert.equal(vicosa.simples, false);
+    assert.match(stdout, /RAIS 2025: 4 estabelecimentos/);
+    assert.deepEqual(dados.grandes.map((e) => [e.cnpj, e.vinculos, e.certeza]).sort(), [
+      ['11111111000101', 120, 'alta'],
+      ['66666666000106', 60, 'alta'],
+    ]);
+    assert.deepEqual(dados.rais.contagem, { rais: 3, publicos: 1, casados: 2, desempatados: 0, ambiguos: 0, semEmpresa: 1, repetidos: 0 });
     // publicação: cadastro sem os mercados e mercados.bin só com Lucro Presumido ou Real
     await rodar('node', [resolve('scripts/cadastro-cnpj.mjs'), '--publicar'], { cwd: pasta, env: { ...env, PRIVADO_SENHA: 'senha das listas de teste' } });
     const abrir = async (n) =>
@@ -158,6 +181,10 @@ test('extração: mercados ativos da Zona da Mata (MG) e o cadastro das cidades 
     assert.deepEqual(m.mercados.map((e) => e.cnpj).sort(), ['11111111000101', '11111111000202']);
     assert.equal(m.mercados[0].simples, undefined, 'a lista não carrega o campo do Simples');
     assert.equal(m.cnae['4711302'], 'Comércio varejista de mercadorias em geral - supermercados');
+    const g = await abrir('grandes');
+    assert.deepEqual(g.totais, { empresas: 2, vinculos: 180 });
+    assert.equal(g.rais.ano, '2025');
+    assert.equal(g.empresas.find((e) => e.cnpj === '66666666000106').razao, 'LOJA TESTE LTDA');
   } finally {
     srv.close();
   }
@@ -249,4 +276,39 @@ test('tela dos mercados: cidade do IBGE, telefone, filtros, ordem, rede e mensag
   assert.deepEqual(linhas[0].slice(0, 5), ['SUPER A', 'A LTDA', '11.111.111/0001-01', 'Matriz', 'Supermercado']);
   assert.equal(linhas[0][16], 2, 'lojas da empresa na lista');
   assert.equal(linhas[0][18], '26/12/2026');
+});
+
+test('cruzamento com a RAIS: desempate pela natureza jurídica e pelo Simples; empate sem saída fica de fora', () => {
+  const ubá = [...ZM_IBGE6].find(([, n]) => n === 'Ubá')[0];
+  const chave = chaveRais('Ubá', '36500000', '4711302');
+  assert.equal(chave, chaveRais('UBA', '36500-000', '4711302'), 'a chave não liga para acento, maiúscula e traço do CEP');
+  const porChave = new Map([
+    [
+      chave,
+      [
+        { cnpj: 'A', natureza: '2062', simples: false },
+        { cnpj: 'B', natureza: '2135', simples: false },
+        { cnpj: 'C', natureza: '2062', simples: true },
+      ],
+    ],
+  ]);
+  const r = cruzarRais(
+    [
+      [ubá, '36500000', '4711302', '2062', 0, 80], // natureza 2062 deixa A e C; Simples 0 deixa A
+      [ubá, '36500000', '4711302', '2240', 0, 90], // natureza que não há: o Simples não desempata (A e B)
+    ],
+    porChave,
+  );
+  assert.deepEqual(
+    r.empresas.map((e) => [e.cnpj, e.vinculos, e.certeza]),
+    [['A', 80, 'alta']],
+  );
+  assert.equal(r.conta.desempatados, 1);
+  assert.equal(r.conta.ambiguos, 1);
+  // um só candidato com natureza diferente: entra, com certeza média
+  const s = cruzarRais([[ubá, '36500000', '4711302', '2240', 0, 55]], new Map([[chave, [{ cnpj: 'D', natureza: '2062' }]]]));
+  assert.deepEqual(
+    s.empresas.map((e) => [e.cnpj, e.certeza]),
+    [['D', 'media']],
+  );
 });

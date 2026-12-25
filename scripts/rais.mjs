@@ -34,21 +34,31 @@ export const soDigitos = (s, n) =>
     .replace(/\D/g, '')
     .padStart(n, '0');
 
+/** O separador das colunas: o que mais aparece no cabeçalho (";" nos anos antigos; outros arquivos usam "," ou tab) */
+export function separadorDe(cabecalho) {
+  return [';', ',', '\t', '|'].reduce((m, c) => (String(cabecalho).split(c).length > String(cabecalho).split(m).length ? c : m), ';');
+}
+
 /** Posição de cada coluna que interessa, pelo cabeçalho (os nomes mudam um pouco de um ano para outro) */
 export function colunasDaRais(cabecalho) {
-  const nomes = cabecalho.split(';').map(norm);
+  const sep = separadorDe(cabecalho);
+  const nomes = cabecalho
+    .replace(/^\uFEFF/, '')
+    .split(sep)
+    .map(norm);
   const achar = (...res) => nomes.findIndex((n) => res.some((re) => re.test(n)));
   return {
-    municipio: achar(/^MUNICIPIO$/),
-    uf: achar(/^UF$/),
-    cep: achar(/^CEP ESTAB/, /^CEP$/),
+    municipio: achar(/^MUNICIPIO( CODIGO)?$/, /^MUNICIPIO\b(?! TRAB)/),
+    uf: achar(/^UF( CODIGO)?$/, /^UF\b/),
+    cep: achar(/^CEP ESTAB/, /^CEP\b/),
     cnae: achar(/^CNAE 2 0 SUBCLASSE/, /SUBCLASSE/),
-    natureza: achar(/^NATUREZA JURIDICA/),
+    natureza: achar(/^NATUREZA JURIDICA\b/),
     simples: achar(/^IND SIMPLES/),
-    vinculos: achar(/^QTD VINCULOS ATIVOS/),
+    vinculos: achar(/^QTD VINCULOS ATIVOS\b/),
     tipo: achar(/^TIPO ESTAB/),
     ativo: achar(/^IND ATIVIDADE ANO/),
     negativa: achar(/^IND RAIS NEGATIVA/),
+    sep,
     nomes,
   };
 }
@@ -67,7 +77,7 @@ export async function filtrarRais(linhas) {
       col = colunasDaRais(linha);
       continue;
     }
-    const v = linha.split(';');
+    const v = linha.split(col.sep);
     conta.linhas++;
     if (col.uf >= 0 && soDigitos(v[col.uf], 2) !== '31') continue;
     conta.mg++;
@@ -122,7 +132,7 @@ async function main() {
   const { col, conta, lista } = await filtrarRais(readline.createInterface({ input: entrada, crlfDelay: Infinity }));
   const faltam = ['municipio', 'cep', 'cnae', 'natureza', 'vinculos'].filter((k) => col[k] < 0);
   console.log(
-    `RAIS: colunas ${col.nomes.length}; ${faltam.length ? `::warning::sem as colunas ${faltam.join(', ')}` : 'com município, CEP, CNAE, natureza e vínculos'}.`,
+    `RAIS: separador ${JSON.stringify(col.sep)}; ${col.nomes.length} colunas (${faltam.length ? `::warning::sem ${faltam.join(', ')}` : 'com município, CEP, CNAE, natureza e vínculos'}): ${col.nomes.join(' | ').slice(0, 900)}`,
   );
   console.log(`RAIS: ${conta.linhas} estabelecimentos; MG ${conta.mg}; Zona da Mata ${conta.zm}; com mais de 50 vínculos ${conta.acima}.`);
   fs.writeFileSync(
@@ -133,7 +143,7 @@ async function main() {
       fonte: origem.fonte,
       geradoEm: new Date().toISOString(),
       minimo: MINIMO_VINCULOS,
-      colunas: Object.fromEntries(Object.entries(col).filter(([k]) => k !== 'nomes')),
+      colunas: Object.fromEntries(Object.entries(col).filter(([k]) => k !== 'nomes' && k !== 'sep')),
       contagem: conta,
       estabelecimentos: lista,
     }),
