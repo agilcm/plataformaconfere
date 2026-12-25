@@ -90,7 +90,18 @@ export type EstadoCofre = 'bloqueado' | 'abrindo' | 'senha' | 'ok' | 'sem' | 'er
  * listas, pela ponte do login (auth.ts, chavePeloLogin).
  */
 export function useClientesCifrados<T>(
-  arquivo: 'clientes' | 'cadastro' | 'problematicos' | 'notas' | 'pedidos' | 'controle' | 'alertas' | 'empenhos' | 'precos' | 'custos' = 'clientes',
+  arquivo:
+    | 'clientes'
+    | 'cadastro'
+    | 'problematicos'
+    | 'notas'
+    | 'pedidos'
+    | 'controle'
+    | 'alertas'
+    | 'empenhos'
+    | 'precos'
+    | 'custos'
+    | 'mercados' = 'clientes',
 ) {
   const [dados, setDados] = useState<T | null>(null);
   const [estado, setEstado] = useState<EstadoCofre>('abrindo');

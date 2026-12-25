@@ -495,7 +495,7 @@ function CartaoEmpresa({
   );
 }
 
-export default function PossiveisClientesTab() {
+export default function PossiveisClientesTab({ titulo = 'Possíveis clientes' }: { titulo?: string }) {
   const { dados, estado } = useClientesCifrados<Dados>();
   const [cidade, setCidade] = useState('');
   const [vista, setVista] = useState<Vista>('zm');
@@ -619,7 +619,7 @@ export default function PossiveisClientesTab() {
     <section aria-labelledby="titulo-clientes" className="bg-[#F4F7FB] py-8 sm:py-10">
       <Container>
         <h2 id="titulo-clientes" className="text-2xl sm:text-3xl font-bold font-display text-[#0F2053] tracking-tight">
-          Possíveis clientes
+          {titulo}
         </h2>
         <p className="mt-2 max-w-4xl text-base sm:text-lg text-slate-700 leading-relaxed">
           Empresas de {dados ? listaCidades(dados.cidades) : 'cidades vizinhas'} que disputaram licitações e ficaram do 2º ao 5º lugar. Quem chega perto já

@@ -1,14 +1,14 @@
 // /privado/: a entrada da área da equipe. Um login só (components/AreaPrivada.tsx) e a escolha da área:
 //   (sem #)               a escolha da área
 //   #licitacoes-agil      Licitações Ágil: a central das licitações ganhas (LicitacoesAgil.tsx)
-//   #possiveis-clientes   Possíveis clientes (saiu do painel de licitações público)
+//   #possiveis-clientes   Possíveis clientes: mercados da Zona da Mata no Lucro Presumido ou Real e empresas que disputam licitações
 // DocPref (/docpref/) e Consulta CNPJ (/consulta-cnpj/) ficam nos próprios endereços, atrás do mesmo login.
 import { useEffect, useState } from 'react';
 import Header from '../components/Header.tsx';
 import { BarraPrivado, InicioPrivado, Portao } from '../components/AreaPrivada.tsx';
 import { Container } from '../components/ui.tsx';
 import LicitacoesAgil from './LicitacoesAgil.tsx';
-import PossiveisClientesTab from './PossiveisClientesTab.tsx';
+import PossiveisClientes from './PossiveisClientesArea.tsx';
 
 type Vista = 'inicio' | 'licitacoes' | 'clientes';
 const vistaDoEndereco = (): Vista =>
@@ -41,7 +41,7 @@ function Privado() {
       <BarraPrivado atual={vista === 'inicio' ? 'inicio' : vista} />
       <main id="conteudo" className="bg-[#F4F7FB] min-h-screen">
         {vista === 'clientes' ? (
-          <PossiveisClientesTab />
+          <PossiveisClientes />
         ) : (
           <div className="py-10 sm:py-14">
             {/* a central tem tabelas largas: usa mais da tela */}
