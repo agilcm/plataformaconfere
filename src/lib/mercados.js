@@ -1,5 +1,6 @@
-// Possíveis clientes · Mercados da Zona da Mata no Lucro Presumido ou Real (prospeccao/mercados.bin, tirado do cnpj.db
-// por scripts/cadastro-cnpj.mjs): tipo, rede, filtros, ordem, mensagem de contato e planilha.
+// Possíveis clientes · Mercados da Zona da Mata no Lucro Presumido ou Real (prospeccao/mercados.bin) e Empresas com mais
+// de 50 funcionários (prospeccao/grandes.bin, RAIS cruzada com o cadastro), tirados do cnpj.db por
+// scripts/cadastro-cnpj.mjs: tipo, setor, rede, filtros, ordem, mensagem de contato e planilha.
 import { chaveMunicipio, MICRORREGIOES, microrregiaoDe } from '../data/zonaDaMata.js';
 
 export const TIPOS_MERCADO = { 4711301: 'Hipermercado', 4711302: 'Supermercado', 4712100: 'Minimercado / mercearia' };
@@ -27,6 +28,47 @@ export const telefoneFormatado = (t) => String(t || '').replace(/^(\d{2})(\d{4,5
 /** Celular (11 dígitos, 9 depois do DDD): dá para chamar no WhatsApp */
 export const ehCelular = (t) => /^\d{2}9\d{8}$/.test(String(t || ''));
 
+// setor pela divisão da CNAE (os dois primeiros dígitos)
+const FAIXAS_SETOR = [
+  [1, 3, 'Agropecuária'],
+  [5, 9, 'Indústria extrativa'],
+  [10, 33, 'Indústria'],
+  [35, 39, 'Energia, água e resíduos'],
+  [41, 43, 'Construção'],
+  [45, 47, 'Comércio'],
+  [49, 53, 'Transporte e logística'],
+  [55, 56, 'Hotelaria e alimentação'],
+  [58, 63, 'Informação e comunicação'],
+  [64, 66, 'Finanças e seguros'],
+  [68, 68, 'Imobiliárias'],
+  [69, 75, 'Serviços profissionais'],
+  [77, 82, 'Serviços administrativos e limpeza'],
+  [84, 84, 'Administração pública'],
+  [85, 85, 'Educação'],
+  [86, 88, 'Saúde e assistência social'],
+  [90, 93, 'Cultura, esporte e lazer'],
+  [94, 96, 'Outros serviços'],
+  [97, 99, 'Outros'],
+];
+/**
+ * Setor da atividade (CNAE de 7 dígitos)
+ * @returns {string}
+ */
+export function setorDe(cnae) {
+  const d = Number(
+    String(cnae || '')
+      .padStart(7, '0')
+      .slice(0, 2),
+  );
+  return String(FAIXAS_SETOR.find(([a, b]) => d >= Number(a) && d <= Number(b))?.[2] || 'Outros');
+}
+export const FAIXAS_FUNCIONARIOS = [
+  ['51-99', 'De 51 a 99', 51, 99],
+  ['100-249', 'De 100 a 249', 100, 249],
+  ['250-499', 'De 250 a 499', 250, 499],
+  ['500+', '500 ou mais', 500, Infinity],
+];
+
 /** Quantas lojas cada empresa (raiz do CNPJ) tem na lista */
 export function lojasPorEmpresa(lista) {
   const m = new Map();
@@ -39,7 +81,7 @@ export const nomeDoMercado = (x) => x.fantasia || x.razao || '';
 
 /**
  * @param {any[]} lista
- * @param {{ busca?: string, micro?: string, cidade?: string, tipo?: string, porte?: string, soMatriz?: boolean, contatados?: Record<string, string>, situacao?: '' | 'novos' | 'contatados' }} f
+ * @param {{ busca?: string, micro?: string, cidade?: string, tipo?: string, setor?: string, funcionarios?: string, porte?: string, soMatriz?: boolean, contatados?: Record<string, string>, situacao?: '' | 'novos' | 'contatados' }} f
  */
 export function filtrarMercados(lista, f = {}) {
   const q = sem(f.busca);
@@ -48,6 +90,8 @@ export function filtrarMercados(lista, f = {}) {
       (!f.micro || microDe(x.cidade) === f.micro) &&
       (!f.cidade || x.cidade === f.cidade) &&
       (!f.tipo || x.cnae === f.tipo) &&
+      (!f.setor || setorDe(x.cnae) === f.setor) &&
+      (!f.funcionarios || FAIXAS_FUNCIONARIOS.some(([id, , min, max]) => id === f.funcionarios && (x.vinculos || 0) >= min && (x.vinculos || 0) <= max)) &&
       (!f.porte || x.porte === f.porte) &&
       (!f.soMatriz || x.matriz) &&
       (!f.situacao || (f.situacao === 'contatados') === !!f.contatados?.[x.cnpj]) &&
@@ -63,9 +107,18 @@ export const ORDENS_MERCADO = {
   antigos: 'Mais antigos primeiro',
 };
 
+export const ORDENS_GRANDES = {
+  funcionarios: 'Mais funcionários',
+  capital: 'Maior capital social',
+  cidade: 'Cidade',
+  nome: 'Nome',
+  antigos: 'Mais antigos primeiro',
+};
+
 export function ordenarMercados(lista, ordem, lojas = lojasPorEmpresa(lista)) {
   const nome = (a, b) => nomeDoMercado(a).localeCompare(nomeDoMercado(b), 'pt-BR');
   const por = {
+    funcionarios: (a, b) => (b.vinculos || 0) - (a.vinculos || 0) || nome(a, b),
     capital: (a, b) => (b.capital || 0) - (a.capital || 0) || nome(a, b),
     rede: (a, b) => (lojas.get(b.cnpj.slice(0, 8)) || 1) - (lojas.get(a.cnpj.slice(0, 8)) || 1) || (b.capital || 0) - (a.capital || 0) || nome(a, b),
     cidade: (a, b) => nomeDaCidade(a.cidade).localeCompare(nomeDaCidade(b.cidade), 'pt-BR') || nome(a, b),
@@ -87,6 +140,48 @@ export function mensagemMercado(x) {
   );
 }
 export const assuntoMercado = (x) => `Revisão tributária para ${nomeDoMercado(x) ? `o ${nomeDoMercado(x)}` : 'a sua empresa'}`;
+
+/** A mensagem de contato para a empresa com mais de 50 funcionários */
+export function mensagemGrande(x) {
+  const nome = nomeDoMercado(x);
+  return (
+    `Olá! Tudo bem? Aqui é da Ágil CM, consultoria contábil e tributária.\n\n` +
+    `Atendemos empresas da Zona da Mata com equipe grande: revisão dos encargos da folha e dos tributos pagos a mais, ` +
+    `planejamento tributário (Lucro Presumido ou Real) e apoio na folha de pagamento e no eSocial. Quando há pagamento a mais, ` +
+    `dá para recuperar o que foi pago nos últimos 5 anos.\n\n` +
+    `Fazemos um diagnóstico inicial sem custo para ${nome || 'a sua empresa'}${x.cidade ? ` (${nomeDaCidade(x.cidade)})` : ''}. Podemos conversar?`
+  );
+}
+export const assuntoGrande = (x) => `Diagnóstico tributário e da folha para ${nomeDoMercado(x) || 'a sua empresa'}`;
+
+/** Linhas da planilha (Excel) das empresas com mais de 50 funcionários */
+export function linhasGrandes(lista, dados, contatados = {}) {
+  const cnpjF = (c) => String(c).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  return lista.map((x) => [
+    nomeDoMercado(x),
+    x.razao,
+    cnpjF(x.cnpj),
+    x.vinculos || 0,
+    setorDe(x.cnae),
+    dados?.cnae?.[x.cnae] || x.cnae,
+    x.matriz ? 'Matriz' : 'Filial',
+    PORTES[x.porte] || '',
+    x.capital || 0,
+    x.abertura || '',
+    nomeDaCidade(x.cidade),
+    microDe(x.cidade),
+    x.bairro || '',
+    x.endereco || '',
+    x.cep || '',
+    telefoneFormatado(x.tel1),
+    telefoneFormatado(x.tel2),
+    x.email || '',
+    x.simples ? 'Simples Nacional' : 'Lucro Presumido ou Real',
+    x.certeza === 'alta' ? 'Alta (mesma natureza jurídica)' : 'Média (só CEP e atividade)',
+    dados?.natureza?.[x.natureza] || x.natureza || '',
+    contatados[x.cnpj] ? contatados[x.cnpj].split('-').reverse().join('/') : '',
+  ]);
+}
 
 /** Linhas da planilha (Excel) */
 export function linhasMercados(lista, dados, contatados = {}) {

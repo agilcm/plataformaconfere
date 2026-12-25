@@ -101,7 +101,8 @@ export function useClientesCifrados<T>(
     | 'empenhos'
     | 'precos'
     | 'custos'
-    | 'mercados' = 'clientes',
+    | 'mercados'
+    | 'grandes' = 'clientes',
 ) {
   const [dados, setDados] = useState<T | null>(null);
   const [estado, setEstado] = useState<EstadoCofre>('abrindo');

@@ -312,3 +312,30 @@ test('cruzamento com a RAIS: desempate pela natureza jurídica e pelo Simples; e
     [['D', 'media']],
   );
 });
+
+test('tela das empresas com mais de 50 funcionários: setor, faixa, ordem, mensagem e planilha', async () => {
+  const m = await import('../src/lib/mercados.js');
+  assert.equal(m.setorDe('4711302'), 'Comércio');
+  assert.equal(m.setorDe('1091101'), 'Indústria');
+  assert.equal(m.setorDe('111301'), 'Agropecuária', 'CNAE sem o zero da frente');
+  assert.equal(m.setorDe('8610101'), 'Saúde e assistência social');
+  const lista = [
+    { cnpj: '11111111000101', fantasia: 'FABRICA A', razao: 'A LTDA', cidade: 'UBA', cnae: '3101200', vinculos: 320, certeza: 'alta', simples: false },
+    { cnpj: '22222222000101', fantasia: '', razao: 'HOSPITAL B', cidade: 'MURIAE', cnae: '8610101', vinculos: 75, certeza: 'media', simples: false },
+    { cnpj: '33333333000101', fantasia: 'LOJA C', razao: 'C LTDA', cidade: 'UBA', cnae: '4781400', vinculos: 120, certeza: 'alta', simples: true },
+  ];
+  assert.equal(m.filtrarMercados(lista, { setor: 'Indústria' }).length, 1);
+  assert.equal(m.filtrarMercados(lista, { funcionarios: '100-249' }).length, 1);
+  assert.equal(m.filtrarMercados(lista, { funcionarios: '51-99' })[0].cnpj, '22222222000101');
+  assert.deepEqual(
+    m.ordenarMercados(lista, 'funcionarios').map((x) => x.vinculos),
+    [320, 120, 75],
+  );
+  const msg = m.mensagemGrande(lista[1]);
+  assert.match(msg, /para HOSPITAL B \(Muriaé\)/);
+  assert.ok(!/Astolfo|\(\d{2}\)|@/.test(msg));
+  const linhas = m.linhasGrandes([lista[2]], { cnae: { 4781400: 'Comércio varejista de artigos do vestuário' }, natureza: {} });
+  assert.deepEqual(linhas[0].slice(0, 6), ['LOJA C', 'C LTDA', '33.333.333/0001-01', 120, 'Comércio', 'Comércio varejista de artigos do vestuário']);
+  assert.equal(linhas[0][18], 'Simples Nacional');
+  assert.equal(linhas[0][19], 'Alta (mesma natureza jurídica)');
+});

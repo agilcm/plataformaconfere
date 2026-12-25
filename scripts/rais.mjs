@@ -53,7 +53,7 @@ export function colunasDaRais(cabecalho) {
     cep: achar(/^CEP ESTAB/, /^CEP\b/),
     cnae: achar(/^CNAE 2 0 SUBCLASSE/, /SUBCLASSE/),
     natureza: achar(/^NATUREZA JURIDICA\b/),
-    simples: achar(/^IND SIMPLES/),
+    simples: achar(/^IND SIMPLES/, /PARTICIPANTE SIMPLES/),
     vinculos: achar(/^QTD VINCULOS ATIVOS\b/),
     tipo: achar(/^TIPO ESTAB/),
     ativo: achar(/^IND ATIVIDADE ANO/),
