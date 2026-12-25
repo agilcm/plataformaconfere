@@ -393,6 +393,16 @@ interface Listas {
 }
 
 const RELER_AGORA = 'https://github.com/agilcm/plataformaconfere/actions/workflows/pages.yml';
+/**
+ * Próxima releitura automática da pasta: a publicação do site roda no minuto 23 de cada 3 horas (UTC 0h, 3h, 6h...;
+ * .github/workflows/pages.yml), em horário de Brasília. O GitHub às vezes atrasa alguns minutos.
+ */
+function proximaReleitura(agora = new Date()) {
+  const d = new Date(agora);
+  d.setUTCMinutes(23, 0, 0);
+  while (d <= agora || d.getUTCHours() % 3 !== 0) d.setUTCHours(d.getUTCHours() + 1, 23, 0, 0);
+  return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+}
 const moeda = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
 const qtd = (v: number | null | undefined) => (v == null ? '' : v.toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
 const semAcento = (s: string) =>
@@ -609,6 +619,7 @@ export default function LicitacoesAgil() {
   const [erro, setErro] = useState('');
   const [aba, setAba] = useState<Aba>('painel');
   const [processoItens, setProcessoItens] = useState('');
+  const [verReler, setVerReler] = useState(false);
   const [pedidoAberto, setPedidoAberto] = useState('');
   const cofreNotas = useClientesCifrados<NotasDados>('notas');
   const cofrePedidos = useClientesCifrados<PedidosDados>('pedidos');
@@ -641,7 +652,7 @@ export default function LicitacoesAgil() {
       setLeitura(l);
       salvarHistorico(l.resultado.processos, (p: Processo) => vigencia(p).situacao);
     } catch {
-      setErro('A leitura da pasta ainda não foi publicada. O GitHub lê a pasta a cada 3 horas; para ler agora, use "Reler a pasta agora".');
+      setErro('A leitura da pasta ainda não foi publicada. Ela é feita sozinha a cada 3 horas; para não esperar, use "Reler a pasta agora".');
     } finally {
       setCarregando(false);
     }
@@ -744,7 +755,7 @@ export default function LicitacoesAgil() {
                 <a href={leitura.raiz.webViewLink} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#0369B3] underline">
                   {leitura.raiz.name}
                 </a>{' '}
-                lida em {dataBR(leitura.atualizadoEm, true)} · o GitHub relê a cada 3 horas
+                lida em {dataBR(leitura.atualizadoEm, true)} · relida sozinha a cada 3 horas (a próxima por volta das {proximaReleitura()})
               </>
             )}
           </p>
@@ -753,16 +764,45 @@ export default function LicitacoesAgil() {
           <button type="button" onClick={carregar} className={`${botao} border-2 border-slate-200 text-[#0F2053] hover:border-[#0478CA]`}>
             Atualizar
           </button>
-          <a
-            href={RELER_AGORA}
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() => setVerReler(!verReler)}
+            aria-expanded={verReler}
+            aria-controls="como-reler"
             className={`${botao} border-2 border-slate-200 text-slate-700 hover:border-[#0478CA]`}
           >
             Reler a pasta agora
-          </a>
+          </button>
         </div>
       </div>
+      {verReler && (
+        <div id="como-reler" className="mt-4 p-4 sm:p-5 rounded-2xl bg-white border-2 border-[#0478CA]/30 text-[15px] text-slate-700 max-w-3xl">
+          <p className="font-bold text-[#0F2053]">Quem relê a pasta é o GitHub: o site não consegue pedir sozinho</p>
+          <p className="mt-1">
+            A pasta é relida sozinha a cada 3 horas (a próxima por volta das {proximaReleitura()}) e também sempre que o monitor de e-mail grava algo. Só
+            precisa pedir agora se você acabou de pôr arquivos novos na pasta e não quer esperar:
+          </p>
+          <ol className="mt-2 list-decimal pl-5 space-y-1">
+            <li>
+              Clique em <strong>Abrir o GitHub</strong> (se ele pedir, entre com a conta da Ágil).
+            </li>
+            <li>
+              Lá, à direita, clique em <strong>Run workflow</strong> e depois no botão verde <strong>Run workflow</strong>.
+            </li>
+            <li>
+              Espere de 5 a 10 minutos e clique em <strong>Atualizar</strong> aqui.
+            </li>
+          </ol>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a href={RELER_AGORA} target="_blank" rel="noopener noreferrer" className={`${botao} bg-[#0478CA] hover:bg-[#03609F] text-white`}>
+              Abrir o GitHub
+            </a>
+            <button type="button" onClick={() => setVerReler(false)} className={`${botao} border-2 border-slate-200 text-slate-700 hover:border-[#0478CA]`}>
+              Fechar
+            </button>
+          </div>
+        </div>
+      )}
 
       {erro && (
         <p role="alert" className="mt-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-[15px]">
