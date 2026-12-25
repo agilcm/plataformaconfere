@@ -113,6 +113,8 @@ async function publicar() {
   for (const n of selos) {
     if (/--/.test(n)) continue;
     const nome = n.replace(/\.equipe$/, '');
+    // com lotes ("notas--2026-12-28.equipe"), a base entra como o primeiro lote
+    if (lotes.has(nome)) continue;
     try {
       const gz = abrir(readFileSync(`${PASTA_SELOS}/${n}`), par);
       gunzipSync(gz); // confere que é um JSON compactado inteiro
@@ -122,7 +124,8 @@ async function publicar() {
       console.log(`Chave da equipe: não abri ${n}. A senha do Privado mudou? Sele de novo com a chave pública nova.`);
     }
   }
-  for (const [nome, arquivos] of lotes) {
+  for (const [nome, lotesDoNome] of lotes) {
+    const arquivos = selos.includes(`${nome}.equipe`) ? [`${nome}.equipe`, ...lotesDoNome] : lotesDoNome;
     const partes = [];
     for (const n of arquivos) {
       try {
@@ -152,9 +155,12 @@ export function juntarPedido(antes, depois) {
   return out;
 }
 
+/** Identidade de um objeto nos lotes: o "id" (pedidos, alertas) ou a chave de acesso da NF-e (notas) */
+const idDoObjeto = (x) => ('id' in x ? x.id : x.chave || `nf:${x.serie ?? ''}|${x.numero ?? ''}`);
+
 /**
- * Junta lotes em ordem: as listas de objetos com "id" somam (o mesmo id do lote mais novo vale), "cancelados" marca
- * os ids como cancelados e o resto fica com o valor do último lote.
+ * Junta lotes em ordem: as listas de objetos com "id" (ou com "chave", as notas) somam (o mesmo id do lote mais novo
+ * vale), "cancelados" marca esses ids como cancelados e o resto fica com o valor do último lote.
  */
 export function juntarLotes(partes) {
   const out = {};
@@ -162,14 +168,15 @@ export function juntarLotes(partes) {
   for (const p of partes) {
     for (const [k, v] of Object.entries(p)) {
       if (k === 'cancelados' && Array.isArray(v)) v.forEach((id) => cancelados.add(id));
-      else if (Array.isArray(v) && v.every((x) => x && typeof x === 'object' && 'id' in x)) {
-        const porId = new Map((out[k] || []).map((x) => [x.id, x]));
-        for (const x of v) porId.set(x.id, juntarPedido(porId.get(x.id), x));
+      else if (Array.isArray(v) && v.every((x) => x && typeof x === 'object' && ('id' in x || 'chave' in x))) {
+        const porId = new Map((out[k] || []).map((x) => [idDoObjeto(x), x]));
+        for (const x of v) porId.set(idDoObjeto(x), juntarPedido(porId.get(idDoObjeto(x)), x));
         out[k] = [...porId.values()];
       } else out[k] = v;
     }
   }
-  for (const v of Object.values(out)) if (Array.isArray(v)) for (const x of v) if (x && typeof x === 'object' && cancelados.has(x.id)) x.cancelado = true;
+  for (const v of Object.values(out))
+    if (Array.isArray(v)) for (const x of v) if (x && typeof x === 'object' && cancelados.has(idDoObjeto(x))) x.cancelado = true;
   out.lotes = partes.length;
   return out;
 }

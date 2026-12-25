@@ -441,7 +441,9 @@ const citadosEm = (texto, lista) => {
  */
 export function montarCentral(processos, notas = [], pedidos = [], hoje = new Date(), controle = null) {
   const ctrl = indiceDoControle(controle);
-  const estadoNota = (n) => estadoDaNotaNoControle(ctrl?.notas.get(n.numero));
+  // a planilha manda; fora dela, a nota cancelada pelo e-mail (evento de cancelamento da NF-e) também não conta
+  const estadoNota = (n) =>
+    estadoDaNotaNoControle(ctrl?.notas.get(n.numero)) || (n.cancelado ? { id: 'cancelada', texto: 'Cancelada', conta: false, doEmail: true } : null);
   // cancelada, inutilizada, anulada, duplicada e perda não contam em nada (nem pedido, nem item, nem repetida)
   const notasQueContam = (notas || []).filter((n) => estadoNota(n)?.conta !== false);
   const cands = (processos || []).map((p) => ({ p, v: vigencia(p, hoje), cnpj: soDigitos(p.cnpjOrgao), cidade: cidadeChave(cidadeDoOrgao(p.orgao)) }));
@@ -605,7 +607,7 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     let { lista } = candidatosDe(n.cnpj, n.municipio);
     const pedido = pedidoDaNota.get(n.numero) || '';
     const doControle = estadoNota(n);
-    const base = { itens: (n.itens || []).length, porCidade: false, repetidaDe: null, planilha: !!doControle };
+    const base = { itens: (n.itens || []).length, porCidade: false, repetidaDe: null, planilha: !!doControle && !doControle.doEmail };
     if (doControle && doControle.id !== 'valida') {
       // cancelada e afins: fica de fora; dispensa: venda sem processo
       notasOut.set(n.numero, {

@@ -138,7 +138,13 @@ interface Nota {
   itens: { codigo: string; descricao: string; un: string; quantidade: number; unitario: number; total: number }[];
   ref: { processo: string[]; empenho: string[]; ordem: string[]; solicitacao: string[]; pregao: string[]; parcial: boolean };
   obs: string;
+  /** "e-mail": lida do XML da NF-e que chegou por e-mail (scripts/notas.mjs) */
+  origem?: string;
+  /** cancelada pelo evento de cancelamento da NF-e que chegou por e-mail */
+  cancelado?: boolean;
 }
+/** Quantas notas vieram do XML da NF-e no e-mail (as outras são do relatório de NF-e) */
+const notasDoEmail = (ns: Nota[]) => ns.filter((n) => n.origem === 'e-mail').length;
 interface NotasDados {
   versao: number;
   atualizadoEm: string;
@@ -1760,7 +1766,8 @@ function NotasEmitidas({
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por número, órgão, CNPJ, empenho, processo ou produto" />
       </div>
       <p className="mt-3 text-sm text-slate-600">
-        {notas.length} notas · {dados.fonte} · atualizado em {dataBR(dados.atualizadoEm)}
+        {notas.length} notas · {dados.fonte}
+        {notasDoEmail(notas) > 0 && <> e {notasDoEmail(notas)} pelo e-mail (XML da NF-e)</>} · atualizado em {dataBR(dados.atualizadoEm)}
         {controle ? (
           <>
             {' '}
