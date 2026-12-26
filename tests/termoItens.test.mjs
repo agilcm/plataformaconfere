@@ -373,3 +373,50 @@ test('pregão ganho: o valor de compra da planilha do pregão vai para os custos
   assert.match(r.semPar[0], /item 3/);
   assert.match(custosDoPregao(custos, [['Pregão: 7/2026'], ...planilha.slice(1)], processos).erro, /ainda não está homologado/);
 });
+
+test('o que já foi pesquisado: mesma descrição primeiro e, entre pesquisas equivalentes, a mais recente', async () => {
+  const { extrairCotacoes, indexar, pesquisaRecente } = await import('../src/lib/privado/baseCustos.js');
+  const cab = [
+    'Número do lote',
+    'Descrição do Lote',
+    'Descrição do item',
+    'Quantidade',
+    'Unidade de medida',
+    'Unitário referência',
+    'LANCE INICIAL',
+    'Marca',
+    'Fabricante',
+    'Modelo/versão/código',
+    'referencia',
+    'LANCE MÁXIMO',
+    'QUANT.',
+    'VALOR DE COMPRA',
+  ];
+  const aba = (linhas) => ({ nome: 'Cotação', links: {}, linhas: [['Pregão: 1/2026'], cab, ...linhas] });
+  const linha = (desc, marca, link, compra, lote = 'Lote 1') => ['1', lote, desc, '10', 'UN', '', '', marca, '', '', link, '', '10', compra];
+  const antiga = extrairCotacoes([aba([linha('Detergente líquido neutro 500 ml', 'Limpol', 'https://exemplo.com/a', 1.89)])], {
+    arquivo: 'Pregão 3-2026 - Cidade A',
+    modificado: '2026-02-01T10:00:00Z',
+  });
+  const nova = extrairCotacoes([aba([linha('Detergente líquido neutro 500 ml', 'Ypê', 'https://exemplo.com/b', 2.19)])], {
+    arquivo: 'Pregão 9-2026 - Cidade B',
+    modificado: '2026-11-20T10:00:00Z',
+  });
+  const comLote = extrairCotacoes([aba([linha('Cabo de rede UTP Cat6', 'Furukawa', 'https://exemplo.com/c', 2.5, 'Lote 2 - EQUIPAMENTOS DE INFORMÁTICA')])], {
+    arquivo: 'x',
+    modificado: '2026-10-01T00:00:00Z',
+  });
+  assert.equal(comLote[0].descricao, 'Cabo de rede UTP Cat6', '"Lote 2 - ..." é rótulo do lote, não vai para a frente da descrição');
+  const base = indexar([...antiga, ...nova, ...comLote]);
+  // mesma descrição (com outra pontuação): a pesquisa mais recente, mesmo sendo mais cara
+  const r = pesquisaRecente({ produto: 'DETERGENTE', descricao: 'DETERGENTE LÍQUIDO, NEUTRO - 500 ML' }, base);
+  assert.equal(r.confiavel, true);
+  assert.equal(r.melhor.criterio, 'mesma descrição');
+  assert.deepEqual([r.melhor.marca, r.melhor.compra, r.melhor.arquivo], ['Ypê', 2.19, 'Pregão 9-2026 - Cidade B']);
+  // descrição parecida (não igual): entre as equivalentes, a mais recente
+  const p = pesquisaRecente(
+    { produto: 'Detergente', especificacao: 'Detergente líquido neutro 500 ml biodegradável', descricao: 'Detergente líquido neutro 500 ml biodegradável' },
+    base,
+  );
+  assert.equal(p.melhor?.marca, 'Ypê');
+});

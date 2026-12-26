@@ -144,7 +144,14 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens,
       ...['L', 'M'].map((col) => formula(`${col}${r}`, fs[col], col === 'M' ? 5 : 2)),
       numero(`N${r}`, b?.compra ?? '', 2),
       ...['O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W'].map((col) => formula(`${col}${r}`, fs[col], MOEDA.has(col) ? 2 : 5)),
-      texto(`${colExtra(0)}${r}`, b ? `${b.arquivo} · ${b.aba}` : ''),
+      texto(
+        `${colExtra(0)}${r}`,
+        b
+          ? [b.arquivo, b.aba, /^\d{4}-\d{2}-\d{2}/.test(b.modificado || '') ? b.modificado.slice(0, 10).split('-').reverse().join('/') : '']
+              .filter(Boolean)
+              .join(' · ')
+          : '',
+      ),
     ];
     if (colMarcaRef >= 0) c.push(texto(`${colExtra(colMarcaRef)}${r}`, it.marcaRef || ''));
     if (colCodigo >= 0) c.push(texto(`${colExtra(colCodigo)}${r}`, it.codigo || ''));

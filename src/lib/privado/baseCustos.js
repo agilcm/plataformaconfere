@@ -72,7 +72,7 @@ export function extrairCotacoes(abas, origem) {
               .replace(/\s+/g, ' ')
               .trim()
           : '';
-      if (nomeLote && !/^lote\s*\d*$/i.test(nomeLote) && !norm(descricao).startsWith(norm(nomeLote))) descricao = `${nomeLote} - ${descricao}`;
+      if (nomeLote && !/^lote\b/i.test(nomeLote) && !norm(descricao).startsWith(norm(nomeLote))) descricao = `${nomeLote} - ${descricao}`;
       if (descricao.length < 3) continue;
       const marca = c.marca >= 0 ? String(l[c.marca] ?? '').trim() : '';
       const celRef = c.ref >= 0 ? `${letra(c.ref)}${r + 1}` : '';
@@ -127,4 +127,39 @@ export function buscarNaBase(item, base) {
   const mesmaMedida = !!melhor && medNome.length > 0 && medNome.every((m) => new Set(tokens(melhor.descricao)).has(m));
   const confiavel = !!melhor && (!/confira/.test(melhor.criterio || '') || mesmaMedida);
   return { melhor, confiavel, alternativas: cands.slice(0, 12) };
+}
+
+/** Descrição só com letras e números (para achar o mesmo item escrito com outra pontuação). */
+const soTexto = (s) =>
+  norm(s)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+const maisNova = (a, b) => String(b.modificado || '').localeCompare(String(a.modificado || '')) || a.compra - b.compra;
+
+/**
+ * O que a Ágil já pesquisou para o item, preferindo a pesquisa mais recente (planilha de custos de cada pregão):
+ * a mesma descrição vale primeiro (o órgão repete o item de um pregão para o outro); senão, entre as cotações tão
+ * boas quanto a que a regra de sempre escolhe (mesma aderência e mesmas medidas), fica a da planilha mais nova.
+ * @returns {{ melhor: any, confiavel: boolean, alternativas: any[], igual?: boolean }}
+ */
+export function pesquisaRecente(item, base) {
+  const alvo = soTexto(item.especificacao || item.descricao || item.produto);
+  if (alvo.length >= 8) {
+    const iguais = base.filter((b) => soTexto(b.descricao) === alvo);
+    if (iguais.length) {
+      const [melhor] = [...iguais].sort(maisNova);
+      return {
+        melhor: { ...melhor, tk: undefined, aderencia: 1, criterio: 'mesma descrição' },
+        confiavel: true,
+        alternativas: iguais.slice(0, 12),
+        igual: true,
+      };
+    }
+  }
+  const r = buscarNaBase(item, base);
+  if (!r.melhor) return { ...r, confiavel: false };
+  const med = medidas(tokens(r.melhor.descricao)).sort().join(' ');
+  const tantoQuanto = r.alternativas.filter((c) => c.aderencia >= r.melhor.aderencia - 0.02 && medidas(tokens(c.descricao)).sort().join(' ') === med);
+  const [melhor] = [r.melhor, ...tantoQuanto].sort(maisNova);
+  return { ...r, confiavel: !!r.confiavel, melhor: { ...melhor, criterio: r.melhor.criterio } };
 }
