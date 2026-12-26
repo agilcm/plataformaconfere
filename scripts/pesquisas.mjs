@@ -61,8 +61,17 @@ async function main() {
   const falta = semArquivo ? ` Faltou baixar ${semArquivo} da lista: elas não contam como lidas.` : '';
   const jaSeladas = new Set(lote ? lidas.impressoes || [] : []);
   const novas = abasParaSelar(abas, jaSeladas);
-  if (!abas.length || (lote && !novas.length))
+  // com planilha faltando, a data não avança: na próxima vez ela aparece de novo na busca
+  const ate = semArquivo ? lidas.ate || '' : [lidas.ate || '', ...arquivos.map((a) => a.mod || '')].sort().pop();
+  const anotar = (impressoes) => {
+    const sobre = 'Planilhas de cotação já seladas: data da última e impressão digital de cada aba (nada do conteúdo).';
+    writeFileSync(LIDAS, `${JSON.stringify({ versao: 1, sobre, ate, impressoes }, null, 1)}\n`);
+  };
+  if (!abas.length || (lote && !novas.length)) {
+    // planilha mexida sem mudar a pesquisa: a data avança, para ela não ser baixada de novo todo dia
+    if (lote && ate !== (lidas.ate || '')) anotar(lidas.impressoes || []);
     return console.log(`Pesquisas: ${lote ? 'nada mudou nas abas de cotação' : 'nenhuma aba de cotação'}; nada selado.${falta}`);
+  }
   const dados = { versao: 1, atualizadoEm: new Date().toISOString(), arquivos, abas: novas };
   const gz = gzipSync(Buffer.from(JSON.stringify(dados)), { level: 9 });
   let destino = `${PASTA_SELOS}/pesquisas.equipe`;
@@ -72,11 +81,7 @@ async function main() {
     for (let n = 2; existsSync(destino); n++) destino = `${PASTA_SELOS}/pesquisas--${dia}-${n}.equipe`;
   }
   writeFileSync(destino, selar(gz, await chavePublicaDe(origem)));
-  // com planilha faltando, a data não avança: na próxima vez ela aparece de novo na busca
-  const ate = semArquivo ? lidas.ate || '' : [lidas.ate || '', ...arquivos.map((a) => a.mod || '')].sort().pop();
-  const impressoes = [...new Set([...jaSeladas, ...abas.map(impressao)])].sort();
-  const sobre = 'Planilhas de cotação já seladas: data da última e impressão digital de cada aba (nada do conteúdo).';
-  writeFileSync(LIDAS, `${JSON.stringify({ versao: 1, sobre, ate, impressoes }, null, 1)}\n`);
+  anotar([...new Set([...jaSeladas, ...abas.map(impressao)])].sort());
   // só contagens: este registro pode ser público
   const itens = novas.flatMap((a) => a.itens);
   console.log(
