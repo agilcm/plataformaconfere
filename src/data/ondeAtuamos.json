@@ -1,9 +1,9 @@
 {
- "atualizadoEm": "2026-11-15",
+ "atualizadoEm": "2026-12-26",
  "totais": {
-  "processos": 65,
-  "orgaos": 26,
-  "municipios": 21,
+  "processos": 69,
+  "orgaos": 28,
+  "municipios": 23,
   "desde": "2024",
   "ate": "2026"
  },
@@ -11,7 +11,7 @@
   {
    "id": "informatica",
    "nome": "Informática e tecnologia",
-   "processos": 19
+   "processos": 20
   },
   {
    "id": "eletro",
@@ -26,7 +26,7 @@
   {
    "id": "esporte",
    "nome": "Material esportivo",
-   "processos": 4
+   "processos": 5
   },
   {
    "id": "pedagogico",
@@ -56,7 +56,7 @@
   {
    "id": "limpeza",
    "nome": "Limpeza, higiene e descartáveis",
-   "processos": 7
+   "processos": 8
   },
   {
    "id": "vestuario",
@@ -66,19 +66,19 @@
   {
    "id": "moveis",
    "nome": "Móveis e equipamentos",
-   "processos": 3
+   "processos": 4
   }
  ],
  "municipios": [
   {
    "nome": "Astolfo Dutra",
    "uf": "MG",
-   "processos": 16,
+   "processos": 17,
    "orgaos": [
     {
      "nome": "Prefeitura Municipal de Astolfo Dutra",
      "tipo": "Prefeitura",
-     "processos": 14,
+     "processos": 15,
      "anos": [
       "2024",
       "2025",
@@ -106,11 +106,19 @@
        ]
       },
       {
-       "ano": "2025",
+       "ano": "2026",
        "modalidade": "Pregão",
        "objeto": "Aquisição de brinquedos pedagógicos para atender as demandas das escolas e creches municipais",
        "categorias": [
         "pedagogico"
+       ]
+      },
+      {
+       "ano": "2026",
+       "modalidade": "Pregão",
+       "objeto": "Aquisição de itens de higiene pessoal para atender a demanda da creche municipal e da secretaria de assistência básica",
+       "categorias": [
+        "limpeza"
        ]
       },
       {
@@ -251,12 +259,12 @@
   {
    "nome": "Rodeiro",
    "uf": "MG",
-   "processos": 14,
+   "processos": 15,
    "orgaos": [
     {
      "nome": "Prefeitura Municipal de Rodeiro",
      "tipo": "Prefeitura",
-     "processos": 10,
+     "processos": 11,
      "anos": [
       "2024",
       "2025",
@@ -269,9 +277,18 @@
       "cozinha",
       "eletro",
       "eletrico",
-      "informatica"
+      "informatica",
+      "moveis"
      ],
      "fornecimentos": [
+      {
+       "ano": "2026",
+       "modalidade": "Dispensa",
+       "objeto": "Dispensa para aquisição de ferramentas a fim e atender as necessidades da Secretaria Municipal de Serviços e Obras de Rodeiro-MG",
+       "categorias": [
+        "moveis"
+       ]
+      },
       {
        "ano": "2026",
        "modalidade": "Pregão",
@@ -694,7 +711,7 @@
      "tipo": "Prefeitura",
      "processos": 1,
      "anos": [
-      "2024"
+      "2025"
      ],
      "categorias": [
       "eletrico",
@@ -702,7 +719,7 @@
      ],
      "fornecimentos": [
       {
-       "ano": "2024",
+       "ano": "2025",
        "modalidade": "Pregão",
        "objeto": "Registro de preços para a eventual aquisição de aparelhos, peças, periféricos e ferramentas de informática, bem como itens relacionados à tecnologia da informação (ti)…",
        "categorias": [
@@ -780,7 +797,7 @@
      "tipo": "Prefeitura",
      "processos": 1,
      "anos": [
-      "2025"
+      "2026"
      ],
      "categorias": [
       "eletro",
@@ -788,7 +805,7 @@
      ],
      "fornecimentos": [
       {
-       "ano": "2025",
+       "ano": "2026",
        "modalidade": "Pregão",
        "objeto": "Registro de preço para futura e eventual aquisição de material de limpeza, de uso sanitário, higiene pessoal, mesa, banho, copa e cozinha e eletrodoméstico, em geral…",
        "categorias": [
@@ -820,6 +837,62 @@
        "ano": "2025",
        "modalidade": "Pregão",
        "objeto": "Registro de preço para Aquisição de Materiais Esportivos para atender as demandas dos trabalhos do NASF da Secretaria de Saúde da Prefeitura Municipal de Dores do Turvo…",
+       "categorias": [
+        "esporte"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "nome": "Faria Lemos",
+   "uf": "MG",
+   "processos": 1,
+   "orgaos": [
+    {
+     "nome": "Câmara Municipal de Faria Lemos",
+     "tipo": "Câmara Municipal",
+     "processos": 1,
+     "anos": [
+      "2025"
+     ],
+     "categorias": [
+      "informatica"
+     ],
+     "fornecimentos": [
+      {
+       "ano": "2025",
+       "modalidade": "Dispensa",
+       "objeto": "1.1.Contratação direta com Sistema de Registro de preços para Aquisição/COMPRAS de Toner, Mouse, Teclado, Roteador Gb/s, Unidade fusora, SSD 480gb, Fonte ATX 400w…",
+       "categorias": [
+        "informatica"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "nome": "Fervedouro",
+   "uf": "MG",
+   "processos": 1,
+   "orgaos": [
+    {
+     "nome": "Prefeitura Municipal de Fervedouro",
+     "tipo": "Prefeitura",
+     "processos": 1,
+     "anos": [
+      "2026"
+     ],
+     "categorias": [
+      "esporte"
+     ],
+     "fornecimentos": [
+      {
+       "ano": "2026",
+       "modalidade": "Pregão",
+       "objeto": "A presente licitação tem por objeto o registro de preços a aquisição de artigos esportivos para atender as secretarias municipais de educação, saúde e ação social da…",
        "categorias": [
         "esporte"
        ]
@@ -866,7 +939,7 @@
      "tipo": "Prefeitura",
      "processos": 1,
      "anos": [
-      "2024"
+      "2025"
      ],
      "categorias": [
       "moveis",
@@ -874,12 +947,12 @@
      ],
      "fornecimentos": [
       {
-       "ano": "2024",
+       "ano": "2025",
        "modalidade": "Pregão",
        "objeto": "Registro de preço visando futura e eventual aquisição de material permanente",
        "categorias": [
-        "moveis",
-        "papelaria"
+        "papelaria",
+        "moveis"
        ]
       }
      ]

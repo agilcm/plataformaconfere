@@ -1,7 +1,7 @@
 import BrandLogo from './BrandLogo.tsx';
 import { COMPANY_PROFILE, whatsappLink } from '../data/servicesData.ts';
 import { hrefNav, LICITACOES_PAGE, NAV_LINKS, type Pagina } from './Header.tsx';
-import { ROUTES, rotaServico } from '../lib/routes.ts';
+import { PROSPECTO_PDF, ROUTES, rotaServico } from '../lib/routes.ts';
 import { PAGINAS_SERVICO } from '../data/paginasServico.ts';
 
 // Cada serviço tem a sua página (/terceirizacao/, /gilrat/…)
@@ -49,6 +49,11 @@ export default function Footer({ page = 'home' }: { page?: Pagina }) {
               <li>
                 <a href={ROUTES.diagnostico} className="hover:text-white">
                   Diagnóstico de licitações grátis
+                </a>
+              </li>
+              <li>
+                <a href={PROSPECTO_PDF} target="_blank" rel="noopener noreferrer" className="hover:text-white">
+                  Prospecto em PDF
                 </a>
               </li>
               {NAV_LINKS.filter((l) => l.href.startsWith('#')).map((l) => (

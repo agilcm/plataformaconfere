@@ -8,7 +8,7 @@ const SLIDES = [
     title: 'Limpeza, portaria, manutenção urbana e suprimentos',
     text: 'Equipes treinadas e supervisionadas para empresas e prefeituras.',
     points: ['Limpeza e portaria', 'Capina, roçada e jardinagem', 'Merenda, material escolar e TI'],
-    image: `${import.meta.env.BASE_URL}images/hero_service_corporate.webp`,
+    image: `${import.meta.env.BASE_URL}images/equipe-atendimento.webp`,
     alt: 'Equipe uniformizada de terceirização e facilities',
     href: '#terceirizacao',
     cta: 'Ver serviços de terceirização',

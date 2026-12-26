@@ -1,0 +1,107 @@
+/* Fontes fixas (um arquivo por peso), tiradas das variáveis de public/fonts: assim o PDF sai com letra nítida em qualquer leitor */
+@font-face { font-family: Outfit; src: url('{{RAIZ}}/scripts/prospecto/fontes/outfit-500.woff2') format('woff2'); font-weight: 500; }
+@font-face { font-family: Outfit; src: url('{{RAIZ}}/scripts/prospecto/fontes/outfit-600.woff2') format('woff2'); font-weight: 600; }
+@font-face { font-family: 'Plus Jakarta Sans'; src: url('{{RAIZ}}/scripts/prospecto/fontes/jakarta-400.woff2') format('woff2'); font-weight: 400; }
+@font-face { font-family: 'Plus Jakarta Sans'; src: url('{{RAIZ}}/scripts/prospecto/fontes/jakarta-500.woff2') format('woff2'); font-weight: 500; }
+@font-face { font-family: 'Plus Jakarta Sans'; src: url('{{RAIZ}}/scripts/prospecto/fontes/jakarta-700.woff2') format('woff2'); font-weight: 700; }
+@page { size: 210mm 297mm; margin: 0; }
+:root {
+  --marinho: #0F2053;
+  --celeste: #4C9BE8;
+  --azul: #0369B3;
+  --nevoa: #E6EEF8;
+  --linha: #C3D1E3;
+  --texto: #2B3650;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font: 400 10.4pt/1.5 'Plus Jakarta Sans', sans-serif; color: var(--texto); }
+a { color: inherit; text-decoration: none; }
+h1, h2, h3 { font-family: Outfit, sans-serif; color: var(--marinho); font-weight: 600; text-wrap: balance; }
+
+.pagina { position: relative; width: 210mm; height: 297mm; overflow: hidden; break-after: page; }
+.pagina:last-child { break-after: auto; }
+.miolo { padding: 17mm 17mm 0; }
+.pagina h1 { font-size: 31pt; line-height: 1.08; letter-spacing: -0.012em; }
+.abre { margin-top: 3mm; font-size: 12.6pt; line-height: 1.45; color: var(--marinho); text-wrap: pretty; }
+h2 { font-size: 15.5pt; line-height: 1.2; margin-top: 10mm; }
+h3 { font-size: 12.2pt; line-height: 1.22; }
+
+/* capa */
+.capa { background: var(--marinho); color: #fff; box-shadow: 1mm 0 0 var(--marinho); }
+.mapa-regiao { position: absolute; inset: 0; }
+.mapa-regiao .terra { fill: #17306E; stroke: #2B4688; stroke-width: .18; }
+.mapa-regiao .ganho { fill: var(--celeste); stroke: var(--marinho); stroke-width: .3; }
+.mapa-regiao .casa { fill: #fff; stroke: var(--marinho); stroke-width: .3; }
+.mapa-regiao text { font-family: 'Plus Jakarta Sans', sans-serif; }
+.ganho-nome { font-size: 2.55px; font-weight: 700; fill: var(--marinho); }
+.casa-nome { font: 600 5.2px Outfit, sans-serif !important; fill: #fff; }
+.casa-legenda { font-size: 3px; font-weight: 500; fill: #fff; }
+.ganho-nome.menor { font-size: 2.3px; }
+.fora-nome { font-size: 2.65px; font-weight: 700; fill: #fff; }
+.estado-nome { font-size: 2.9px; font-weight: 500; fill: #7F95C2; }
+.viz-nome { font-size: 2.45px; font-weight: 500; fill: #A9BCDD; }
+.viz-ponto { fill: #A9BCDD; }
+.capa .miolo { position: relative; }
+.capa .logo { display: block; width: 34mm; height: auto; }
+.capa h1 { margin-top: 13mm; max-width: 172mm; color: #fff; font-size: 35pt; line-height: 1.1; font-weight: 600; }
+.legenda { position: absolute; right: 17mm; top: 226mm; width: 60mm; padding-left: 7mm; font-size: 10.4pt; line-height: 1.4; }
+.legenda i { position: absolute; left: 0; top: 1mm; width: 4mm; height: 4mm; background: var(--celeste); }
+.capa-contato { position: absolute; right: 17mm; bottom: 17mm; width: 60mm; font: 600 13pt/1.5 Outfit, sans-serif; }
+.capa-contato a { display: block; }
+
+/* serviços */
+.intro { margin-top: 1.4mm; }
+.tres { display: grid; grid-template-columns: repeat(3, max-content); justify-content: space-between; margin-top: 4mm; }
+.tres h3 { width: 0; min-width: 100%; }
+.itens { list-style: none; margin-top: 2.4mm; }
+.itens li { position: relative; padding: .7mm 0 .7mm 3.6mm; font-size: 9.6pt; line-height: 1.35; }
+.itens li::before { content: ''; position: absolute; left: 0; top: 2.35mm; width: 1.7mm; height: 1.7mm; background: var(--celeste); }
+.linha { display: grid; grid-template-columns: 47mm 1fr; gap: 6mm; padding: 3.7mm 0; border-top: .25mm solid var(--linha); }
+h2 + .linha { margin-top: 3mm; }
+.linhas { margin-top: 8mm; }
+.linhas .linha { padding: 4.4mm 0; }
+.cobranca { margin-top: 1.4mm; color: var(--marinho); }
+.passos { list-style: none; counter-reset: p; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6mm; margin-top: 3.6mm; }
+.passos li { counter-increment: p; font-size: 9.8pt; line-height: 1.42; }
+.passos li::before { content: counter(p); display: block; font: 600 19pt/1 Outfit, sans-serif; color: var(--azul); margin-bottom: 1.4mm; }
+.passos b { display: block; font: 600 11.2pt/1.25 Outfit, sans-serif; color: var(--marinho); margin-bottom: .6mm; }
+.gratis { display: flex; align-items: center; gap: 9mm; margin-top: 5mm; padding: 6mm 7mm; background: var(--nevoa); }
+.gratis h2 { margin: 0 0 2mm; }
+.gratis p { margin-top: 1.4mm; }
+.gratis b { color: var(--marinho); }
+.gratis .endereco { font: 600 12pt/1.4 Outfit, sans-serif; color: var(--azul); }
+.qr { display: block; flex: none; width: 32mm; height: 32mm; }
+.qr svg { display: block; width: 100%; height: 100%; }
+.pe { position: absolute; left: 17mm; right: 17mm; bottom: 10mm; display: flex; align-items: center; justify-content: space-between; font: 600 10.6pt/1 Outfit, sans-serif; color: var(--marinho); }
+.pe img { height: 8mm; width: auto; }
+
+/* onde estamos */
+.dois { display: grid; grid-template-columns: 108mm 1fr; gap: 3mm; align-items: center; margin: 3mm 0 0 -7mm; }
+.dois h2 { margin-top: 2mm; }
+.dois p { margin-top: 2mm; }
+.numero { font: 500 13pt/1.35 Outfit, sans-serif; color: var(--marinho); }
+.nota { font-size: 8.8pt; line-height: 1.45; color: #55617A; }
+.onde { overflow: visible; }
+.onde .miolo > h2 { margin-top: 4mm; }
+.materiais { list-style: none; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(6, auto); grid-auto-flow: column; gap: 0 9mm; margin-top: 2mm; font-size: 9.7pt; }
+.materiais li { display: flex; align-items: center; gap: 2mm; line-height: 1.3; padding: .7mm 0; }
+.materiais span { width: 57.5mm; }
+.materiais i { height: 3mm; background: var(--celeste); border-radius: 0 .8mm .8mm 0; }
+.materiais b, .dois p b { color: var(--marinho); }
+.onde .miolo > .nota { margin-top: 2.6mm; }
+.mapa-estado .atendido { fill: #C6DAF1; stroke: #fff; stroke-width: .45; }
+.mapa-estado .ponto { fill: var(--azul); stroke: #fff; stroke-width: .28; }
+.mapa-estado .sede-ponto { fill: var(--marinho); stroke: #fff; stroke-width: .5; }
+.mapa-estado text { font-family: 'Plus Jakarta Sans', sans-serif; }
+.uf { font-size: 3.5px; font-weight: 700; fill: #3C5A86; }
+.cidade { font-size: 2.6px; font-weight: 500; fill: #34435F; }
+.sede-nome { font-size: 3.3px; font-weight: 700; fill: var(--marinho); }
+.fale { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: 8mm; padding: 9mm 17mm 11mm; background: var(--marinho); color: #fff; box-shadow: 1mm 0 0 var(--marinho); }
+.fale > div { flex: 1; }
+.fale h2 { margin: 0; color: #fff; }
+.fale p { margin-top: 1.6mm; }
+.fale .telefone { font: 600 23pt/1.2 Outfit, sans-serif; margin-top: 2mm; }
+.fale .qr { width: 30mm; height: 30mm; }
+.fale .registro { font-size: 9pt; color: #C9D6EE; }
+.fale figcaption { margin-top: 1.6mm; text-align: center; font: 600 10.4pt/1.2 Outfit, sans-serif; }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { COMPANY_PROFILE, CONTACT_OPTIONS, whatsappLink } from '../data/servicesData.ts';
+import { PROSPECTO_PDF } from '../lib/routes.ts';
 import { openMailto, sendEmail } from '../lib/sendEmail.ts';
 import { AvisoPrivacidade, btnPrimary, btnWhatsApp, CampoIsca, Container, Icon, SectionHeader, WhatsAppIcon } from './ui.tsx';
 
@@ -112,7 +113,7 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
               className="flex items-center gap-4 p-5 rounded-2xl bg-white border border-slate-200 hover:border-[#0478CA] transition-colors"
             >
               <span className="w-12 h-12 rounded-xl bg-[#0478CA] text-white flex items-center justify-center shrink-0">
-                <Icon name="doc" className="w-6 h-6" />
+                <Icon name="mail" className="w-6 h-6" />
               </span>
               <span className="min-w-0">
                 <span className="block text-sm text-slate-500">E-mail</span>
@@ -140,6 +141,20 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
                 </a>
               </span>
             </div>
+            <a
+              href={PROSPECTO_PDF}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-4 p-5 rounded-2xl bg-white border border-slate-200 hover:border-[#0478CA] transition-colors"
+            >
+              <span className="w-12 h-12 rounded-xl bg-[#EEF4FB] text-[#0369B3] flex items-center justify-center shrink-0">
+                <Icon name="doc" className="w-6 h-6" />
+              </span>
+              <span>
+                <span className="block text-sm text-slate-500">Todos os serviços em 4 páginas</span>
+                <span className="block text-lg font-bold text-[#0F2053]">Prospecto em PDF</span>
+              </span>
+            </a>
           </address>
 
           {/* Formulário */}

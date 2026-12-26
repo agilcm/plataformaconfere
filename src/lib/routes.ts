@@ -13,6 +13,9 @@ type Routes = {
 
 const override: Partial<Routes> = (typeof window !== 'undefined' && (window as unknown as { __AGIL_ROUTES__?: Partial<Routes> }).__AGIL_ROUTES__) || {};
 
+/** Prospecto de serviços em PDF (feito por scripts/prospecto/gerar.mjs) */
+export const PROSPECTO_PDF = `${import.meta.env.BASE_URL}prospecto-agil-cm.pdf`;
+
 /** Página própria de um serviço: /terceirizacao/, /gilrat/… (src/data/paginasServico.ts) */
 export const rotaServico = (slug: string) => `${import.meta.env.BASE_URL}${slug}/`;
 

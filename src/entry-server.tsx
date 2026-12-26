@@ -333,6 +333,7 @@ Segunda a sexta, das 8h às 18h. Sábado, das 8h às 12h.
 - [Painel de licitações de Minas Gerais](${SITE}/licitacoes/): editais abertos e contratos das prefeituras, com dados oficiais do PNCP e foco na Zona da Mata
 - [Onde já atuamos](${URL_ONDE}): prefeituras, câmaras e autarquias que já compraram da Ágil CM e o que foi fornecido
 - [Diagnóstico de licitações grátis](${URL_DIAGNOSTICO}): a empresa digita o CNPJ e vê em quais licitações de Minas Gerais dos últimos 12 meses ficou do 2º ao 5º lugar e por quanto perdeu
+- [Prospecto de serviços em PDF](${SITE}/prospecto-agil-cm.pdf): os serviços para prefeituras e empresas, a sede e os municípios atendidos, em 4 páginas
 
 ## Perguntas frequentes
 ${FAQ_ITEMS.map((f) => `### ${f.q}\n${f.a}`).join('\n\n')}
