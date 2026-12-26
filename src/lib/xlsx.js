@@ -90,7 +90,7 @@ export const letra = (i) => {
 // estilos (cellXfs): 0 padrão, 1 cabeçalho, 2 moeda, 3 data, 4 data e hora, 5 número, 6 link (azul sublinhado),
 // 7 porcentagem (o valor é a fração: 0,253 aparece como 25,3%)
 const ESTILO = { texto: 0, moeda: 2, data: 3, dataHora: 4, numero: 5, porcentagem: 7 };
-const ESTILO_LINK = 6;
+export const ESTILO_LINK = 6;
 
 /** Data ISO ("2025-07-04T08:41") -> número de série do Excel, no horário local do texto */
 function serial(v) {
@@ -145,7 +145,7 @@ function planilha(aba) {
 }
 
 /** Relações da aba: os endereços dos links (externos) */
-const relsDosLinks = (links) =>
+export const relsDosLinks = (links) =>
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
   links
     .map(

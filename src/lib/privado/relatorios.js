@@ -1,10 +1,25 @@
 // Datas e validade dos processos ganhos pela AGIL (a central Licitações Ágil e a Super Sugestão usam).
 // Os relatórios antigos (PDF consolidado e planilhas CSV) saíram: virão modelos novos.
 
-/** "2025-07-04T08:41:22" -> "04/07/2025 08:41" (sem hora: só a data) */
+const EM_BRASILIA = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/**
+ * "2025-07-04T08:41:22" -> "04/07/2025 08:41" (sem hora: só a data).
+ * Com o fuso no fim ("...T16:45:11Z", a hora dos e-mails e das leituras), a hora sai no horário de Brasília: 13:45.
+ */
 export function dataBR(iso, comHora = false) {
-  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/);
+  const s = String(iso || '');
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/);
   if (!m) return '';
+  if (comHora && m[4] && /(?:Z|[+-]\d{2}:?\d{2})$/.test(s) && !Number.isNaN(Date.parse(s))) return EM_BRASILIA.format(new Date(s)).replace(', ', ' ');
   return `${m[3]}/${m[2]}/${m[1]}${comHora && m[4] ? ` ${m[4]}` : ''}`;
 }
 

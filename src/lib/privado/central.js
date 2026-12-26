@@ -481,6 +481,8 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     pedidosOut.set(pd.id, {
       processos: processosDoPedido,
       ligados: ligados.filter(Boolean).length,
+      // de que item ganho é cada linha do pedido ("processo#posição") e o fator de unidade (caixa → unidade); null: não achou
+      itens: (pd.itens || []).map((_, j) => (ligados[j] ? { chave: ligados[j].chave, k: ligados[j].k } : null)),
       notas: [],
       situacao: pd.cancelado ? 'cancelado' : 'aberto',
     });

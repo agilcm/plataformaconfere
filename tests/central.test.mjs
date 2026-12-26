@@ -609,3 +609,15 @@ test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, a
   assert.equal(sit(608), 'sem-email');
   assert.equal(c.has(609), false, 'nota cancelada não entra');
 });
+
+test('hora com fuso sai no horário de Brasília; a que vem sem fuso (data do pregão) fica como está', async () => {
+  const { dataBR } = await import('../src/lib/privado/relatorios.js');
+  assert.equal(dataBR('2026-12-21T16:45:11Z', true), '21/12/2026 13:45', 'e-mail do portal: o prazo de 30 minutos acaba às 14:16');
+  assert.equal(dataBR('2026-12-27T01:30:00.000Z', true), '26/12/2026 22:30', 'de noite, o dia também muda');
+  assert.equal(dataBR('2026-12-21T03:00:00Z', true), '21/12/2026 00:00');
+  assert.equal(dataBR('2026-12-21T14:16:00-03:00', true), '21/12/2026 14:16');
+  assert.equal(dataBR('2026-06-15T09:00', true), '15/06/2026 09:00');
+  assert.equal(dataBR('2026-06-15', true), '15/06/2026');
+  assert.equal(dataBR('2026-12-21T16:45:11Z'), '21/12/2026');
+  assert.equal(dataBR('', true), '');
+});

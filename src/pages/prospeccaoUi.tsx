@@ -85,7 +85,8 @@ export type EstadoCofre = 'bloqueado' | 'abrindo' | 'senha' | 'ok' | 'sem' | 'er
  * Uma lista só da equipe, cifrada com a senha das listas (segredo PRIVADO_SENHA; src/lib/cofre.js): Possíveis clientes
  * (prospeccao/clientes.bin), o cadastro da Consulta CNPJ (prospeccao/cadastro.bin), o CNPJ problemático
  * (prospeccao/problematicos.bin), as notas emitidas (prospeccao/notas.bin), os pedidos (prospeccao/pedidos.bin), a planilha de
- * controle (prospeccao/controle.bin) ou os alertas do e-mail (prospeccao/alertas.bin).
+ * controle (prospeccao/controle.bin), o que já foi pesquisado nas planilhas de cotação (prospeccao/pesquisas.bin) ou os
+ * alertas do e-mail (prospeccao/alertas.bin).
  * Quem entrou no Privado abre direto, sem outra senha: com a chave da sessão ou, se a senha de entrada não for a das
  * listas, pela ponte do login (auth.ts, chavePeloLogin).
  */
@@ -101,6 +102,7 @@ export function useClientesCifrados<T>(
     | 'empenhos'
     | 'precos'
     | 'custos'
+    | 'pesquisas'
     | 'mercados'
     | 'grandes' = 'clientes',
 ) {

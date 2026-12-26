@@ -326,7 +326,8 @@ export default function CotacaoFluxo({
                               <option value="">{b.melhor && !b.confiavel ? '— conferir: escolha uma sugestão —' : '— sem cotação —'}</option>
                               {opcoes.map((o) => (
                                 <option key={chave(o)} value={chave(o)}>
-                                  {moeda(o.compra)} · {o.marca || 'sem marca'} · {o.arquivo.replace(/\.xlsx$/i, '')} › {o.aba} · {pct(o.aderencia)}
+                                  {o.compraEhLance ? `lance máximo da época ${moeda(o.compra)}` : moeda(o.compra)} · {o.marca || 'sem marca'} ·{' '}
+                                  {o.arquivo.replace(/\.xlsx$/i, '')} › {o.aba} · {pct(o.aderencia)}
                                 </option>
                               ))}
                             </select>

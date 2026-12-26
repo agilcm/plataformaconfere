@@ -103,7 +103,7 @@ export function csvSuperGoogle(linhas) {
       l.unidade,
       num(l.valorUnitario),
       num(total),
-      a ? (l.confiavel ? 'Sim' : 'Conferir') : 'Não',
+      a ? (l.confiavel ? 'Sim' : a.compraEhLance ? 'Conferir (lance máximo da época, não a compra)' : 'Conferir') : 'Não',
       a ? num(a.compra) : '',
       a?.marca || '',
       a ? a.link || a.referencia || '' : '',

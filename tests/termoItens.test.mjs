@@ -275,16 +275,15 @@ test('planilha gerada: nome com o pregão, pregão na primeira linha, lance inic
     ],
   });
   const [aba] = await lerXlsxAbas(bytes);
-  assert.deepEqual(aba.linhas[0].slice(0, 4), [
-    'Pregão: 18/2026',
-    'Processo: 45/2026',
-    'Data da disputa: 05/03/2026',
+  assert.deepEqual(aba.linhas[0].slice(1, 4), [
     'Órgão: Prefeitura Municipal de Vila Inventada',
+    'Processo: 45/2026 · Pregão: 18/2026',
+    'Data da disputa: 05/03/2026',
   ]);
   const cab = aba.linhas[1];
-  assert.equal(cab[13], 'VALOR DE COMPRA');
+  assert.equal(cab[14], 'VALOR DE COMPRA');
   const iMarca = cab.indexOf('Marca de referência (termo)');
-  assert.ok(iMarca > 23, 'coluna extra depois das contas');
+  assert.ok(iMarca > 33, 'coluna extra depois das contas e dos parâmetros');
   assert.equal(aba.linhas[2][iMarca], 'Logitech ou similar');
   assert.equal(aba.linhas[2][2], 'Mouse óptico USB');
   // com destacarVazios: marca, link e valor de compra sem pesquisa saem em amarelo, e a linha 1 explica
@@ -310,141 +309,9 @@ test('planilha gerada: nome com o pregão, pregão na primeira linha, lance inic
   const xml = Buffer.from(amarela).toString('latin1');
   assert.deepEqual(
     xml.match(/<c r="[A-Z]+\d+" s="(8|9)"\/>/g),
-    ['<c r="H3" s="8"/>', '<c r="K3" s="8"/>', '<c r="N3" s="9"/>'],
+    ['<c r="H3" s="8"/>', '<c r="K3" s="8"/>', '<c r="O3" s="9"/>'],
     'só o item sem pesquisa fica em amarelo',
   );
   const [aba2] = await lerXlsxAbas(amarela);
-  assert.match(aba2.linhas[0][4], /Preencha as células amarelas/);
-});
-
-test('pregão ganho: o valor de compra da planilha do pregão vai para os custos dos itens ganhos (sem apagar o que já tem)', async () => {
-  const { custosDoPregao } = await import('../scripts/custos.mjs');
-  const processos = [
-    {
-      situacao: 'homologado',
-      chave: 'prefeitura-municipal-de-vila-inventada|45|2026',
-      orgao: 'Prefeitura Municipal de Vila Inventada',
-      edital: { numero: '18', ano: '2026' },
-    },
-    { situacao: 'homologado', chave: 'prefeitura-municipal-de-outra|9|2026', orgao: 'Prefeitura Municipal de Outra', edital: { numero: '18', ano: '2026' } },
-  ];
-  const custos = [
-    [
-      'Chave (não alterar)',
-      'Órgão',
-      'Processo',
-      'Lote',
-      'Descrição do item',
-      'Unidade',
-      'Quantidade ganha',
-      'Preço da ata (R$)',
-      'Custo unitário (R$)',
-      'Fornecedor',
-      'Data da cotação',
-    ],
-    ['prefeitura-municipal-de-vila-inventada|45|2026|1', 'Prefeitura Municipal de Vila Inventada', '45/2026', '1', 'MOUSE OPTICO USB', 'UN', '15', 'R$ 25,00'],
-    [
-      'prefeitura-municipal-de-vila-inventada|45|2026|2',
-      'Prefeitura Municipal de Vila Inventada',
-      '45/2026',
-      '2',
-      'TECLADO ABNT2',
-      'UN',
-      '15',
-      'R$ 50,00',
-      'R$ 30,00',
-      'já tinha',
-    ],
-    [
-      'prefeitura-municipal-de-vila-inventada|45|2026|3',
-      'Prefeitura Municipal de Vila Inventada',
-      '45/2026',
-      '3',
-      'MONITOR 21 POLEGADAS',
-      'UN',
-      '2',
-      'R$ 700,00',
-    ],
-    ['prefeitura-municipal-de-outra|9|2026|1', 'Prefeitura Municipal de Outra', '9/2026', '1', 'MOUSE OPTICO USB', 'UN', '5', 'R$ 20,00'],
-  ];
-  const planilha = [
-    ['Pregão: 18/2026', 'Processo: 45/2026', 'Data da disputa: 05/03/2026', 'Órgão: Prefeitura Municipal de Vila Inventada'],
-    [
-      'Número do lote',
-      'Descrição do Lote',
-      'Descrição do item',
-      'Quantidade',
-      'Unidade de medida',
-      'Unitário referência',
-      'LANCE INICIAL',
-      'Marca',
-      'Fabricante',
-      'Modelo/versão/código',
-      'referencia',
-      'LANCE MÁXIMO',
-      'QUANT.',
-      'VALOR DE COMPRA',
-    ],
-    ['1', 'Lote 1', 'Mouse óptico USB, 1000 dpi', '15', 'UN', 'R$ 29,90', '', 'Logi', '', '', 'https://exemplo.com/mouse', '', '15', 'R$ 12,50'],
-    ['2', 'Lote 2', 'Teclado ABNT2 USB', '15', 'UN', 'R$ 59,90', '', '', '', '', '', '', '15', 'R$ 28,00'],
-    ['3', 'Lote 3', 'Cadeira giratória', '2', 'UN', 'R$ 800,00', '', '', '', '', '', '', '2', 'R$ 400,00'],
-  ];
-  const r = custosDoPregao(custos, planilha, processos, '2026-03-20');
-  assert.equal(r.pregao, '18/2026');
-  assert.equal(r.chave, 'prefeitura-municipal-de-vila-inventada|45|2026', 'o órgão da planilha separa os dois pregões 18/2026');
-  assert.deepEqual(r.atualizacoes, [
-    { celula: "'Custos'!I2", valor: 12.5 },
-    { celula: "'Custos'!J2", valor: 'Logi · https://exemplo.com/mouse' },
-    { celula: "'Custos'!K2", valor: '20/03/2026' },
-  ]);
-  assert.equal(r.semPar.length, 1, 'item 3: monitor no ganho, cadeira na planilha → não preenche');
-  assert.match(r.semPar[0], /item 3/);
-  assert.match(custosDoPregao(custos, [['Pregão: 7/2026'], ...planilha.slice(1)], processos).erro, /ainda não está homologado/);
-});
-
-test('o que já foi pesquisado: mesma descrição primeiro e, entre pesquisas equivalentes, a mais recente', async () => {
-  const { extrairCotacoes, indexar, pesquisaRecente } = await import('../src/lib/privado/baseCustos.js');
-  const cab = [
-    'Número do lote',
-    'Descrição do Lote',
-    'Descrição do item',
-    'Quantidade',
-    'Unidade de medida',
-    'Unitário referência',
-    'LANCE INICIAL',
-    'Marca',
-    'Fabricante',
-    'Modelo/versão/código',
-    'referencia',
-    'LANCE MÁXIMO',
-    'QUANT.',
-    'VALOR DE COMPRA',
-  ];
-  const aba = (linhas) => ({ nome: 'Cotação', links: {}, linhas: [['Pregão: 1/2026'], cab, ...linhas] });
-  const linha = (desc, marca, link, compra, lote = 'Lote 1') => ['1', lote, desc, '10', 'UN', '', '', marca, '', '', link, '', '10', compra];
-  const antiga = extrairCotacoes([aba([linha('Detergente líquido neutro 500 ml', 'Limpol', 'https://exemplo.com/a', 1.89)])], {
-    arquivo: 'Pregão 3-2026 - Cidade A',
-    modificado: '2026-02-01T10:00:00Z',
-  });
-  const nova = extrairCotacoes([aba([linha('Detergente líquido neutro 500 ml', 'Ypê', 'https://exemplo.com/b', 2.19)])], {
-    arquivo: 'Pregão 9-2026 - Cidade B',
-    modificado: '2026-11-20T10:00:00Z',
-  });
-  const comLote = extrairCotacoes([aba([linha('Cabo de rede UTP Cat6', 'Furukawa', 'https://exemplo.com/c', 2.5, 'Lote 2 - EQUIPAMENTOS DE INFORMÁTICA')])], {
-    arquivo: 'x',
-    modificado: '2026-10-01T00:00:00Z',
-  });
-  assert.equal(comLote[0].descricao, 'Cabo de rede UTP Cat6', '"Lote 2 - ..." é rótulo do lote, não vai para a frente da descrição');
-  const base = indexar([...antiga, ...nova, ...comLote]);
-  // mesma descrição (com outra pontuação): a pesquisa mais recente, mesmo sendo mais cara
-  const r = pesquisaRecente({ produto: 'DETERGENTE', descricao: 'DETERGENTE LÍQUIDO, NEUTRO - 500 ML' }, base);
-  assert.equal(r.confiavel, true);
-  assert.equal(r.melhor.criterio, 'mesma descrição');
-  assert.deepEqual([r.melhor.marca, r.melhor.compra, r.melhor.arquivo], ['Ypê', 2.19, 'Pregão 9-2026 - Cidade B']);
-  // descrição parecida (não igual): entre as equivalentes, a mais recente
-  const p = pesquisaRecente(
-    { produto: 'Detergente', especificacao: 'Detergente líquido neutro 500 ml biodegradável', descricao: 'Detergente líquido neutro 500 ml biodegradável' },
-    base,
-  );
-  assert.equal(p.melhor?.marca, 'Ypê');
+  assert.match(aba2.linhas[0][7], /Preencha as células amarelas/);
 });

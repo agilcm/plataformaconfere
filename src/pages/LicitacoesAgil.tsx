@@ -6,12 +6,14 @@
 //   Em disputa     as licitações em andamento nos portais (AMM Licita e Licitar Digital), pelos e-mails que eles mandam
 //                  (src/lib/privado/portal.js)
 //   Antes do lance preço de referência (o que ganhou o mesmo item na Zona da Mata, prospeccao/precos.bin) e o checklist
-//                  "Vale a pena participar?" (distância, frete, prazo, amostra, ME/EPP, histórico do órgão)
+//                  "Vale a pena participar?" (distância, frete, prazo, amostra, ME/EPP, histórico do órgão) e o que já foi
+//                  pesquisado nas planilhas de cotação
 //   Licitações     um processo ganho por linha: HOMOLOGADO ou EM PROCESSO
 //   Atas e saldos  avisos (ata vencendo, ata parada, pedido atrasado), saldo das atas valendo e o que cada órgão pede
 //                  na nota
-//   Itens          um item ganho por linha, com PEDIDO, Falta Pedir e SITUAÇÃO (src/lib/privado/central.js)
-//   Pedidos        os pedidos lidos do e-mail (AF, OF, OC, solicitação de empenho), ligados ao processo e à nota
+//   Itens          um item ganho por linha, com PEDIDO, Falta Pedir e SITUAÇÃO (src/lib/privado/central.js) e onde comprar
+//   Pedidos        os pedidos lidos do e-mail (AF, OF, OC, solicitação de empenho), ligados ao processo e à nota; aberto,
+//                  mostra onde comprar cada item: o link salvo antes da licitação (OndeComprar.tsx)
 //   Notas          as notas fiscais emitidas, ligadas ao processo e conferidas com o empenho
 //   Relatórios     preço inicial (estimado pelo órgão) x valor ganho: desconto por órgão, edital, tipo de produto e item,
 //                  com Excel e versão para imprimir (RelatoriosLicitacoes.tsx, src/lib/privado/descontos.js)
@@ -35,7 +37,10 @@ import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
 import { Cadeado, useClientesCifrados, type EstadoCofre } from './prospeccaoUi.tsx';
 import RelatoriosLicitacoes from './RelatoriosLicitacoes.tsx';
-import { desconto, porcento } from '../lib/privado/descontos.js';
+import { ComprasDoPedido, FonteDasPesquisas, JaPesquisei, LinkSalvo, usePesquisas, type LinhaCompra, type PesquisasDaAgil } from './OndeComprar.tsx';
+import type { Pesquisa } from '../lib/privado/cotacao.ts';
+import { comprasDoPedido, contaDaCompra, lojaDoLink, ondeComprar, quandoPesquisou } from '../lib/privado/ondeComprar.js';
+import { chaveDoItem, desconto, lucroPrevisto, porcento } from '../lib/privado/descontos.js';
 
 type Situacao = 'homologado' | 'em-processo';
 interface Item {
@@ -259,6 +264,8 @@ interface Central {
     {
       processos: string[];
       ligados: number;
+      /** de que item ganho é cada linha ("processo#posição") e o fator de unidade (caixa → unidade) */
+      itens: ({ chave: string; k: number } | null)[];
       notas: number[];
       situacao: 'aberto' | 'atrasado' | 'faturado' | 'cancelado';
       prazo?: string;
@@ -356,6 +363,10 @@ interface CustoItem {
   custo: number;
   fornecedor?: string;
   data?: string;
+  /** a planilha não diz a data da pesquisa: `data` é a última alteração dela */
+  ate?: boolean;
+  /** custo estimado: a compra pesquisada antes da licitação (o custo soma as despesas e o imposto da planilha de custos) */
+  compra?: number;
 }
 interface CustosDados {
   versao: number;
@@ -363,6 +374,10 @@ interface CustosDados {
   itens: CustoItem[];
 }
 type MapaCustos = Map<string, CustoItem>;
+/** Item ganho (chaveDoItem) → o que foi pesquisado para ele antes da licitação: link, fornecedor, marca, valor de compra */
+type MapaCompras = Map<string, Pesquisa>;
+/** Pedido → o que comprar, linha por linha */
+type ComprasPorPedido = Map<string, LinhaCompra[]>;
 interface PrecosDados {
   versao: number;
   atualizadoEm: string;
@@ -628,7 +643,8 @@ export default function LicitacoesAgil() {
   const cofreAlertas = useClientesCifrados<AlertasDados>('alertas');
   const cofrePrecos = useClientesCifrados<PrecosDados>('precos');
   const cofreCustos = useClientesCifrados<CustosDados>('custos');
-  const custos: MapaCustos = useMemo(() => new Map((cofreCustos.dados?.itens || []).map((c) => [c.chave, c])), [cofreCustos.dados]);
+  const digitados: MapaCustos = useMemo(() => new Map((cofreCustos.dados?.itens || []).map((c) => [c.chave, c])), [cofreCustos.dados]);
+  const pesquisas = usePesquisas();
   const listas: Listas = {
     notas: cofreNotas,
     pedidos: cofrePedidos,
@@ -680,6 +696,13 @@ export default function LicitacoesAgil() {
     () => (cofreNotas.dados ? (montarCentral(processos, notas, pedidos, undefined, cofreControle.dados) as unknown as Central) : null),
     [processos, notas, pedidos, cofreNotas.dados, cofreControle.dados],
   );
+  // onde comprar cada item ganho (a pesquisa de antes da licitação) e, por ela, o custo dos que ninguém digitou
+  const compras = useMemo(() => ondeComprar(processos, pesquisas.abas) as MapaCompras, [processos, pesquisas.abas]);
+  const custos = useMemo(() => custosComPesquisa(processos, digitados, compras), [processos, digitados, compras]);
+  const comprasPorPedido: ComprasPorPedido = useMemo(() => {
+    const porChave = new Map(processos.map((p) => [p.chave, p]));
+    return new Map(pedidos.map((pd) => [pd.id, comprasDoPedido(pd, central?.pedidos.get(pd.id)?.itens, porChave, compras) as LinhaCompra[]]));
+  }, [processos, pedidos, central, compras]);
   const avisos = useMemo(() => (central ? (avisosDaCentral(processos, central, notas, pedidos) as AvisoCentral[]) : []), [central, processos, notas, pedidos]);
   // empenho citado em cada nota x o que chegou por e-mail (histórico + pedidos novos)
   const conferencia = useMemo(() => {
@@ -708,7 +731,8 @@ export default function LicitacoesAgil() {
     return avisos.filter((a) => !a.pedido || !porId.has(a.pedido) || !notaProvavelDe(porId.get(a.pedido) as Pedido, provaveis));
   }, [avisos, pedidos, provaveis]);
   const resumo = useMemo(() => resumoDoPainel(processos, central, notas, conferencia), [processos, central, notas, conferencia]);
-  const reequilibrio = useMemo(() => itensParaReequilibrio(processos, central, custos), [processos, central, custos]);
+  // reequilíbrio só com custo digitado: o pesquisado é o preço de antes da licitação, não prova aumento
+  const reequilibrio = useMemo(() => itensParaReequilibrio(processos, central, digitados), [processos, central, digitados]);
   const pedidosAbertos = resolver.abertos.length;
   const agenda = useMemo(
     () => montarAgenda({ disputas, pedidos: pedidos.filter((pd) => !notaProvavelDe(pd, provaveis)), central, processos }) as ItemAgenda[],
@@ -868,6 +892,7 @@ export default function LicitacoesAgil() {
                 resolver={resolver}
                 listas={listas}
                 central={central}
+                comprar={comprasPorPedido}
                 irPara={setAba}
                 verPedido={verPedido}
                 verItens={verItens}
@@ -876,7 +901,7 @@ export default function LicitacoesAgil() {
             )}
             {aba === 'agenda' && <Agenda agenda={agenda} verPedido={verPedido} verItens={verItens} irPara={setAba} />}
             {aba === 'disputa' && <EmDisputa disputas={disputas} listas={listas} verItens={verItens} />}
-            {aba === 'lance' && <AntesDoLance precos={cofrePrecos} processos={processos} notas={notas} central={central} />}
+            {aba === 'lance' && <AntesDoLance precos={cofrePrecos} processos={processos} notas={notas} central={central} pesquisas={pesquisas} />}
             {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} custos={custos} />}
             {aba === 'acompanhamento' && (
               <Acompanhamento
@@ -899,6 +924,8 @@ export default function LicitacoesAgil() {
                 central={central}
                 listas={listas}
                 custos={custos}
+                compras={compras}
+                pesquisas={pesquisas}
               />
             )}
             {aba === 'pedidos' && (
@@ -911,10 +938,12 @@ export default function LicitacoesAgil() {
                 aberto={pedidoAberto}
                 abrir={setPedidoAberto}
                 verItens={verItens}
+                comprar={comprasPorPedido}
+                pesquisas={pesquisas}
               />
             )}
             {aba === 'notas' && <NotasEmitidas listas={listas} central={central} processos={processos} conferencia={conferencia} />}
-            {aba === 'relatorios' && <RelatoriosLicitacoes processos={processos} verItens={verItens} />}
+            {aba === 'relatorios' && <RelatoriosLicitacoes processos={processos} verItens={verItens} custos={custos} />}
             {aba === 'pasta' && <PastaDrive leitura={leitura} recarregar={carregar} />}
           </div>
 
@@ -1209,7 +1238,7 @@ function Inicial({
 }
 
 function Detalhe({ p, verItens, c, custos }: { p: Processo; verItens: () => void; c: ProcessoCentral | null; custos: MapaCustos }) {
-  const m = custos.size ? margemDoProcesso(p, custos) : null;
+  const m = custos.size ? lucroPrevisto(p, custos) : null;
   const v = c?.v || vigencia(p);
   const link = 'font-semibold text-[#0369B3] underline';
   return (
@@ -1254,10 +1283,14 @@ function Detalhe({ p, verItens, c, custos }: { p: Processo; verItens: () => void
           <p className="mt-1 text-sm text-slate-700">
             {m.comCusto ? (
               <>
-                Lucro previsto: <MargemDoProcesso m={m} /> <span className="text-slate-500">(preço da ata − custo da planilha, × quantidade ganha)</span>
+                Lucro previsto: <MargemDoProcesso m={m} />{' '}
+                <span className="text-slate-500">
+                  (preço da ata − custo, × quantidade ganha
+                  {m.estimados > 0 && `; ${m.estimados === m.comCusto ? 'custo estimado' : `${m.estimados} com custo estimado`}: ${COMO_ESTIMA}`})
+                </span>
               </>
             ) : (
-              <span className="text-slate-500">Sem custo na planilha de custos para os itens deste pregão.</span>
+              <span className="text-slate-500">Os itens deste pregão não têm custo digitado nem valor de compra pesquisado.</span>
             )}
           </p>
         )}
@@ -1356,6 +1389,8 @@ function ItensGanhos({
   central,
   listas,
   custos,
+  compras,
+  pesquisas,
 }: {
   processos: Processo[];
   processo: string;
@@ -1363,12 +1398,15 @@ function ItensGanhos({
   central: Central | null;
   listas: Listas;
   custos: MapaCustos;
+  compras: MapaCompras;
+  pesquisas: PesquisasDaAgil;
 }) {
   const [busca, setBusca] = useState('');
   const [situacao, setSituacao] = useState<'' | Situacao>('');
   const [estadoP, setEstadoP] = useState<'' | EstadoPregaoId>('');
   const [orgao, setOrgao] = useState('');
   const [doItem, setDoItem] = useState('');
+  const [onde, setOnde] = useState<'' | OndeId>('');
   const [aberto, setAberto] = useState('');
   const [limite, setLimite] = useState(POR_PAGINA);
   const { ordem, ordenar } = useOrdem('pregao');
@@ -1389,6 +1427,14 @@ function ItensGanhos({
       ),
     [linhas, processo, orgao, busca],
   );
+  const porOnde = useMemo(() => {
+    const n: Record<string, number> = {};
+    for (const { p, it } of base) {
+      const id = ondeId(compras.get(chaveDoItem(p, it)));
+      n[id] = (n[id] || 0) + 1;
+    }
+    return n;
+  }, [base, compras]);
   const porSituacaoItem = useMemo(() => {
     const n: Record<string, number> = {};
     for (const { c } of base) if (c) n[c.situacao.id] = (n[c.situacao.id] || 0) + 1;
@@ -1428,14 +1474,15 @@ function ItensGanhos({
     const f = valor[ordem.col] || valor.pregao;
     return base
       .filter(
-        ({ p, c }) =>
+        ({ p, it, c }) =>
           (!situacao || p.situacao === situacao) &&
           (!estadoP || central?.processos.get(p.chave)?.estado.id === estadoP) &&
-          (!doItem || c?.situacao.id === doItem),
+          (!doItem || c?.situacao.id === doItem) &&
+          (!onde || ondeId(compras.get(chaveDoItem(p, it))) === onde),
       )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir) || a.k.localeCompare(b.k));
-  }, [base, situacao, estadoP, doItem, ordem, central]);
-  useEffect(() => setLimite(POR_PAGINA), [busca, situacao, estadoP, orgao, processo, doItem]);
+  }, [base, situacao, estadoP, doItem, onde, compras, ordem, central]);
+  useEffect(() => setLimite(POR_PAGINA), [busca, situacao, estadoP, orgao, processo, doItem, onde]);
   const travado = !central && (listas.notas.estado === 'bloqueado' || listas.notas.estado === 'senha');
 
   return (
@@ -1460,8 +1507,22 @@ function ItensGanhos({
             </select>
           </label>
         )}
+        {compras.size > 0 && (
+          <label>
+            <span className="sr-only">Onde comprar</span>
+            <select value={onde} onChange={(e) => setOnde(e.target.value as typeof onde)} className={seletor}>
+              <option value="">Onde comprar: todos</option>
+              {ONDE.filter(([id]) => porOnde[id]).map(([id, nome]) => (
+                <option key={id} value={id}>
+                  {nome} · {porOnde[id]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por item, marca, órgão ou processo" />
       </div>
+      <FonteDasPesquisas p={pesquisas} />
       {travado && (
         <div className="mt-4">
           <Cadeado estado={listas.notas.estado} oQue="PEDIDO, Falta Pedir e SITUAÇÃO (saem das notas e dos pedidos)" />
@@ -1536,7 +1597,7 @@ function ItensGanhos({
                   <td className="px-2 py-3 text-[13px] tabular-nums whitespace-nowrap">{p.cnpjOrgao || <span className="text-slate-400">—</span>}</td>
                   <td className="px-2 py-3 tabular-nums whitespace-nowrap">{dataBR(p.dataPregao || '') || <span className="text-slate-400">—</span>}</td>
                   <td className="px-2 py-3 min-w-[13rem] [overflow-wrap:anywhere]">
-                    {it.lote != null && it.lote !== '' && <span className="text-xs font-semibold text-slate-500">Lote {it.lote} · </span>}
+                    {it.lote != null && it.lote !== '' && <span className="block text-xs font-semibold text-slate-500">Lote {it.lote}</span>}
                     <TextoCurto texto={it.descricao} />
                     {(it.marca || it.modelo) && (
                       <span className="block text-slate-500">
@@ -1544,6 +1605,7 @@ function ItensGanhos({
                       </span>
                     )}
                     {it.conferir && <span className="block text-amber-800 font-semibold">Quantidade × unitário não bate com o total</span>}
+                    {compras.has(chaveDoItem(p, it)) && <LinkSalvo q={compras.get(chaveDoItem(p, it))!} />}
                   </td>
                   <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
                     {qtd(it.quantidade)} {it.medida}
@@ -1552,7 +1614,8 @@ function ItensGanhos({
                     {moeda(it.unitario)}
                     {it.estimado != null && it.unitario != null && (
                       <span className="block text-xs text-slate-500" title="Preço unitário estimado pelo órgão (PNCP) e o desconto da Ágil sobre ele">
-                        inicial {moeda(it.estimado)} · {textoDesconto(desconto(it.estimado, it.unitario))}
+                        inicial {moeda(it.estimado)}
+                        <span className="block">{textoDesconto(desconto(it.estimado, it.unitario))}</span>
                       </span>
                     )}
                     <CustoDoItem custo={custos.get(chaveDoItem(p, it))} unitario={it.unitario} />
@@ -1624,7 +1687,8 @@ function ItensGanhos({
       )}
       <p className="mt-2 text-sm text-slate-500">
         PEDIDO soma os pedidos lidos do e-mail e as notas emitidas sem pedido lido, ligados ao item pelo órgão, pelo preço e pela descrição. Falta Pedir é a
-        quantidade ganha menos a pedida. Clique no número do PEDIDO para ver de onde ele veio.
+        quantidade ganha menos a pedida. Clique no número do PEDIDO para ver de onde ele veio. &quot;Comprar&quot; é o link que você salvou na planilha de
+        cotação daquele pregão; &quot;custo est.&quot; é a estimativa por ele: {COMO_ESTIMA}.
       </p>
     </section>
   );
@@ -2282,7 +2346,11 @@ function Acompanhamento({
                   Último movimento
                 </Cabecalho>
                 {custos.size > 0 && (
-                  <th scope="col" className="p-3 text-right" title="Lucro previsto: (preço da ata − custo) × quantidade ganha, nos itens com custo na planilha">
+                  <th
+                    scope="col"
+                    className="p-3 text-right"
+                    title={`Lucro previsto: (preço da ata − custo) × quantidade ganha, nos itens com custo digitado ou estimado (${COMO_ESTIMA})`}
+                  >
                     Margem
                   </th>
                 )}
@@ -2317,7 +2385,7 @@ function Acompanhamento({
                   </td>
                   {custos.size > 0 && (
                     <td className="p-3 text-right tabular-nums whitespace-nowrap">
-                      <MargemDoProcesso m={margemDoProcesso(p, custos)} />
+                      <MargemDoProcesso m={lucroPrevisto(p, custos)} />
                     </td>
                   )}
                   <td className="p-3">
@@ -2434,6 +2502,7 @@ function Painel({
   resolver,
   listas,
   central,
+  comprar,
   irPara,
   verPedido,
   verItens,
@@ -2445,6 +2514,7 @@ function Painel({
   resolver: AResolverDados;
   listas: Listas;
   central: Central | null;
+  comprar: ComprasPorPedido;
   irPara: (a: Aba) => void;
   verPedido: (id: string) => void;
   verItens: (chave: string) => void;
@@ -2574,7 +2644,7 @@ function Painel({
                     <span key={`${it.lote}-${it.descricao}`} className="block text-sm text-slate-700">
                       Lote {it.lote}: {it.descricao.slice(0, 70)}
                       {it.descricao.length > 70 ? '…' : ''} · ata {moeda(it.unitario)} · custo {moeda(custo.custo)} (
-                      <strong className="text-red-700">+{Math.round(((custo.custo - (it.unitario || 0)) / (it.unitario || 1)) * 1000) / 10}%</strong>)
+                      <strong className="text-red-700">+{porcento((custo.custo - (it.unitario || 0)) / (it.unitario || 1))}</strong>)
                     </span>
                   ))}
                 </span>
@@ -2611,7 +2681,7 @@ function Painel({
         </div>
       )}
 
-      <AResolver r={resolver} listas={listas} central={central} verPedido={verPedido} marcarVisto={marcarVisto} />
+      <AResolver r={resolver} listas={listas} central={central} comprar={comprar} verPedido={verPedido} marcarVisto={marcarVisto} />
     </section>
   );
 }
@@ -2768,14 +2838,27 @@ const mediana = (v: number[]) => {
 const precoUnit = (v: number) =>
   v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: v < 1 ? 4 : 2 });
 
-function AntesDoLance({ precos, processos, notas, central }: { precos: Cofre<PrecosDados>; processos: Processo[]; notas: Nota[]; central: Central | null }) {
-  const [vista, setVista] = useState<'preco' | 'vale'>('preco');
+function AntesDoLance({
+  precos,
+  processos,
+  notas,
+  central,
+  pesquisas,
+}: {
+  precos: Cofre<PrecosDados>;
+  processos: Processo[];
+  notas: Nota[];
+  central: Central | null;
+  pesquisas: PesquisasDaAgil;
+}) {
+  const [vista, setVista] = useState<'preco' | 'pesquisei' | 'vale'>('preco');
   return (
     <section aria-label="Antes do lance" className="space-y-4">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Ferramenta">
         {(
           [
             ['preco', 'Preço de referência'],
+            ['pesquisei', 'O que já pesquisei'],
             ['vale', 'Vale a pena participar?'],
           ] as const
         ).map(([k, rotulo]) => (
@@ -2800,7 +2883,9 @@ function AntesDoLance({ precos, processos, notas, central }: { precos: Cofre<Pre
           Planilha de custos do termo
         </a>
       </div>
-      {vista === 'preco' ? <PrecoReferencia precos={precos} processos={processos} /> : <ValeAPena processos={processos} notas={notas} central={central} />}
+      {vista === 'preco' && <PrecoReferencia precos={precos} processos={processos} />}
+      {vista === 'pesquisei' && <JaPesquisei pesquisas={pesquisas} />}
+      {vista === 'vale' && <ValeAPena processos={processos} notas={notas} central={central} />}
     </section>
   );
 }
@@ -3206,38 +3291,77 @@ function ValeAPena({ processos, notas, central }: { processos: Processo[]; notas
 
 // ---------------------------------------------------------------- Custos, margem e reequilíbrio
 
-/** Chave do item na planilha de custos: processo e lote */
-const chaveDoItem = (p: Processo, it: Item) => `${p.chave}|${it.lote ?? ''}`;
+/** Como sai o custo de quem não tem custo digitado (as mesmas contas da planilha de cotação) */
+const COMO_ESTIMA = 'a compra pesquisada antes da licitação + 20% de despesas + 6% de imposto';
+/** O custo digitado na planilha "Custos dos itens ganhos"; sem ele, o estimado pela compra pesquisada antes da licitação */
+function custosComPesquisa(processos: Processo[], digitados: MapaCustos, compras: MapaCompras): MapaCustos {
+  const out: MapaCustos = new Map(digitados);
+  for (const p of processos)
+    for (const it of p.itens) {
+      const chave = chaveDoItem(p, it);
+      const q = compras.get(chave);
+      if (out.has(chave) || q?.compra == null) continue;
+      const custo = contaDaCompra(it.unitario, q.compra)?.custo;
+      if (custo != null)
+        out.set(chave, {
+          chave,
+          custo: Math.round(custo * 10000) / 10000,
+          compra: q.compra,
+          data: q.data,
+          ate: q.ate,
+          fornecedor: q.link ? lojaDoLink(q.link) : q.referencia,
+        });
+    }
+  return out;
+}
+const ONDE = [
+  ['link', 'Com link salvo'],
+  ['fornecedor', 'Só fornecedor ou marca'],
+  ['nada', 'Sem pesquisa'],
+] as const;
+type OndeId = (typeof ONDE)[number][0];
+const ondeId = (q: Pesquisa | undefined): OndeId => (q?.link ? 'link' : q ? 'fornecedor' : 'nada');
+/** Quantos itens do pedido já têm o link salvo */
+function ComLink({ linhas }: { linhas?: LinhaCompra[] }) {
+  const n = linhas?.filter((l) => l.pesquisa?.link).length || 0;
+  if (!linhas?.length || !n) return null;
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800">
+      <Icon name="cart" className="w-3.5 h-3.5" />
+      {n === linhas.length ? (n === 1 ? 'com link salvo' : 'todos com link salvo') : `${n} de ${linhas.length} com link salvo`}
+    </span>
+  );
+}
 function CustoDoItem({ custo, unitario }: { custo?: CustoItem; unitario: number | null }) {
   if (!custo || !unitario) return null;
   const m = (unitario - custo.custo) / unitario;
+  const estimado = custo.compra != null;
   return (
     <span
       className={`block text-xs ${m < 0 ? 'text-red-700 font-bold' : 'text-slate-500'}`}
-      title={custo.fornecedor ? `Fornecedor: ${custo.fornecedor}` : undefined}
+      title={
+        estimado
+          ? `Estimado: compra de ${moeda(custo.compra)}${custo.fornecedor ? ` (${custo.fornecedor})` : ''}, pesquisada${custo.data ? ` ${quandoPesquisou(custo, true)}` : ''}, + 20% de despesas + 6% de imposto`
+          : custo.fornecedor
+            ? `Fornecedor: ${custo.fornecedor}`
+            : undefined
+      }
     >
-      custo {moeda(custo.custo)} · {m < 0 ? 'prejuízo' : 'margem'} {Math.round(m * 1000) / 10}%
+      custo {estimado ? 'est. ' : ''}
+      {moeda(custo.custo)}
+      <span className="block">
+        {m < 0 ? 'prejuízo' : 'margem'} {porcento(Math.abs(m))}
+      </span>
     </span>
   );
 }
 interface Margem {
   comCusto: number;
+  /** quantos dos com custo são estimados pela pesquisa */
+  estimados: number;
   itens: number;
   lucro: number;
   ganho: number;
-}
-function margemDoProcesso(p: Processo, custos: MapaCustos): Margem {
-  let comCusto = 0;
-  let lucro = 0;
-  let ganho = 0;
-  for (const it of p.itens) {
-    const c = custos.get(chaveDoItem(p, it));
-    if (!c || !it.unitario || !it.quantidade) continue;
-    comCusto++;
-    lucro += (it.unitario - c.custo) * it.quantidade;
-    ganho += it.unitario * it.quantidade;
-  }
-  return { comCusto, itens: p.itens.length, lucro: Math.round(lucro * 100) / 100, ganho };
 }
 function MargemDoProcesso({ m }: { m: Margem }) {
   if (!m.comCusto) return <span className="text-slate-400">sem custo</span>;
@@ -3245,7 +3369,7 @@ function MargemDoProcesso({ m }: { m: Margem }) {
     <>
       <span className={m.lucro < 0 ? 'font-bold text-red-700' : 'font-semibold text-emerald-800'}>{moeda(m.lucro)}</span>
       <span className="block text-xs text-slate-500">
-        {m.ganho ? `${Math.round((m.lucro / m.ganho) * 1000) / 10}%` : ''} · {m.comCusto} de {m.itens} itens
+        {m.ganho ? porcento(m.lucro / m.ganho) : ''} · {m.comCusto} de {m.itens} itens
       </span>
     </>
   );
@@ -3539,12 +3663,14 @@ function AResolver({
   r,
   listas,
   central,
+  comprar,
   verPedido,
   marcarVisto,
 }: {
   r: AResolverDados;
   listas: Listas;
   central: Central | null;
+  comprar: ComprasPorPedido;
   verPedido: (id: string) => void;
   marcarVisto: (id: string, sim?: boolean) => void;
 }) {
@@ -3606,9 +3732,10 @@ function AResolver({
                       {s?.prazo ? ` · prazo ${dataBR(s.prazo)}` : ''}
                       {s?.situacao === 'atrasado' && <strong className="text-red-700"> · passou do prazo</strong>}
                     </span>
+                    <ComLink linhas={comprar.get(pd.id)} />
                   </span>
                   <button type="button" onClick={() => verPedido(pd.id)} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
-                    Ver o pedido
+                    Ver o pedido e onde comprar
                   </button>
                 </li>
               );
@@ -3668,6 +3795,8 @@ function Pedidos({
   aberto,
   abrir,
   verItens,
+  comprar,
+  pesquisas,
 }: {
   pedidos: Pedido[];
   central: Central | null;
@@ -3677,6 +3806,8 @@ function Pedidos({
   aberto: string;
   abrir: (id: string) => void;
   verItens: (chave: string) => void;
+  comprar: ComprasPorPedido;
+  pesquisas: PesquisasDaAgil;
 }) {
   const [busca, setBusca] = useState('');
   const [orgao, setOrgao] = useState('');
@@ -3752,8 +3883,10 @@ function Pedidos({
             {' '}
             As notas lidas vão até <strong>{dataBR(central.notasAte)}</strong>: pedido mais novo que isso ainda pode ter nota.
           </>
-        )}
+        )}{' '}
+        <strong className="text-[#0F2053]">Clique na data para abrir o pedido e ver onde comprar cada item.</strong>
       </p>
+      <FonteDasPesquisas p={pesquisas} />
 
       <div className="mt-4 overflow-x-auto rounded-2xl bg-white border border-slate-200">
         <table className="w-full min-w-[66rem] text-sm">
@@ -3815,6 +3948,7 @@ function Pedidos({
                         {pd.documento.tipo} {pd.documento.numero}
                       </strong>
                       <span className="block text-xs text-slate-500">{pd.itens.length === 1 ? '1 item' : `${pd.itens.length} itens`}</span>
+                      <ComLink linhas={comprar.get(pd.id)} />
                     </td>
                     <td className="p-3 tabular-nums whitespace-nowrap">
                       {s?.processos.length
@@ -3865,66 +3999,52 @@ function Pedidos({
                   {abre && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
                       <td colSpan={8} className="px-4 pb-4 pt-1">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="text-left text-slate-500">
-                              <th className="py-1.5 pr-3 font-semibold">Produto</th>
-                              <th className="py-1.5 pr-3 font-semibold text-right">Qtde</th>
-                              <th className="py-1.5 pr-3 font-semibold text-right">Unitário</th>
-                              <th className="py-1.5 font-semibold text-right">Total</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {pd.itens.map((i, k) => (
-                              <tr key={k} className="border-t border-slate-200/70 align-top">
-                                <td className="py-1.5 pr-3">
-                                  <TextoCurto texto={i.descricao} />
-                                  {i.marca && <span className="block text-xs text-slate-500">Marca: {i.marca}</span>}
-                                </td>
-                                <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap">
-                                  {qtd(i.quantidade)} {i.un}
-                                </td>
-                                <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap">{moeda(i.unitario)}</td>
-                                <td className="py-1.5 text-right tabular-nums whitespace-nowrap">{moeda(i.total)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                        <div className="mt-2 grid gap-1 text-sm text-slate-700">
-                          {pd.exigencias.length > 0 && (
-                            <p>
-                              <strong>Na nota:</strong> {pd.exigencias.join(' · ')}
+                        {/* no celular a tabela rola para o lado; o pedido aberto fica na largura da tela */}
+                        <div className="sticky left-4 w-[min(100%,calc(100vw-4rem))]">
+                          <ComprasDoPedido
+                            titulo={`${pd.documento.tipo} ${pd.documento.numero} · ${pd.orgao}`}
+                            itens={pd.itens}
+                            linhas={comprar.get(pd.id) || []}
+                            pesquisas={pesquisas}
+                          />
+                          <div className="mt-2 grid gap-1 text-sm text-slate-700">
+                            {pd.exigencias.length > 0 && (
+                              <p>
+                                <strong>Na nota:</strong> {pd.exigencias.join(' · ')}
+                              </p>
+                            )}
+                            <p className="text-slate-600">
+                              {[
+                                pd.documento.nome,
+                                pd.modalidade,
+                                pd.ata && `Ata ${pd.ata}`,
+                                pd.solicitacao && `Solicitação ${pd.solicitacao}`,
+                                pd.vigencia?.fim && `Vigência até ${dataBR(pd.vigencia.fim)}`,
+                                pd.entrega && `Entrega: ${pd.entrega}`,
+                                pd.prazo?.texto && !pd.prazo.ate && `Prazo: ${pd.prazo.texto}`,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </p>
-                          )}
-                          <p className="text-slate-600">
-                            {[
-                              pd.documento.nome,
-                              pd.modalidade,
-                              pd.ata && `Ata ${pd.ata}`,
-                              pd.solicitacao && `Solicitação ${pd.solicitacao}`,
-                              pd.vigencia?.fim && `Vigência até ${dataBR(pd.vigencia.fim)}`,
-                              pd.entrega && `Entrega: ${pd.entrega}`,
-                              pd.prazo?.texto && !pd.prazo.ate && `Prazo: ${pd.prazo.texto}`,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
-                          {pd.conferir && <p className="text-amber-800 font-semibold">A soma dos itens não bateu com o total do documento: confira no PDF.</p>}
-                          {pd.email && (
-                            <p>
-                              <a
-                                href={`https://mail.google.com/mail/u/0/#all/${pd.email.conversa}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-semibold text-[#0369B3] underline"
-                              >
-                                Abrir o e-mail
-                              </a>{' '}
-                              <span className="text-slate-500">
-                                ({pd.email.assunto} · {pd.email.arquivo})
-                              </span>
-                            </p>
-                          )}
+                            {pd.conferir && (
+                              <p className="text-amber-800 font-semibold">A soma dos itens não bateu com o total do documento: confira no PDF.</p>
+                            )}
+                            {pd.email && (
+                              <p>
+                                <a
+                                  href={`https://mail.google.com/mail/u/0/#all/${pd.email.conversa}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-semibold text-[#0369B3] underline"
+                                >
+                                  Abrir o e-mail
+                                </a>{' '}
+                                <span className="text-slate-500">
+                                  ({pd.email.assunto} · {pd.email.arquivo})
+                                </span>
+                              </p>
+                            )}
+                          </div>
                         </div>
                       </td>
                     </tr>

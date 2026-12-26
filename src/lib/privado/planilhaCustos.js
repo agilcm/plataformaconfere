@@ -1,7 +1,8 @@
-// Planilha de custos no molde da Ágil (uma aba): colunas A–W da exportação da plataforma + cálculo de custo,
-// com as mesmas fórmulas e os parâmetros em Y2–AF2 (despesas 20%, margem 10%, Simples 6%, markup 1).
-// Sai como .xlsx; o Drive converte em Planilha Google ao enviar.
-import { ESTILOS, esc, letra, zipar } from '../xlsx.js';
+// Planilha de custos no molde da Ágil (uma aba): colunas A–X da exportação da plataforma + cálculo de custo, com as
+// mesmas fórmulas, a coluna VALOR GANHO (preenchida depois da disputa) e os parâmetros em Z2–AG2 (despesas 20%, margem
+// 10%, Simples 6%, markup 1). Sai como .xlsx; o Drive converte em Planilha Google ao enviar.
+import { ESTILO_LINK, ESTILOS, esc, letra, relsDosLinks, zipar } from '../xlsx.js';
+import { quandoPesquisou } from './ondeComprar.js';
 
 export const CABECALHO = [
   'Número do lote',
@@ -16,6 +17,7 @@ export const CABECALHO = [
   'Modelo/versão/código',
   'referencia',
   'LANCE MÁXIMO',
+  'VALOR GANHO',
   'QUANT.',
   'VALOR DE COMPRA',
   '20% Despesas adicionais \n(frete, Difal e outras)',
@@ -28,26 +30,27 @@ export const CABECALHO = [
   'custo total',
   'Lucro Item',
 ];
-// Y2:AF2, como na planilha original
+// Z2:AG2, como na planilha original
 const PARAMETROS = ['Despesas adicionais (%)', 20, 'Margem de lucro pretendida (%)', 10, 'Simples Nacional  (%)', 6, 'Markup', 1];
-const LARGURAS = [8, 30, 50, 10, 10, 13, 12, 16, 16, 16, 40, 13, 8, 14, 14, 14, 14, 14, 14, 13, 14, 14, 13];
+const LARGURAS = [8, 30, 50, 10, 10, 13, 12, 16, 16, 16, 40, 13, 13, 8, 14, 14, 14, 14, 14, 14, 13, 14, 14, 13];
+/** Onde ficam os parâmetros (coluna Z) e as colunas a mais (AI em diante; Y e AH vazias). */
+const COL_PARAMETROS = 25;
+const COL_EXTRAS = 34;
 
-/** Fórmulas da linha r (colunas L–W), iguais às da planilha de custos. */
+/** Fórmulas da linha r (colunas L–X), iguais às da planilha de custos. */
 export const formulas = (r) => ({
-  L: `IF(Q${r}>0,Q${r}*1.05,Q${r})`,
-  M: `D${r}`,
-  O: `N${r}*($Z$2/100)`,
-  P: `O${r}+N${r}`,
-  Q: `P${r}/0.84`,
-  R: `Q${r}*6%`,
-  S: `P${r}+R${r}`,
-  T: `Q${r}-P${r}-R${r}`,
-  U: `M${r}*L${r}`,
-  V: `S${r}*M${r}`,
-  W: `U${r}-V${r}`,
+  L: `IF(R${r}>0,R${r}*1.05,R${r})`,
+  N: `D${r}`,
+  P: `O${r}*($AA$2/100)`,
+  Q: `P${r}+O${r}`,
+  R: `Q${r}/0.84`,
+  S: `R${r}*6%`,
+  T: `Q${r}+S${r}`,
+  U: `R${r}-Q${r}-S${r}`,
+  V: `N${r}*L${r}`,
+  W: `T${r}*N${r}`,
+  X: `V${r}-W${r}`,
 });
-
-const MOEDA = new Set(['F', 'L', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W']);
 
 // Estilos da planilha de custos: os de sempre (xlsx.js) + amarelo claro nas células que faltam preencher
 // (8 = texto, 9 = moeda).
@@ -60,6 +63,14 @@ const ESTILOS_CUSTOS = ESTILOS.replace('<fills count="3">', '<fills count="4">')
   );
 const AMARELO = 8;
 const AMARELO_MOEDA = 9;
+
+/** Endereço que o Excel aceita como link: http(s), sem espaço nem aspas, até 2.079 letras. Fora disso, '' (fica só o texto). */
+const enderecoSeguro = (url) => {
+  const u = String(url || '')
+    .trim()
+    .replace(/[\s"<>\\^`{|}]/g, (c) => encodeURIComponent(c));
+  return /^https?:\/\/[^/]/i.test(u) && u.length <= 2079 ? u : '';
+};
 
 /** "Prefeitura Municipal de Rodeiro" → "Rodeiro"; "Câmara Municipal de Ubá" → "Câmara de Ubá" (para o nome do arquivo). */
 export function orgaoCurto(orgao) {
@@ -96,12 +107,13 @@ export function nomePlanilha({ orgao, processo, data, pregao }) {
 
 /**
  * Monta o .xlsx.
- * @param {{ orgao: string, processo: string, data: string, pregao?: string, itens: any[], comContratos?: boolean, destacarVazios?: boolean }} o
+ * @param {{ orgao: string, processo: string, data: string, pregao?: string, idPortal?: string, itens: any[], comContratos?: boolean, destacarVazios?: boolean }} o
  *   itens: { numero, produto, especificacao, descricao, quantidade, unidade, valorTermo,
- *            base?: { marca, referencia, link, compra, arquivo, aba }, contrato?: { valorUnitario, municipio, orgao, data, fornecedor, link } }
+ *            base?: { marca, modelo, referencia, link, compra, compraEhLance, arquivo, aba, data },
+ *            contrato?: { valorUnitario, municipio, orgao, data, fornecedor, link } }
  * @returns {Uint8Array}
  */
-export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens, comContratos = false, destacarVazios = false }) {
+export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', idPortal = '', itens, comContratos = false, destacarVazios = false }) {
   const d = String(data || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   const dataBR = d ? `${d[3]}/${d[2]}/${d[1]}` : String(data || '');
   // marca de referência e código que o termo traz (planilha de custos a partir do termo)
@@ -115,26 +127,40 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens,
   ];
   const colMarcaRef = extras.indexOf('Marca de referência (termo)');
   const colCodigo = extras.indexOf('Código no termo (CATMAT/SIAD)');
-  const colExtra = (i) => letra(33 + i); // AH em diante (AG fica vazia, como a coluna X)
+  const colExtra = (i) => letra(COL_EXTRAS + i);
 
   const linhas = [];
+  const links = [];
   const cel = (ref, conteudo, estilo) => `<c r="${ref}"${estilo != null ? ` s="${estilo}"` : ''}${conteudo}</c>`;
   const texto = (ref, v, estilo) => (v == null || v === '' ? '' : cel(ref, ` t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is>`, estilo));
   const numero = (ref, v, estilo) => (typeof v === 'number' && Number.isFinite(v) ? cel(ref, `><v>${v}</v>`, estilo) : texto(ref, v, estilo));
   const formula = (ref, f, estilo) => cel(ref, `><f>${esc(f)}</f>`, estilo);
+  // link de verdade na célula (não a fórmula HYPERLINK, que no Excel só aceita 255 letras: link de anúncio passa disso)
+  const link = (ref, endereco, mostrar) => {
+    const url = enderecoSeguro(endereco);
+    if (url) links.push({ ref, url });
+    return texto(ref, mostrar || endereco, url ? ESTILO_LINK : undefined);
+  };
   // célula vazia pintada de amarelo: é o que a pessoa preenche (marca, link e valor de compra)
   const aPreencher = (ref, estilo) => (destacarVazios ? `<c r="${ref}" s="${estilo}"/>` : '');
 
+  // linha 1 como na planilha de cotação: ID do portal, processo e pregão, data (é por ela que a central sabe de qual
+  // pregão é a pesquisa; src/lib/privado/ondeComprar.js, identificarAba)
   linhas.push(
     String(pregao || '').trim()
-      ? `<row r="1">${texto('A1', `Pregão: ${pregao}`)}${texto('B1', `Processo: ${processo || 'a confirmar'}`)}${texto('C1', `Data da disputa: ${dataBR || 'a confirmar'}`)}${texto('D1', `Órgão: ${orgao}`)}${
-          destacarVazios ? texto('E1', 'Preencha as células amarelas: Marca, referencia (link do produto) e VALOR DE COMPRA. As contas são automáticas.') : ''
+      ? `<row r="1">${texto('A1', idPortal ? `ID: ${idPortal}` : '')}${texto('B1', orgao ? `Órgão: ${orgao}` : '')}${texto('C1', `Processo: ${processo || 'a confirmar'} · Pregão: ${pregao}`)}${texto('D1', `Data da disputa: ${dataBR || 'a confirmar'}`)}${
+          destacarVazios
+            ? texto(
+                'H1',
+                'Preencha as células amarelas: Marca, referencia (o link do produto) e VALOR DE COMPRA. As contas são automáticas. Depois da disputa, anote o VALOR GANHO.',
+              )
+            : ''
         }</row>`
       : `<row r="1">${texto('A1', `Processo: ${processo}`)}${texto('B1', `Data da disputa: ${dataBR}`)}${texto('C1', `Órgão: ${orgao}`)}</row>`,
   );
   linhas.push(
     `<row r="2">${CABECALHO.map((h, i) => texto(`${letra(i)}2`, h, 1)).join('')}` +
-      PARAMETROS.map((v, i) => numero(`${letra(24 + i)}2`, v, typeof v === 'number' ? 5 : 1)).join('') +
+      PARAMETROS.map((v, i) => numero(`${letra(COL_PARAMETROS + i)}2`, v, typeof v === 'number' ? 5 : 1)).join('') +
       extras.map((h, i) => texto(`${colExtra(i)}2`, h, 1)).join('') +
       '</row>',
   );
@@ -142,7 +168,6 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens,
     const r = k + 3;
     const b = it.base || null;
     const n = Number(String(it.numero).replace(',', '.'));
-    const refTexto = b ? b.referencia || (b.link ? 'Link do produto' : '') : '';
     const fs = formulas(r);
     const c = [
       numero(`A${r}`, Number.isFinite(n) && String(it.numero).trim() !== '' ? n : it.numero),
@@ -154,25 +179,18 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens,
       // lance inicial: um centavo abaixo do valor de referência (quando o termo traz o valor)
       it.lanceInicial && typeof it.valorTermo === 'number' ? formula(`G${r}`, `IF(F${r}>0,F${r}-0.01,"")`, 2) : '',
       b?.marca ? texto(`H${r}`, b.marca) : aPreencher(`H${r}`, AMARELO),
-      b?.link
-        ? formula(`K${r}`, `HYPERLINK("${String(b.link).replace(/"/g, '%22')}","${String(refTexto).replace(/"/g, "'").slice(0, 200)}")`)
-        : refTexto
-          ? texto(`K${r}`, refTexto)
-          : aPreencher(`K${r}`, AMARELO),
-      ...['L', 'M'].map((col) => formula(`${col}${r}`, fs[col], col === 'M' ? 5 : 2)),
-      b?.compra != null ? numero(`N${r}`, b.compra, 2) : destacarVazios ? aPreencher(`N${r}`, AMARELO_MOEDA) : numero(`N${r}`, '', 2),
-      ...['O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W'].map((col) => formula(`${col}${r}`, fs[col], MOEDA.has(col) ? 2 : 5)),
+      texto(`J${r}`, b?.modelo || ''),
+      b?.link ? link(`K${r}`, b.link, b.referencia) : b?.referencia ? texto(`K${r}`, b.referencia) : aPreencher(`K${r}`, AMARELO),
+      formula(`L${r}`, fs.L, 2),
+      formula(`N${r}`, fs.N, 5),
+      // o lance máximo de uma planilha antiga não é valor de compra: fica para preencher
+      b?.compra != null && !b.compraEhLance ? numero(`O${r}`, b.compra, 2) : destacarVazios ? aPreencher(`O${r}`, AMARELO_MOEDA) : numero(`O${r}`, '', 2),
+      ...['P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X'].map((col) => formula(`${col}${r}`, fs[col], 2)),
       texto(
         `${colExtra(0)}${r}`,
-        b
-          ? [b.arquivo, b.aba, /^\d{4}-\d{2}-\d{2}/.test(b.modificado || '') ? b.modificado.slice(0, 10).split('-').reverse().join('/') : '']
-              .filter(Boolean)
-              .join(' · ')
-          : '',
+        b ? [b.arquivo, b.aba, quandoPesquisou({ data: b.data || b.modificado, ate: b.ate || !b.data })].filter(Boolean).join(' · ') : '',
       ),
     ];
-    if (colMarcaRef >= 0) c.push(texto(`${colExtra(colMarcaRef)}${r}`, it.marcaRef || ''));
-    if (colCodigo >= 0) c.push(texto(`${colExtra(colCodigo)}${r}`, it.codigo || ''));
     if (comContratos) {
       const ct = it.contrato || null;
       const dataC = ct?.data ? ct.data.split('-').reverse().join('/') : '';
@@ -180,24 +198,28 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens,
         numero(`${colExtra(1)}${r}`, ct?.valorUnitario ?? '', 2),
         texto(`${colExtra(2)}${r}`, ct ? [ct.municipio, ct.orgao, dataC].filter(Boolean).join(' · ') : ''),
         texto(`${colExtra(3)}${r}`, ct?.fornecedor || ''),
-        ct?.link ? formula(`${colExtra(4)}${r}`, `HYPERLINK("${ct.link}","Ver no PNCP")`) : '',
+        ct?.link ? link(`${colExtra(4)}${r}`, ct.link, 'Ver no PNCP') : '',
       );
     }
+    if (colMarcaRef >= 0) c.push(texto(`${colExtra(colMarcaRef)}${r}`, it.marcaRef || ''));
+    if (colCodigo >= 0) c.push(texto(`${colExtra(colCodigo)}${r}`, it.codigo || ''));
     linhas.push(`<row r="${r}">${c.join('')}</row>`);
   });
 
   const larguras = [
     ...LARGURAS.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`),
-    `<col min="25" max="32" width="14" customWidth="1"/>`,
-    ...extras.map((_, i) => `<col min="${34 + i}" max="${34 + i}" width="${i === 0 ? 40 : 22}" customWidth="1"/>`),
+    `<col min="${COL_PARAMETROS + 1}" max="${COL_PARAMETROS + PARAMETROS.length}" width="14" customWidth="1"/>`,
+    ...extras.map((_, i) => `<col min="${COL_EXTRAS + 1 + i}" max="${COL_EXTRAS + 1 + i}" width="${i === 0 ? 40 : 22}" customWidth="1"/>`),
   ];
   const ns = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const aba = 'Cotação';
   const sheet =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${ns}">` +
     '<sheetViews><sheetView workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
-    `<cols>${larguras.join('')}</cols><sheetData>${linhas.join('')}</sheetData></worksheet>`;
+    `<cols>${larguras.join('')}</cols><sheetData>${linhas.join('')}</sheetData>` +
+    (links.length ? `<hyperlinks>${links.map((l, i) => `<hyperlink ref="${l.ref}" r:id="rId${i + 1}"/>`).join('')}</hyperlinks>` : '') +
+    '</worksheet>';
   return zipar([
     {
       nome: '[Content_Types].xml',
@@ -222,5 +244,6 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens,
     },
     { nome: 'xl/styles.xml', dados: ESTILOS_CUSTOS },
     { nome: 'xl/worksheets/sheet1.xml', dados: sheet },
+    ...(links.length ? [{ nome: 'xl/worksheets/_rels/sheet1.xml.rels', dados: relsDosLinks(links) }] : []),
   ]);
 }

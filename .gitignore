@@ -14,3 +14,6 @@ public/docpref/leitura.json
 clientes-cache.json
 public/prospeccao/
 cnpj-problematico.bin
+
+# planilhas particulares baixadas na raiz (nunca publicar)
+/*.xlsx

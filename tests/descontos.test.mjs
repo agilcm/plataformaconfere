@@ -7,6 +7,7 @@ import {
   filtrar,
   linhasDeEditais,
   linhasDeItens,
+  lucroPrevisto,
   porCategoria,
   porcento,
   porOrgao,
@@ -54,6 +55,35 @@ test('desconto e porcentagem', () => {
   assert.equal(desconto(100, null), null);
   assert.equal(porcento(0.4016), '40,2%');
   assert.equal(porcento(null), '—');
+});
+
+test('lucro previsto: só nos itens com custo, e o relatório diz em quantos', () => {
+  const vila = processos[0].chave;
+  // caneta: compra de 1,00 → custo 1,32 (20% de despesas e 6% de 2,00); HD com custo digitado acima do preço
+  const custos = new Map([
+    [`${vila}|1`, { custo: 1.32, compra: 1 }],
+    [`${vila}|2`, { custo: 360 }],
+  ]);
+  assert.deepEqual(lucroPrevisto(processos[0], custos), { comCusto: 2, estimados: 1, itens: 2, lucro: 48, ganho: 900 });
+  assert.deepEqual(lucroPrevisto(processos[0], null), { comCusto: 0, estimados: 0, itens: 2, lucro: 0, ganho: 0 });
+  const linhas = linhasDeEditais(processos, custos);
+  const vilaOrgao = porOrgao(linhas).find((o) => o.orgao === 'Prefeitura Municipal de Vila Teste');
+  assert.deepEqual([vilaOrgao.lucro, vilaOrgao.margem, vilaOrgao.comCusto, vilaOrgao.itens], [48, 0.0533, 2, 2]);
+  const camara = porOrgao(linhas).find((o) => o.tipo === 'camara');
+  assert.deepEqual([camara.lucro, camara.margem, camara.comCusto], [null, null, 0], 'sem custo não vira lucro zero');
+  const t = totais(linhas);
+  assert.deepEqual([t.lucro, t.margem, t.comCusto], [48, 0.0533, 2]);
+  const itens = linhasDeItens(processos, custos);
+  assert.deepEqual(
+    itens.map((i) => [i.custo, i.lucro, i.margem]),
+    [
+      [1.32, 68, 0.34],
+      [360, -20, -0.0286],
+    ],
+  );
+  const papelaria = porCategoria(itens).find((c) => c.nome === 'Papelaria e escritório');
+  assert.deepEqual([papelaria.lucro, papelaria.margem, papelaria.itens], [68, 0.34, 1]);
+  assert.equal(totais(linhasDeEditais(processos)).lucro, null, 'sem a lista de custos, nada muda');
 });
 
 test('tipo do órgão', () => {

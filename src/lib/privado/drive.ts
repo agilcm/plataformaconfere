@@ -118,12 +118,15 @@ export async function obter(id: string): Promise<ArquivoDrive> {
   return r.json();
 }
 
-export async function listarFilhos(pastaId: string): Promise<ArquivoDrive[]> {
+export const listarFilhos = (pastaId: string) => procurarArquivos(`'${pastaId}' in parents`);
+
+/** Arquivos que a conta enxerga (inclusive os compartilhados com ela) para uma consulta do Drive. */
+export async function procurarArquivos(consulta: string): Promise<ArquivoDrive[]> {
   const out: ArquivoDrive[] = [];
   let pageToken = '';
   do {
     const p = new URLSearchParams({
-      q: `'${pastaId}' in parents and trashed = false`,
+      q: `(${consulta}) and trashed = false`,
       fields: `nextPageToken,files(${CAMPOS})`,
       pageSize: '1000',
       supportsAllDrives: 'true',

@@ -81,8 +81,10 @@ const relacoes = (xml) => {
 function lerAba(xml, relsXml, compart) {
   const linhas = [];
   const links = {};
-  for (const m of xml.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
+  // linha vazia vem autofechada (<row r="5" .../>): sem tratar, ela engolia a linha seguinte e deslocava os dados
+  for (const m of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
     const r = Number(m[1].match(/\br="(\d+)"/)?.[1]) || linhas.length + 1;
+    if (m[2] == null) continue;
     const linha = [];
     for (const c of m[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const attrs = c[1];

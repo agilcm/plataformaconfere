@@ -1,43 +1,44 @@
 // Planilha de custos (/privado/#planilha-de-custos): importa o termo de referência (PDF, Word ou Excel), mostra os
-// itens para conferir e gera a planilha de custos no molde da Ágil (link do produto, valor de compra e as contas),
-// com o número do pregão no nome. O que já foi pesquisado (planilhas de cotação da pasta) entra sozinho, pela
-// pesquisa mais recente. A planilha vai para o Google Drive (PLANILHAS PARA LICITAÇÕES › cloud, pelo login Google
-// de quem tem acesso à pasta) ou sai em Excel; o que falta preencher sai em amarelo. O termo é lido no navegador.
+// itens para conferir e gera a planilha de cotação no molde da Ágil (link do produto, valor de compra e as contas),
+// com o número do pregão no nome. O que já foi pesquisado entra sozinho, pela pesquisa mais recente, com o login do
+// Privado (OndeComprar.tsx, usePesquisas); com o Google conectado, entra também o que mudou nas planilhas depois da
+// lista publicada. A planilha vai para o Google Drive (PLANILHAS PARA LICITAÇÕES › cloud, pelo login Google de quem tem
+// acesso à pasta) ou sai em Excel; o que falta preencher sai em amarelo. O termo é lido no navegador. Quando o pregão é
+// ganho e o pedido chega, o link salvo aparece no pedido, em Licitações Ágil.
 // O trabalho em andamento fica guardado na aba (sessionStorage): dá para abrir outra área e voltar.
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Container, Icon } from '../components/ui.tsx';
 import { PASTA_COTACOES_NOME, PASTA_PLANILHAS_ID } from '../data/privadoConfig.ts';
-import { indexar, pesquisaRecente } from '../lib/privado/baseCustos.js';
-import { carregarBase, type Cotacao } from '../lib/privado/cotacao.ts';
+import { ROUTES } from '../lib/routes.ts';
+import type { Pesquisa } from '../lib/privado/cotacao.ts';
 import { conectado, enviarComoPlanilhaGoogle, pastaFilha } from '../lib/privado/drive.ts';
 import { garantirGoogle } from '../lib/privado/googleLogin.ts';
 import { lerTermo, type DadosPregao, type ItemTermo } from '../lib/privado/lerTermo.ts';
+import { buscaDoProduto, contaDaCompra, indexarPesquisas, lojaDoLink, pesquisaDoItem, quandoPesquisou } from '../lib/privado/ondeComprar.js';
 import { criarPlanilhaCustos, nomePlanilha } from '../lib/privado/planilhaCustos.js';
+import { dataBR } from '../lib/privado/relatorios.js';
 import { avisosDosItens, numBr } from '../lib/privado/termoItens.js';
-
-/** Cotação já pesquisada, com o critério da escolha ("mesma descrição"...) */
-type Pesquisa = Cotacao & { criterio?: string };
+import { usePesquisas } from './OndeComprar.tsx';
 
 interface Linha extends ItemTermo {
   id: number;
   /** pesquisa que entra na planilha (link, marca e valor de compra) */
   base: Pesquisa | null;
-  /** pesquisa parecida, para a pessoa decidir */
-  sugestao: Pesquisa | null;
+  /** a pesquisa é da mesma descrição (senão, de uma quase igual ou da que a pessoa escolheu) */
+  igual?: boolean;
+  /** outras pesquisas do mesmo item ou de um parecido, para a pessoa decidir */
+  parecidas: Pesquisa[];
+  /** a pessoa escolheu ("usar este", "não usar"): a busca automática não mexe mais */
+  decidido?: boolean;
 }
 
-type Filtro = 'todos' | 'falta' | 'pesquisado' | 'parecido' | 'semqtd';
-type Campo = keyof DadosPregao;
-interface Resumo {
-  planilhas: number;
-  usados: number;
-  parecidos: number;
-}
+type Filtro = 'todos' | 'falta' | 'pesquisado' | 'parecido' | 'lucro' | 'semqtd';
+type Dados = DadosPregao & { idPortal: string };
+type Campo = keyof Dados;
 
 const moeda = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
 const numTexto = (v: number | null | undefined) => (v == null ? '' : v.toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
 const valorTexto = (v: number | null | undefined) => (v == null ? '' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }));
-const dataBr = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso || '') ? iso.slice(0, 10).split('-').reverse().join('/') : '');
 const botao = 'inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 const primario = `${botao} bg-[#0478CA] hover:bg-[#03609F] text-white`;
 const secundario = `${botao} border-2 border-slate-200 bg-white text-[#0F2053] hover:border-[#0478CA]`;
@@ -46,57 +47,36 @@ const campo = 'w-full px-3 py-2 rounded-lg border-2 border-slate-200 focus:borde
 // célula da tabela com cara de texto: a borda aparece ao passar o mouse e ao editar
 const celula =
   'w-full px-2 py-1 rounded-md border border-transparent hover:border-slate-200 focus:border-[#0478CA] focus:bg-white outline-none text-sm bg-transparent';
-const VAZIO: DadosPregao = { orgao: '', pregao: '', processo: '', data: '' };
+const VAZIO: Dados = { orgao: '', pregao: '', processo: '', data: '', idPortal: '' };
 const GUARDA = 'agilcm:planilha-de-custos';
 
-/** Nome curto do produto (antes do primeiro " - " ou ":"), para procurar no que já foi pesquisado. */
-const nomeCurto = (d: string) => d.split(/\s[-–—]\s|:\s/)[0].slice(0, 80);
-
 let proximoId = 1;
-const comId = (it: ItemTermo): Linha => ({ ...it, id: proximoId++, base: null, sugestao: null });
-const situacao = (it: Linha): 'pesquisado' | 'parecido' | 'falta' => (it.base ? 'pesquisado' : it.sugestao ? 'parecido' : 'falta');
+const comId = (it: ItemTermo): Linha => ({ ...it, id: proximoId++, base: null, parecidas: [] });
+const situacao = (it: Linha): 'pesquisado' | 'parecido' | 'falta' => (it.base ? 'pesquisado' : it.parecidas.length ? 'parecido' : 'falta');
+/** Planilha de itens exportada do portal ("123456_1700000000.xlsx"): o número da frente é o ID do pregão lá */
+const idDoArquivo = (nome: string) => nome.match(/^(\d{5,6})_\d{9,}/)?.[1] || '';
+/** Pesquisa de mais de seis meses: o link ajuda, mas o preço deve ter mudado */
+const antiga = (q: Pesquisa) => !!q.data && Date.now() - Date.parse(q.data) > 183 * 864e5;
+const conferir = (q: Pesquisa) => (antiga(q) ? 'pesquisa antiga: confira o preço' : q.ate ? 'a planilha não diz a data: confira o preço' : '');
+/** Vendendo pelo valor de referência, quanto sobra com a compra pesquisada (20% de despesas e 6% de imposto) */
+const margemNaReferencia = (it: Linha) => contaDaCompra(it.valorUnit, it.base?.compra)?.margem ?? null;
 
-// O que já foi pesquisado: as planilhas de cotação da pasta, lidas uma vez e guardadas nesta aba por 15 minutos
-// (são uns 10 termos por semana: o próximo termo não relê a pasta inteira).
-let baseLida: { quando: number; idx: any[]; planilhas: number } | null = null;
-async function obterBase(progresso: (etapa: string) => void) {
-  if (baseLida && Date.now() - baseLida.quando < 15 * 60_000) return baseLida;
-  const b = await carregarBase(PASTA_PLANILHAS_ID, (etapa, feito, total) => progresso(total ? `${etapa} (${feito} de ${total})` : etapa));
-  baseLida = { quando: Date.now(), idx: indexar(b.itens), planilhas: b.planilhas };
-  return baseLida;
-}
-
-/** A pesquisa mais recente de cada item (as que batem entram na planilha; as parecidas ficam para decidir). */
-function comPesquisas(lista: Linha[], b: { idx: any[]; planilhas: number }) {
-  let usados = 0;
-  let parecidos = 0;
-  const nova = lista.map((it) => {
-    const r = pesquisaRecente(
-      {
-        numero: it.numero,
-        produto: nomeCurto(it.descricao),
-        especificacao: it.descricao,
-        descricao: it.descricao,
-        unidade: it.unidade,
-        quantidade: it.quantidade,
-        valorTermo: it.valorUnit,
-      },
-      b.idx,
-    ) as { melhor: Pesquisa | null; confiavel: boolean; alternativas: Pesquisa[] };
-    const usar = r.confiavel ? r.melhor : null;
-    const sugestao = usar ? null : r.melhor || r.alternativas[0] || null;
-    if (usar) usados++;
-    else if (sugestao) parecidos++;
-    return { ...it, base: usar, sugestao };
+/** A pesquisa mais recente de cada item: a mesma descrição entra na planilha, a parecida fica para a pessoa decidir. */
+const comPesquisas = (lista: Linha[], indice: any[]): Linha[] =>
+  lista.map((it) => {
+    if (it.decidido) return it;
+    const r = pesquisaDoItem(it.descricao, indice, it.unidade) as { usar: Pesquisa | null; igual: boolean; parecidas: Pesquisa[] };
+    return { ...it, base: r.usar, igual: r.igual, parecidas: r.parecidas };
   });
-  return { nova, resumo: { planilhas: b.planilhas, usados, parecidos } };
-}
 
 /** Trabalho guardado na aba (volta quando a pessoa abre outra área e retorna). */
 function guardado(): any {
   try {
     const g = JSON.parse(sessionStorage.getItem(GUARDA) || 'null');
-    if (g?.itens?.length) proximoId = Math.max(proximoId, ...g.itens.map((i: Linha) => i.id + 1));
+    if (g?.itens?.length) {
+      proximoId = Math.max(proximoId, ...g.itens.map((i: Linha) => i.id + 1));
+      g.itens = g.itens.map((i: Linha) => ({ ...i, parecidas: i.parecidas || [] }));
+    }
     return g;
   } catch {
     return null;
@@ -112,13 +92,17 @@ export default function PlanilhaCustosArea() {
   const [lido, setLido] = useState<{ origem: string; onde: string; achados: number } | null>(g?.lido || null);
   const [avisosLeitura, setAvisosLeitura] = useState<string[]>(g?.avisosLeitura || []);
   const [itens, setItens] = useState<Linha[]>(g?.itens || []);
-  const [dados, setDados] = useState<DadosPregao>(g?.dados || VAZIO);
+  const [dados, setDados] = useState<Dados>({ ...VAZIO, ...g?.dados });
   const [doTermo, setDoTermo] = useState<Partial<Record<Campo, boolean>>>(g?.doTermo || {});
   const [nomeLivre, setNomeLivre] = useState<string | null>(g?.nomeLivre ?? null);
   const [editandoNome, setEditandoNome] = useState(false);
   const [arrastando, setArrastando] = useState(false);
   const [ocupado, setOcupado] = useState('');
-  const [base, setBase] = useState<Resumo | null>(g?.base || null);
+  const pesquisas = usePesquisas();
+  const temPesquisas = pesquisas.pronto && pesquisas.abas.length > 0;
+  // a leitura do termo demora: na hora de procurar, vale a lista que já tiver aberto enquanto isso
+  const agora = useRef({ pesquisas, temPesquisas });
+  agora.current = { pesquisas, temPesquisas };
   const [criado, setCriado] = useState<{ nome: string; link: string } | null>(g?.criado || null);
   const [aviso, setAviso] = useState('');
   const [filtro, setFiltro] = useState<Filtro>('todos');
@@ -135,13 +119,21 @@ export default function PlanilhaCustosArea() {
       pesquisado: itens.filter((i) => situacao(i) === 'pesquisado').length,
       parecido: itens.filter((i) => situacao(i) === 'parecido').length,
       falta: itens.filter((i) => situacao(i) === 'falta').length,
+      lucro: itens.filter((i) => (margemNaReferencia(i) ?? -1) >= 0.1).length,
       semqtd: itens.filter((i) => i.quantidade == null).length,
+      link: itens.filter((i) => i.base?.link).length,
+      valor: itens.filter((i) => i.base?.compra != null).length,
     }),
     [itens],
   );
   const visiveis = useMemo(
-    () => itens.filter((i) => filtro === 'todos' || (filtro === 'semqtd' ? i.quantidade == null : base && situacao(i) === filtro)),
-    [itens, filtro, base],
+    () =>
+      itens.filter(
+        (i) =>
+          filtro === 'todos' ||
+          (filtro === 'semqtd' ? i.quantidade == null : filtro === 'lucro' ? (margemNaReferencia(i) ?? -1) >= 0.1 : temPesquisas && situacao(i) === filtro),
+      ),
+    [itens, filtro, temPesquisas],
   );
   const etapa = criado ? 3 : itens.length ? 2 : 1;
 
@@ -149,11 +141,11 @@ export default function PlanilhaCustosArea() {
   useEffect(() => {
     try {
       if (!itens.length && !arquivo) sessionStorage.removeItem(GUARDA);
-      else sessionStorage.setItem(GUARDA, JSON.stringify({ arquivo, lido, avisosLeitura, itens, dados, doTermo, nomeLivre, base, criado }));
+      else sessionStorage.setItem(GUARDA, JSON.stringify({ arquivo, lido, avisosLeitura, itens, dados, doTermo, nomeLivre, criado }));
     } catch {
       /* sem espaço na aba: segue sem guardar */
     }
-  }, [arquivo, lido, avisosLeitura, itens, dados, doTermo, nomeLivre, base, criado]);
+  }, [arquivo, lido, avisosLeitura, itens, dados, doTermo, nomeLivre, criado]);
   useEffect(() => {
     if (!itens.length || criado) return;
     const avisar = (e: BeforeUnloadEvent) => {
@@ -164,57 +156,41 @@ export default function PlanilhaCustosArea() {
     return () => window.removeEventListener('beforeunload', avisar);
   }, [itens.length, criado]);
 
-  /** Procura o que já foi pesquisado para a lista e devolve a lista com as pesquisas (as edições feitas enquanto lia ficam). */
-  const puxarPesquisas = async (lista: Linha[]): Promise<Linha[]> => {
-    if (!lista.length) return lista;
-    if (!conectado()) {
-      setOcupado('Entrando no Google');
-      await garantirGoogle();
-    }
-    setOcupado('Procurando o que você já pesquisou');
-    const b = await obterBase(setOcupado);
-    const { nova, resumo } = comPesquisas(lista, b);
-    const porId = new Map(nova.map((n) => [n.id, n]));
-    setItens((xs) => xs.map((x) => (porId.has(x.id) ? { ...x, base: porId.get(x.id)!.base, sugestao: porId.get(x.id)!.sugestao } : x)));
-    setBase(resumo);
-    return nova;
-  };
+  // a lista do que já foi pesquisado abriu, ou mudou (leu o Drive): procura de novo nos itens que a pessoa não decidiu
+  useEffect(() => {
+    if (temPesquisas) setItens((xs) => (xs.length ? comPesquisas(xs, pesquisas.indice()) : xs));
+  }, [temPesquisas, pesquisas.indice]);
+
+  /** Lê no Google o que mudou nas planilhas e devolve a lista com as pesquisas em dia. */
+  const lerDoGoogle = async (lista: Linha[]): Promise<Linha[]> => comPesquisas(lista, indexarPesquisas(await pesquisas.atualizar()));
 
   const importar = async (f: File) => {
     setErro('');
     setAviso('');
     setCriado(null);
-    setBase(null);
     setFiltro('todos');
     setArquivo(f.name);
     setLendo('Abrindo o arquivo');
     try {
       const r = await lerTermo(f, setLendo);
       const lista = r.itens.map(comId);
-      setItens(lista);
+      setItens(agora.current.temPesquisas ? comPesquisas(lista, agora.current.pesquisas.indice()) : lista);
       setAvisosLeitura(r.avisos.filter((a) => /escaneado/.test(a)));
       setLido({ origem: r.origem, onde: r.onde, achados: r.itens.length });
       // o que veio do termo preenche o que ainda está vazio (e fica marcado "do termo" para conferir)
       const veio: Partial<Record<Campo, boolean>> = {};
       const novos = { ...dados };
+      const achados: Dados = { ...r.dados, idPortal: idDoArquivo(f.name) };
       for (const k of Object.keys(VAZIO) as Campo[])
-        if (!novos[k] && r.dados[k]) {
-          novos[k] = r.dados[k];
+        if (!novos[k] && achados[k]) {
+          novos[k] = achados[k];
           veio[k] = true;
         }
       setDados(novos);
       setDoTermo(veio);
       setLendo('');
-      // Google já conectado nesta aba: puxa sozinho o que você já pesquisou (sem abrir janela de login)
-      if (lista.length && conectado()) {
-        try {
-          await puxarPesquisas(lista);
-        } catch {
-          /* segue sem: o botão "Ver agora o que já pesquisei" tenta de novo */
-        } finally {
-          setOcupado('');
-        }
-      }
+      // Google já conectado nesta aba: lê também o que mudou nas planilhas desde a última leitura (sem janela de login)
+      if (lista.length && conectado()) agora.current.pesquisas.atualizar().catch(() => {});
     } catch (e) {
       setErro((e as Error).message || 'Não consegui ler o arquivo.');
       setItens([]);
@@ -234,7 +210,6 @@ export default function PlanilhaCustosArea() {
     setNomeLivre(null);
     setEditandoNome(false);
     setCriado(null);
-    setBase(null);
     setErro('');
     setAviso('');
     setFiltro('todos');
@@ -320,11 +295,12 @@ export default function PlanilhaCustosArea() {
   const baixarExcel = async () => {
     if (!pronto()) return;
     let lista = itens;
-    if (!base && conectado()) {
+    if (conectado()) {
+      setOcupado('Conferindo o que mudou nas suas planilhas');
       try {
-        lista = await puxarPesquisas(itens);
+        lista = await lerDoGoogle(itens);
       } catch {
-        /* sem as pesquisas: a planilha sai só com o termo */
+        /* segue com o que já tinha sido lido */
       } finally {
         setOcupado('');
       }
@@ -348,14 +324,13 @@ export default function PlanilhaCustosArea() {
     setOcupado('Entrando no Google');
     try {
       await garantirGoogle();
-      // ainda não puxou o que já foi pesquisado: puxa agora, no mesmo clique
+      // o que foi pesquisado depois da última leitura entra agora, no mesmo clique
+      setOcupado('Conferindo o que mudou nas suas planilhas');
       let lista = itens;
-      if (!base) {
-        try {
-          lista = await puxarPesquisas(itens);
-        } catch {
-          /* sem as pesquisas: a planilha sai só com o termo */
-        }
+      try {
+        lista = await lerDoGoogle(itens);
+      } catch {
+        /* segue com o que já tinha sido lido */
       }
       setOcupado(`Abrindo a pasta "${PASTA_COTACOES_NOME}"`);
       const pasta = await pastaFilha(PASTA_COTACOES_NOME, PASTA_PLANILHAS_ID);
@@ -369,6 +344,7 @@ export default function PlanilhaCustosArea() {
           agilcm_tipo: 'planilha-de-custos',
           agilcm_pregao: dados.pregao.trim().slice(0, 30),
           agilcm_processo: dados.processo.trim().slice(0, 30),
+          agilcm_id: dados.idPortal.trim(),
           agilcm_orgao: dados.orgao.trim().slice(0, 90),
         },
         descricao: `Planilha de custos do Pregão ${dados.pregao.trim()}${dados.orgao ? ` · ${dados.orgao.trim()}` : ''}, gerada no site a partir do termo de referência.`,
@@ -382,22 +358,25 @@ export default function PlanilhaCustosArea() {
     }
   };
 
-  const puxarAgora = async () => {
-    setErro('');
-    try {
-      await puxarPesquisas(itens);
-    } catch (e) {
-      setErro(`Não consegui ler o que você já pesquisou: ${(e as Error).message}`);
-    } finally {
-      setOcupado('');
-    }
+  const usar = (id: number, q: Pesquisa) =>
+    setItens((xs) =>
+      xs.map((x) =>
+        x.id === id ? { ...x, base: q, igual: false, decidido: true, parecidas: [...(x.base ? [x.base] : []), ...x.parecidas.filter((y) => y !== q)] } : x,
+      ),
+    );
+  const naoUsar = (id: number) =>
+    setItens((xs) => xs.map((x) => (x.id === id && x.base ? { ...x, base: null, igual: false, decidido: true, parecidas: [x.base, ...x.parecidas] } : x)));
+  /** Corrigiu (ou digitou) a descrição: procura de novo só naquele item */
+  const procurarDeNovo = (id: number) => {
+    if (temPesquisas) setItens((xs) => xs.map((x) => (x.id === id ? comPesquisas([x], pesquisas.indice())[0] : x)));
   };
 
   const filtros: [Filtro, string, number, boolean][] = [
     ['todos', 'Todos', contagem.todos, true],
-    ['falta', 'Falta pesquisar', contagem.falta, !!base],
-    ['pesquisado', 'Já pesquisados', contagem.pesquisado, !!base],
-    ['parecido', 'Parecidos', contagem.parecido, !!base && contagem.parecido > 0],
+    ['falta', 'Falta pesquisar', contagem.falta, temPesquisas],
+    ['pesquisado', 'Já pesquisados', contagem.pesquisado, temPesquisas],
+    ['lucro', 'Dão 10% ou mais na referência', contagem.lucro, contagem.lucro > 0],
+    ['parecido', 'Parecidos', contagem.parecido, temPesquisas && contagem.parecido > 0],
     ['semqtd', 'Sem quantidade', contagem.semqtd, contagem.semqtd > 0],
   ];
 
@@ -519,7 +498,16 @@ export default function PlanilhaCustosArea() {
             <Rotulo texto="Data da disputa" doTermo={doTermo.data}>
               <input type="date" className={campo} value={dados.data} onChange={(e) => mudarDado('data', e.target.value)} />
             </Rotulo>
-            <div className="sm:col-span-2 lg:col-span-3 text-[15px] text-slate-700 self-end pb-2">
+            <Rotulo texto="ID no portal (se tiver)" doTermo={doTermo.idPortal}>
+              <input
+                className={campo}
+                inputMode="numeric"
+                value={dados.idPortal}
+                onChange={(e) => mudarDado('idPortal', e.target.value.replace(/\D/g, '').slice(0, 8))}
+                placeholder="123456"
+              />
+            </Rotulo>
+            <div className="sm:col-span-2 text-[15px] text-slate-700 self-end pb-2">
               {editandoNome ? (
                 <label className="block text-sm font-bold text-slate-700">
                   Nome da planilha
@@ -574,46 +562,58 @@ export default function PlanilhaCustosArea() {
             </div>
 
             {/* o que já foi pesquisado */}
-            {ocupado && !criado ? (
+            {pesquisas.ocupado || !pesquisas.pronto ? (
               <p className="mt-3 p-3 rounded-xl bg-sky-50 border border-sky-200 text-sm text-slate-700 animate-pulse" aria-live="polite">
-                {ocupado}…
+                {pesquisas.ocupado || 'Abrindo o que você já pesquisou'}…
               </p>
-            ) : base ? (
-              <p className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900" aria-live="polite">
-                <Icon name="check" className="inline w-4 h-4 -mt-0.5 mr-1" />
-                {base.usados ? (
-                  <>
-                    <strong>
-                      {base.usados.toLocaleString('pt-BR')} de {itens.length.toLocaleString('pt-BR')}
-                    </strong>{' '}
-                    {itens.length === 1 ? 'item' : 'itens'} {base.usados === 1 ? 'já vai' : 'já vão'} com link, marca e valor de compra do que você pesquisou (a
-                    pesquisa mais recente, nas suas {base.planilhas.toLocaleString('pt-BR')} planilhas de cotação).
-                    {contagem.falta > 0 && (
-                      <>
-                        {' '}
-                        {contagem.falta === 1 ? 'Falta' : 'Faltam'} <strong>{contagem.falta.toLocaleString('pt-BR')}</strong>: na planilha,{' '}
-                        {contagem.falta === 1 ? 'fica' : 'ficam'} em amarelo.
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    Nenhum destes itens aparece nas suas {base.planilhas.toLocaleString('pt-BR')} planilhas de cotação: na planilha, todos ficam em amarelo para
-                    pesquisar.
-                  </>
-                )}
-              </p>
+            ) : temPesquisas ? (
+              <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900" aria-live="polite">
+                <p>
+                  <Icon name="check" className="inline w-4 h-4 -mt-0.5 mr-1" />
+                  {contagem.pesquisado ? (
+                    <>
+                      <strong>
+                        {contagem.pesquisado.toLocaleString('pt-BR')} de {itens.length.toLocaleString('pt-BR')}
+                      </strong>{' '}
+                      {itens.length === 1 ? 'item' : 'itens'} {contagem.pesquisado === 1 ? 'já vai preenchido' : 'já vão preenchidos'} com o que você pesquisou
+                      antes: {contagem.link.toLocaleString('pt-BR')} com link e {contagem.valor.toLocaleString('pt-BR')} com valor de compra.
+                    </>
+                  ) : (
+                    <>Nenhum destes itens é igual ao que você já pesquisou.</>
+                  )}
+                  {contagem.parecido > 0 && (
+                    <>
+                      {' '}
+                      <strong>{contagem.parecido.toLocaleString('pt-BR')}</strong> {contagem.parecido === 1 ? 'tem um parecido' : 'têm um parecido'}: clique em
+                      “usar este” se servir.
+                    </>
+                  )}
+                  {contagem.falta + contagem.parecido > 0 && <> O que faltar sai em amarelo na planilha.</>}
+                </p>
+                <p className="mt-1 text-[13px] text-emerald-800">
+                  Procurei em {pesquisas.abas.length.toLocaleString('pt-BR')} pregões que você já pesquisou
+                  {pesquisas.lidasEm && ` (planilhas lidas em ${dataBR(pesquisas.lidasEm, true)})`}.{' '}
+                  <button type="button" onClick={() => pesquisas.atualizar(true).catch(() => {})} className="font-bold underline cursor-pointer">
+                    Ler agora o que mudou
+                  </button>
+                </p>
+              </div>
             ) : (
               <div className="mt-3 p-3 rounded-xl bg-sky-50 border border-sky-200 text-sm text-slate-700 flex flex-wrap items-center gap-3 justify-between">
                 <p>
                   <strong>Já pesquisou algum destes itens?</strong> O site procura nas suas planilhas de cotação e já preenche link, marca e valor de compra.
                   Isso acontece sozinho quando você cria a planilha.
                 </p>
-                <button type="button" onClick={puxarAgora} disabled={!!ocupado} className={`${secundario} text-sm py-2 shrink-0`}>
+                <button type="button" onClick={() => pesquisas.atualizar(true).catch(() => {})} className={`${secundario} text-sm py-2 shrink-0`}>
                   <Icon name="search" className="w-4 h-4" />
                   Ver agora o que já pesquisei
                 </button>
               </div>
+            )}
+            {pesquisas.erro && !pesquisas.ocupado && (
+              <p role="alert" className="mt-2 text-sm text-red-700">
+                Não consegui ler as planilhas no Google: {pesquisas.erro}
+              </p>
             )}
             {avisos.length > 0 && (
               <ul className="mt-3 space-y-1">
@@ -649,7 +649,7 @@ export default function PlanilhaCustosArea() {
               <table className="w-full min-w-[1000px] text-sm border-collapse">
                 <thead>
                   <tr className="text-left text-slate-600 border-b-2 border-slate-200">
-                    {base && <th className="py-2 pr-2 w-28">Situação</th>}
+                    {temPesquisas && <th className="py-2 pr-2 w-28">Situação</th>}
                     {lotes > 0 && <th className="py-2 pr-2 w-14">Lote</th>}
                     <th className="py-2 pr-2 w-14">Item</th>
                     <th className="py-2 pr-2">Descrição</th>
@@ -666,7 +666,7 @@ export default function PlanilhaCustosArea() {
                 <tbody>
                   {visiveis.map((it) => (
                     <tr key={it.id} className="border-b border-slate-100 align-top hover:bg-slate-50/60">
-                      {base && (
+                      {temPesquisas && (
                         <td className="py-2 pr-2">
                           <Situacao s={situacao(it)} />
                         </td>
@@ -692,47 +692,14 @@ export default function PlanilhaCustosArea() {
                       <td className="py-1 pr-2">
                         <textarea
                           aria-label={`Descrição do item ${it.numero}`}
-                          className={`${celula} resize-y min-h-[2.4rem] leading-snug`}
-                          rows={it.descricao.length > 220 ? 4 : it.descricao.length > 110 ? 3 : 2}
+                          className={`${celula} resize-y min-h-[1.9rem] leading-snug`}
+                          rows={it.descricao.length > 220 ? 4 : it.descricao.length > 150 ? 3 : it.descricao.length > 75 ? 2 : 1}
                           value={it.descricao}
                           onChange={(e) => mudar(it.id, 'descricao', e.target.value)}
+                          onBlur={() => procurarDeNovo(it.id)}
                           placeholder="Descrição do item"
                         />
-                        {it.base && (
-                          <p className="mt-0.5 px-2 text-xs text-emerald-800">
-                            Você já pesquisou{it.base.criterio === 'mesma descrição' ? ' (mesma descrição)' : ''}: <strong>{moeda(it.base.compra)}</strong>
-                            {it.base.marca ? ` · ${it.base.marca}` : ''} ·{' '}
-                            {it.base.link ? (
-                              <a href={it.base.link} target="_blank" rel="noopener noreferrer" className="underline">
-                                abrir o link
-                              </a>
-                            ) : (
-                              'sem link'
-                            )}{' '}
-                            · {it.base.arquivo}
-                            {dataBr(it.base.modificado) ? `, ${dataBr(it.base.modificado)}` : ''}{' '}
-                            <button
-                              type="button"
-                              onClick={() => setItens((xs) => xs.map((x) => (x.id === it.id ? { ...x, base: null, sugestao: it.base } : x)))}
-                              className="font-bold underline cursor-pointer"
-                            >
-                              não usar
-                            </button>
-                          </p>
-                        )}
-                        {!it.base && it.sugestao && (
-                          <p className="mt-0.5 px-2 text-xs text-amber-900">
-                            Parecido no que você já pesquisou: “{it.sugestao.descricao.slice(0, 90)}” · {moeda(it.sugestao.compra)} · {it.sugestao.arquivo}
-                            {dataBr(it.sugestao.modificado) ? `, ${dataBr(it.sugestao.modificado)}` : ''}{' '}
-                            <button
-                              type="button"
-                              onClick={() => setItens((xs) => xs.map((x) => (x.id === it.id ? { ...x, base: it.sugestao, sugestao: null } : x)))}
-                              className="font-bold text-[#0369B3] underline cursor-pointer"
-                            >
-                              usar este
-                            </button>
-                          </p>
-                        )}
+                        <JaPesquisado it={it} usar={(q) => usar(it.id, q)} naoUsar={() => naoUsar(it.id)} mostrar={temPesquisas} />
                       </td>
                       <td className="py-1 pr-2">
                         <input aria-label="Unidade" className={celula} value={it.unidade} onChange={(e) => mudar(it.id, 'unidade', e.target.value)} />
@@ -791,12 +758,6 @@ export default function PlanilhaCustosArea() {
               <button type="button" onClick={adicionar} className={`${secundario} text-sm py-2`}>
                 Adicionar item
               </button>
-              {base && (
-                <button type="button" onClick={puxarAgora} disabled={!!ocupado} className={`${secundario} text-sm py-2`}>
-                  <Icon name="search" className="w-4 h-4" />
-                  Procurar de novo no que já pesquisei
-                </button>
-              )}
             </div>
           </section>
         )}
@@ -822,9 +783,7 @@ export default function PlanilhaCustosArea() {
                   Baixar em Excel
                 </button>
               </div>
-              <p className="mt-2 text-xs text-slate-500">
-                Na primeira vez no dia, o Google abre uma janela para escolher a conta (a mesma das planilhas). O site não guarda nada das suas planilhas.
-              </p>
+              <p className="mt-2 text-xs text-slate-500">Na primeira vez no dia, o Google abre uma janela para escolher a conta (a mesma das planilhas).</p>
             </>
           ) : (
             <div className="mt-3 p-4 sm:p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950" aria-live="polite">
@@ -841,10 +800,18 @@ export default function PlanilhaCustosArea() {
                 </li>
                 <li>
                   Pesquise só o que está em amarelo
-                  {contagem.falta && base ? ` (${contagem.falta.toLocaleString('pt-BR')} ${contagem.falta === 1 ? 'item' : 'itens'})` : ''}: Marca, referencia
-                  (o link do produto) e VALOR DE COMPRA.
+                  {itens.length > contagem.pesquisado && temPesquisas
+                    ? ` (${(itens.length - contagem.pesquisado).toLocaleString('pt-BR')} ${itens.length - contagem.pesquisado === 1 ? 'item' : 'itens'})`
+                    : ''}
+                  : Marca, referencia (cole o link do produto) e VALOR DE COMPRA.
                 </li>
-                <li>Quando ganhar o pregão, o valor de compra vai sozinho para os custos dos itens ganhos (Licitações Ágil).</li>
+                <li>
+                  Ganhou e o pedido chegou, mesmo meses depois? O link que você salvou aparece ao lado de cada item, em{' '}
+                  <a href={`${ROUTES.privado}#licitacoes-agil`} className="font-bold underline">
+                    Licitações Ágil › Pedidos
+                  </a>
+                  .
+                </li>
               </ol>
               <div className="mt-4 flex flex-wrap gap-2">
                 <a href={criado.link} target="_blank" rel="noopener noreferrer" className={primario}>
@@ -895,7 +862,7 @@ export default function PlanilhaCustosArea() {
                   <span className="hidden sm:inline">
                     {' '}
                     · {itens.length.toLocaleString('pt-BR')} {itens.length === 1 ? 'item' : 'itens'}
-                    {base ? ` · ${base.usados.toLocaleString('pt-BR')} já pesquisados` : ''}
+                    {contagem.pesquisado ? ` · ${contagem.pesquisado.toLocaleString('pt-BR')} já pesquisados` : ''}
                   </span>
                 </>
               )}
@@ -1007,6 +974,72 @@ function Situacao({ s }: { s: 'pesquisado' | 'parecido' | 'falta' }) {
   return <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-bold whitespace-nowrap ${cor}`}>{rotulo}</span>;
 }
 
+/** Embaixo da descrição: a pesquisa que vai na planilha, as parecidas para escolher ou, sem nada, a busca na internet. */
+function JaPesquisado({ it, usar, naoUsar, mostrar }: { it: Linha; usar: (q: Pesquisa) => void; naoUsar: () => void; mostrar: boolean }) {
+  const [todas, setTodas] = useState(false);
+  const q = it.base;
+  const margem = margemNaReferencia(it);
+  const origem = (x: Pesquisa) => `${x.arquivo.replace(/\.xlsx?$/i, '')}${x.data ? `, ${quandoPesquisou(x)}` : ''}`;
+  const lista = todas ? it.parecidas : it.parecidas.slice(0, 1);
+  if (!q && !it.parecidas.length)
+    return mostrar && it.descricao.trim().length > 3 ? (
+      <p className="mt-0.5 px-2 text-xs">
+        <a
+          href={buscaDoProduto({ descricao: it.descricao, marca: it.marcaRef })}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-bold text-[#0369B3] underline"
+        >
+          Procurar na internet
+        </a>
+      </p>
+    ) : null;
+  return (
+    <div className="mt-0.5 px-2 text-xs space-y-0.5">
+      {q && (
+        <p className="text-emerald-800">
+          Você já pesquisou{it.igual ? ' (mesma descrição)' : ''}: <strong>{q.compra != null ? moeda(q.compra) : 'sem valor de compra'}</strong>
+          {q.marca ? ` · ${q.marca}` : ''} ·{' '}
+          {q.link ? (
+            <a href={q.link} target="_blank" rel="noopener noreferrer" className="font-bold underline">
+              {lojaDoLink(q.link)}
+            </a>
+          ) : (
+            q.referencia || 'sem link'
+          )}{' '}
+          · {origem(q)}{' '}
+          <button type="button" onClick={naoUsar} className="font-bold underline cursor-pointer">
+            não usar
+          </button>
+        </p>
+      )}
+      {q && margem != null && (
+        <p className={margem >= 0.1 ? 'font-bold text-emerald-800' : margem >= 0 ? 'text-amber-900' : 'text-red-700'}>
+          {margem >= 0
+            ? `Vendendo pela referência (${moeda(it.valorUnit)}), sobram ${(Math.round(margem * 1000) / 10).toLocaleString('pt-BR')}%`
+            : `Pela referência (${moeda(it.valorUnit)}) dá prejuízo com essa compra`}
+          {conferir(q) && <span className="font-normal text-amber-900"> · {conferir(q)}</span>}
+        </p>
+      )}
+      {!q &&
+        lista.map((x) => (
+          <p key={`${x.arquivo}${x.aba}${x.linha}`} className="text-amber-900">
+            Parecido no que você já pesquisou: “{x.descricao.slice(0, 90)}
+            {x.descricao.length > 90 ? '…' : ''}” · {x.compra != null ? `${moeda(x.compra)}${x.un ? `/${x.un}` : ''}` : 'sem valor'} · {origem(x)}{' '}
+            <button type="button" onClick={() => usar(x)} className="font-bold text-[#0369B3] underline cursor-pointer">
+              usar este
+            </button>
+          </p>
+        ))}
+      {!q && it.parecidas.length > 1 && (
+        <button type="button" onClick={() => setTodas(!todas)} className="font-bold text-[#0369B3] underline cursor-pointer">
+          {todas ? 'mostrar só o primeiro' : `ver mais ${it.parecidas.length - 1}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Dúvidas frequentes, no pé da página. */
 function Duvidas() {
   const itens: [string, ReactNode][] = [
@@ -1027,9 +1060,9 @@ function Duvidas() {
     [
       'Como ele sabe o que eu já pesquisei?',
       <>
-        Ele procura cada item nas suas planilhas de cotação da pasta PLANILHAS PARA LICITAÇÕES (inclusive as que esta área cria e você preenche). Quando a
-        descrição é a mesma, vale direto; quando é parecida, fica a pesquisa mais recente. Só conta a linha que tem valor de compra e o link ou a marca. Os
-        itens só parecidos aparecem para você decidir (“usar este”).
+        Ele guarda o que está nas suas planilhas de cotação (link, fornecedor, marca e valor de compra de cada item, com a data da disputa) e procura cada item
+        do termo ali. A mesma descrição entra sozinha, pela pesquisa mais recente. Quando é só parecida, ou está em outra unidade, aparece para você decidir
+        (“usar este”). A lista é atualizada nos dias úteis; para incluir o que você pesquisou agora há pouco, clique em “Ler agora o que mudou”.
       </>,
     ],
     [
@@ -1042,15 +1075,17 @@ function Duvidas() {
     [
       'Por que o Google pede para entrar?',
       <>
-        Para criar a planilha no seu Drive e ler as suas cotações. É a sua conta do Google, na janela do próprio Google; o site não guarda nada das planilhas.
-        Se aparecer “Falta configurar o login do Google”, informe o Client ID em Licitações Ágil › aba Drive (uma vez por navegador).
+        Para criar a planilha no seu Drive e ler as cotações que mudaram. É a sua conta do Google, na janela do próprio Google. O que o site lê das planilhas
+        fica cifrado e só abre com o login do Privado. Se aparecer “Falta configurar o login do Google”, informe o Client ID em Licitações Ágil › aba Drive (uma
+        vez por navegador).
       </>,
     ],
     [
-      'E quando eu ganhar o pregão?',
+      'E quando eu ganhar e a prefeitura pedir, meses depois?',
       <>
-        O monitor diário acha esta planilha pelo número do pregão e leva o valor de compra de cada item ganho para os custos em Licitações Ágil (sem apagar
-        custo que você já digitou). Aí a central mostra a margem e o lucro do pregão.
+        Abra o pedido em Licitações Ágil › Pedidos: ao lado de cada item está o link que você salvou na planilha daquele pregão, a marca, quanto custava, até
+        quanto dá para pagar com 10% de lucro e a lista de compras para copiar. Por isso vale colar o link na coluna “referencia” na hora da pesquisa. Se o
+        anúncio tiver saído do ar, “Procurar outro” abre a busca do mesmo produto.
       </>,
     ],
   ];
