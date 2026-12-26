@@ -1062,7 +1062,7 @@ function Duvidas() {
       <>
         Ele guarda o que está nas suas planilhas de cotação (link, fornecedor, marca e valor de compra de cada item, com a data da disputa) e procura cada item
         do termo ali. A mesma descrição entra sozinha, pela pesquisa mais recente. Quando é só parecida, ou está em outra unidade, aparece para você decidir
-        (“usar este”). A lista é atualizada nos dias úteis; para incluir o que você pesquisou agora há pouco, clique em “Ler agora o que mudou”.
+        (“usar este”). A tela mostra quando as planilhas foram lidas; para incluir o que você pesquisou depois disso, clique em “Ler agora o que mudou”.
       </>,
     ],
     [
