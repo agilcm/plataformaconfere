@@ -49,6 +49,18 @@ export const formulas = (r) => ({
 
 const MOEDA = new Set(['F', 'L', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W']);
 
+// Estilos da planilha de custos: os de sempre (xlsx.js) + amarelo claro nas células que faltam preencher
+// (8 = texto, 9 = moeda).
+const ESTILOS_CUSTOS = ESTILOS.replace('<fills count="3">', '<fills count="4">')
+  .replace('</fills>', '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill></fills>')
+  .replace('<cellXfs count="8">', '<cellXfs count="10">')
+  .replace(
+    '</cellXfs>',
+    '<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/></cellXfs>',
+  );
+const AMARELO = 8;
+const AMARELO_MOEDA = 9;
+
 /** "Prefeitura Municipal de Rodeiro" → "Rodeiro"; "Câmara Municipal de Ubá" → "Câmara de Ubá" (para o nome do arquivo). */
 export function orgaoCurto(orgao) {
   const o = String(orgao || '').trim();
@@ -84,12 +96,12 @@ export function nomePlanilha({ orgao, processo, data, pregao }) {
 
 /**
  * Monta o .xlsx.
- * @param {{ orgao: string, processo: string, data: string, pregao?: string, itens: any[], comContratos?: boolean }} o
+ * @param {{ orgao: string, processo: string, data: string, pregao?: string, itens: any[], comContratos?: boolean, destacarVazios?: boolean }} o
  *   itens: { numero, produto, especificacao, descricao, quantidade, unidade, valorTermo,
  *            base?: { marca, referencia, link, compra, arquivo, aba }, contrato?: { valorUnitario, municipio, orgao, data, fornecedor, link } }
  * @returns {Uint8Array}
  */
-export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens, comContratos = false }) {
+export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens, comContratos = false, destacarVazios = false }) {
   const d = String(data || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   const dataBR = d ? `${d[3]}/${d[2]}/${d[1]}` : String(data || '');
   // marca de referência e código que o termo traz (planilha de custos a partir do termo)
@@ -110,10 +122,14 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens,
   const texto = (ref, v, estilo) => (v == null || v === '' ? '' : cel(ref, ` t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is>`, estilo));
   const numero = (ref, v, estilo) => (typeof v === 'number' && Number.isFinite(v) ? cel(ref, `><v>${v}</v>`, estilo) : texto(ref, v, estilo));
   const formula = (ref, f, estilo) => cel(ref, `><f>${esc(f)}</f>`, estilo);
+  // célula vazia pintada de amarelo: é o que a pessoa preenche (marca, link e valor de compra)
+  const aPreencher = (ref, estilo) => (destacarVazios ? `<c r="${ref}" s="${estilo}"/>` : '');
 
   linhas.push(
     String(pregao || '').trim()
-      ? `<row r="1">${texto('A1', `Pregão: ${pregao}`)}${texto('B1', `Processo: ${processo || 'a confirmar'}`)}${texto('C1', `Data da disputa: ${dataBR || 'a confirmar'}`)}${texto('D1', `Órgão: ${orgao}`)}</row>`
+      ? `<row r="1">${texto('A1', `Pregão: ${pregao}`)}${texto('B1', `Processo: ${processo || 'a confirmar'}`)}${texto('C1', `Data da disputa: ${dataBR || 'a confirmar'}`)}${texto('D1', `Órgão: ${orgao}`)}${
+          destacarVazios ? texto('E1', 'Preencha as células amarelas: Marca, referencia (link do produto) e VALOR DE COMPRA. As contas são automáticas.') : ''
+        }</row>`
       : `<row r="1">${texto('A1', `Processo: ${processo}`)}${texto('B1', `Data da disputa: ${dataBR}`)}${texto('C1', `Órgão: ${orgao}`)}</row>`,
   );
   linhas.push(
@@ -137,12 +153,14 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens,
       numero(`F${r}`, it.valorTermo ?? '', 2),
       // lance inicial: um centavo abaixo do valor de referência (quando o termo traz o valor)
       it.lanceInicial && typeof it.valorTermo === 'number' ? formula(`G${r}`, `IF(F${r}>0,F${r}-0.01,"")`, 2) : '',
-      texto(`H${r}`, b?.marca || ''),
+      b?.marca ? texto(`H${r}`, b.marca) : aPreencher(`H${r}`, AMARELO),
       b?.link
         ? formula(`K${r}`, `HYPERLINK("${String(b.link).replace(/"/g, '%22')}","${String(refTexto).replace(/"/g, "'").slice(0, 200)}")`)
-        : texto(`K${r}`, refTexto),
+        : refTexto
+          ? texto(`K${r}`, refTexto)
+          : aPreencher(`K${r}`, AMARELO),
       ...['L', 'M'].map((col) => formula(`${col}${r}`, fs[col], col === 'M' ? 5 : 2)),
-      numero(`N${r}`, b?.compra ?? '', 2),
+      b?.compra != null ? numero(`N${r}`, b.compra, 2) : destacarVazios ? aPreencher(`N${r}`, AMARELO_MOEDA) : numero(`N${r}`, '', 2),
       ...['O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W'].map((col) => formula(`${col}${r}`, fs[col], MOEDA.has(col) ? 2 : 5)),
       texto(
         `${colExtra(0)}${r}`,
@@ -202,7 +220,7 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens,
       nome: 'xl/_rels/workbook.xml.rels',
       dados: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}/styles" Target="styles.xml"/></Relationships>`,
     },
-    { nome: 'xl/styles.xml', dados: ESTILOS },
+    { nome: 'xl/styles.xml', dados: ESTILOS_CUSTOS },
     { nome: 'xl/worksheets/sheet1.xml', dados: sheet },
   ]);
 }

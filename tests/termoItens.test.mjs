@@ -287,6 +287,34 @@ test('planilha gerada: nome com o pregão, pregão na primeira linha, lance inic
   assert.ok(iMarca > 23, 'coluna extra depois das contas');
   assert.equal(aba.linhas[2][iMarca], 'Logitech ou similar');
   assert.equal(aba.linhas[2][2], 'Mouse óptico USB');
+  // com destacarVazios: marca, link e valor de compra sem pesquisa saem em amarelo, e a linha 1 explica
+  const amarela = criarPlanilhaCustos({
+    orgao: 'Órgão X',
+    processo: '',
+    data: '',
+    pregao: '3/2026',
+    destacarVazios: true,
+    itens: [
+      { numero: '1', produto: 'Lote 1', especificacao: 'Sem pesquisa', quantidade: 1, unidade: 'UN', valorTermo: 5 },
+      {
+        numero: '2',
+        produto: 'Lote 2',
+        especificacao: 'Já pesquisado',
+        quantidade: 1,
+        unidade: 'UN',
+        valorTermo: 5,
+        base: { marca: 'M', link: 'https://e.com', compra: 2, arquivo: 'a', aba: 'b' },
+      },
+    ],
+  });
+  const xml = Buffer.from(amarela).toString('latin1');
+  assert.deepEqual(
+    xml.match(/<c r="[A-Z]+\d+" s="(8|9)"\/>/g),
+    ['<c r="H3" s="8"/>', '<c r="K3" s="8"/>', '<c r="N3" s="9"/>'],
+    'só o item sem pesquisa fica em amarelo',
+  );
+  const [aba2] = await lerXlsxAbas(amarela);
+  assert.match(aba2.linhas[0][4], /Preencha as células amarelas/);
 });
 
 test('pregão ganho: o valor de compra da planilha do pregão vai para os custos dos itens ganhos (sem apagar o que já tem)', async () => {
