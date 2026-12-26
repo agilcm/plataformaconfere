@@ -17,6 +17,8 @@ export const brl = (v: number | null | undefined) =>
 /** Lance ou valor vencedor: em reais ou, no maior desconto, em percentual */
 export const valorLance = (v: number | null | undefined, desconto?: boolean) =>
   v == null ? '—' : desconto ? `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% de desconto` : brl(v);
+/** 12581 → "12.581" */
+export const milhar = (n: number | null | undefined) => (n ?? 0).toLocaleString('pt-BR');
 export const dataBR = (iso?: string) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '');
 
 export interface Licitacao {
@@ -235,7 +237,7 @@ export function Periodo({ dados }: { dados: MetaProspeccao }) {
   const emAndamento = naFila > 0 || busca < 100;
   const outros = dados.outrosPortais;
   // nos Campeões a leitura tem duas partes: as atas do Portal de Compras Públicas e os resultados dos outros portais
-  const doPortal = outros ? `${dados.portal || 'Portal de Compras Públicas'}: ` : '';
+  const noPortal = outros ? `No ${dados.portal || 'Portal de Compras Públicas'}, ` : '';
   return (
     <div className="mt-4 p-3 sm:p-4 rounded-2xl bg-white border border-slate-200 text-[15px] text-slate-700 leading-relaxed">
       <p>
@@ -249,23 +251,24 @@ export function Periodo({ dados }: { dados: MetaProspeccao }) {
       </p>
       {emAndamento ? (
         <p className="mt-1">
-          <span className="font-semibold text-amber-800">Leitura em andamento:</span> {doPortal}
-          {lidas} atas lidas de {total} licitações já encontradas
-          {naFila ? ` (${naFila} na fila)` : ''}
-          {busca < 100 ? `; a busca das licitações no PNCP está em ${busca}%` : ''}. A lista cresce a cada leitura (8 por dia), começando pelas licitações mais
-          perto das cidades escolhidas, até cobrir o período inteiro.
+          <span className="font-semibold text-amber-800">Leitura em andamento.</span> {noPortal || 'Já '}
+          {noPortal ? 'já ' : ''}lemos as atas de {milhar(lidas)} das {milhar(total)} licitações encontradas
+          {naFila ? ` (faltam ${milhar(naFila)})` : ''}
+          {busca < 100 ? `, e a busca das licitações no PNCP está em ${busca}%` : ''}. A lista cresce 8 vezes por dia, das licitações mais perto da nossa região
+          para as mais longe, até cobrir o período inteiro.
         </p>
       ) : (
         <p className="mt-1">
-          {doPortal}
-          {outros ? 'todas' : 'Todas'} as {total} licitações do período {ondeTexto(dados)} já foram procuradas: {lidas} tinham a ata com os lances
-          {dados.aguardandoAta ? ` e ${dados.aguardandoAta} ainda esperam a ata da sessão` : ''}.
+          {noPortal ? `${noPortal}já procuramos` : 'Já procuramos'} as {milhar(total)} licitações do período {ondeTexto(dados)}. {milhar(lidas)} têm a ata com
+          os lances
+          {dados.aguardandoAta ? ` e ${milhar(dados.aguardandoAta)} ainda esperam a ata da sessão` : ''}.
         </p>
       )}
       {outros && (
         <p className="mt-1">
-          Outros portais: {outros.lidas} de {outros.encontradas} licitações já conferidas no PNCP ({outros.comVencedor} com vencedora registrada)
-          {outros.naFila ? `; ${outros.naFila} na fila, das mais perto das cidades escolhidas para as mais longe` : ''}.
+          Nos outros portais, já conferimos {milhar(outros.lidas)} de {milhar(outros.encontradas)} licitações no PNCP, e {milhar(outros.comVencedor)} têm a
+          vencedora registrada.
+          {outros.naFila ? ` As outras ${milhar(outros.naFila)} entram aos poucos, das mais perto da nossa região para as mais longe.` : ''}
           {outros.desde && ` Para a lista abrir rápido no celular, entram as vencedoras desses portais a partir de ${dataBR(outros.desde)}.`}
         </p>
       )}
@@ -281,21 +284,19 @@ export function NotaFonte({ dados, campeoes = false }: { dados: MetaProspeccao; 
         {campeoes
           ? 'No Portal de Compras Públicas, a vencedora de cada item e o valor que ela levou saem da ata da sessão'
           : 'O PNCP só registra a vencedora de cada item. A colocação das outras empresas sai da ata da sessão'}{' '}
-        que o {dados.portal || 'Portal de Compras Públicas'} anexa no PNCP, com todos os lances: {dados.licitacoesLidas ?? 0} atas lidas de{' '}
-        {dados.licitacoesNoPeriodo ?? 0} licitações desse portal {ondeTexto(dados)} desde {dataBR(dados.desde)}
-        {dados.aindaNaFila ? ` (${dados.aindaNaFila} ainda na fila; a lista cresce a cada atualização)` : ''}.
+        que o {dados.portal || 'Portal de Compras Públicas'} anexa no PNCP, com todos os lances: {milhar(dados.licitacoesLidas)} atas lidas de{' '}
+        {milhar(dados.licitacoesNoPeriodo)} licitações desse portal {ondeTexto(dados)} desde {dataBR(dados.desde)}
+        {dados.aindaNaFila ? ` (${milhar(dados.aindaNaFila)} ainda na fila; a lista cresce a cada atualização)` : ''}.
       </p>
       {campeoes ? (
         <p>
           Nos outros portais (Compras.gov.br, Licitar Digital, BLL, Licitanet e os demais), a vencedora e o valor homologado vêm do resultado de cada item que o
           órgão registra no PNCP
-          {dados.outrosPortais
-            ? `: ${dados.outrosPortais.lidas} de ${dados.outrosPortais.encontradas} licitações já conferidas, ${dados.outrosPortais.comVencedor} com vencedora registrada`
-            : ''}
-          . Esses portais não publicam os lances, então ali não dá para saber quantas empresas disputaram, e os itens que a empresa ganhou numa mesma licitação
-          aparecem juntos, com o total. O portal é o informado pelo órgão no PNCP. A cidade de cada empresa vem do cadastro do CNPJ na Receita Federal. Pessoas
-          físicas (CPF) ficam de fora. Na ata, o valor ganho pode mudar depois de recursos; em registro de preços, o total é o da quantidade estimada, e o órgão
-          pode comprar menos.
+          {dados.outrosPortais ? ` (${milhar(dados.outrosPortais.lidas)} de ${milhar(dados.outrosPortais.encontradas)} licitações já conferidas)` : ''}. Esses
+          portais não publicam os lances, então ali não dá para saber quantas empresas disputaram, e os itens que a empresa ganhou numa mesma licitação aparecem
+          juntos, com o total. O portal é o informado pelo órgão no PNCP. A cidade de cada empresa vem do cadastro do CNPJ na Receita Federal. Pessoas físicas
+          (CPF) ficam de fora. Na ata, o valor ganho pode mudar depois de recursos; em registro de preços, o total é o da quantidade estimada, e o órgão pode
+          comprar menos.
         </p>
       ) : (
         <p>

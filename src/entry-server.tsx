@@ -6,6 +6,7 @@ import LicitacoesPage from './pages/LicitacoesPage.tsx';
 import ServicoPage from './pages/ServicoPage.tsx';
 import OndeAtuamosPage, { ATUACAO, resumoEmFrase } from './pages/OndeAtuamosPage.tsx';
 import DiagnosticoPage from './pages/DiagnosticoPage.tsx';
+import PrivacidadePage, { PRIVACIDADE_EM } from './pages/PrivacidadePage.tsx';
 import { FAQ_ITEMS } from './data/faq.ts';
 import { COMPANY_PROFILE } from './data/servicesData.ts';
 import { PAGINAS_SERVICO, paginaServico } from './data/paginasServico.ts';
@@ -15,10 +16,12 @@ const EMPRESA = 'Ágil CM Soluções Integradas';
 const urlServico = (slug: string) => `${SITE}/${slug}/`;
 const URL_ONDE = `${SITE}/onde-atuamos/`;
 const URL_DIAGNOSTICO = `${SITE}/diagnostico-licitacoes/`;
+const URL_PRIVACIDADE = `${SITE}/privacidade/`;
 
-export function render(page: 'home' | 'licitacoes' | 'servico' | 'onde' | 'diagnostico' = 'home', slug = '') {
+export function render(page: 'home' | 'licitacoes' | 'servico' | 'onde' | 'diagnostico' | 'privacidade' = 'home', slug = '') {
   if (page === 'onde') return renderToString(<OndeAtuamosPage />);
   if (page === 'diagnostico') return renderToString(<DiagnosticoPage />);
+  if (page === 'privacidade') return renderToString(<PrivacidadePage />);
   if (page === 'servico') {
     const pagina = paginaServico(slug);
     if (!pagina) throw new Error(`Página de serviço desconhecida: ${slug}`);
@@ -48,7 +51,7 @@ export function headServico(slug: string) {
   const p = paginaServico(slug);
   if (!p) throw new Error(`Página de serviço desconhecida: ${slug}`);
   const url = urlServico(p.slug);
-  const imagem = `${SITE}/images/og-image.jpg`;
+  const imagem = `${SITE}/images/og-agil-cm.jpg`;
   const dados = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -103,8 +106,8 @@ function tagsHead({
   description,
   url,
   dados,
-  imagem = `${SITE}/images/og-image.jpg`,
-  imagemAlt = EMPRESA,
+  imagem = `${SITE}/images/og-agil-cm.jpg`,
+  imagemAlt = 'Ágil CM: terceirização, licitações e RH para empresas e prefeituras',
 }: {
   title: string;
   description: string;
@@ -247,6 +250,38 @@ export function headDiagnostico() {
   });
 }
 
+/** <head> da política de privacidade */
+export function headPrivacidade() {
+  const dados = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Início', item: `${SITE}/` },
+          { '@type': 'ListItem', position: 2, name: 'Política de privacidade', item: URL_PRIVACIDADE },
+        ],
+      },
+      {
+        '@type': 'WebPage',
+        '@id': `${URL_PRIVACIDADE}#pagina`,
+        url: URL_PRIVACIDADE,
+        name: 'Política de privacidade',
+        inLanguage: 'pt-BR',
+        dateModified: PRIVACIDADE_EM,
+        about: { '@id': `${SITE}/#empresa` },
+      },
+    ],
+  };
+  return tagsHead({
+    title: 'Política de privacidade | Ágil CM',
+    description:
+      'Como a Ágil CM usa os dados enviados pelos formulários do site, o que fica guardado no seu navegador e como pedir acesso, correção ou exclusão.',
+    url: URL_PRIVACIDADE,
+    dados,
+  });
+}
+
 /** sitemap.xml com as páginas públicas (as áreas internas ficam de fora) */
 export function sitemapXml(hoje: string) {
   const urls = [
@@ -255,6 +290,7 @@ export function sitemapXml(hoje: string) {
     ...PAGINAS_SERVICO.map((p) => ({ loc: urlServico(p.slug), lastmod: p.atualizado })),
     { loc: URL_ONDE, lastmod: ATUACAO.atualizadoEm || hoje },
     { loc: URL_DIAGNOSTICO, lastmod: hoje },
+    { loc: URL_PRIVACIDADE, lastmod: PRIVACIDADE_EM },
   ];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

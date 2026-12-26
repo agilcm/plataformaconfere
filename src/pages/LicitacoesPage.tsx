@@ -18,33 +18,41 @@ type Aba = 'editais' | 'contratos' | 'agil' | 'raiox' | 'meus' | 'campeoes';
 // pesquisar o preço que as prefeituras já pagaram e acompanhar os prazos do que foi salvo.
 const ABAS: { id: Aba; passo: string; label: string; desc: string; icon: string }[] = [
   { id: 'editais', passo: 'Encontrar', label: 'Editais abertos', desc: 'Licitações recebendo propostas agora', icon: 'search' },
-  { id: 'agil', passo: 'Filtrar pelo ramo', label: 'Ágil CNAE', desc: 'Editais ligados aos CNAEs da Ágil CM', icon: 'building' },
+  { id: 'agil', passo: 'Por ramo', label: 'Ágil CNAE', desc: 'Editais ligados aos CNAEs da Ágil CM', icon: 'building' },
   { id: 'raiox', passo: 'Analisar', label: 'Raio-X', desc: 'Qualquer edital pelo link do PNCP', icon: 'doc' },
-  { id: 'contratos', passo: 'Pesquisar preços', label: 'Contratos', desc: 'Quem comprou, o quê e por quanto', icon: 'receipt' },
+  { id: 'contratos', passo: 'Preços', label: 'Contratos', desc: 'Quem comprou, o quê e por quanto', icon: 'receipt' },
   { id: 'meus', passo: 'Acompanhar', label: 'Meus editais', desc: 'Salvos, etapas e prazos na agenda', icon: 'star' },
-  { id: 'campeoes', passo: 'Quem vence', label: 'Campeões', desc: 'Quem ganhou e levou cada item', icon: 'star' },
+  { id: 'campeoes', passo: 'Quem vence', label: 'Campeões', desc: 'Quem ganhou e levou cada item', icon: 'chart' },
 ];
 const ENCERRADAS = new Set(['ganhamos', 'perdemos', 'desistimos']);
 
 // Texto fixo abaixo do painel: explica cada aba e de onde vêm os dados (também é o que o Google lê da página)
 const COMO_USAR = [
   {
-    titulo: '1. Encontre o edital',
+    titulo: '1. Editais abertos',
     texto:
-      'Em Editais abertos estão as licitações de Minas Gerais que recebem propostas agora. Filtre por palavra, cidade, valor e distância, veja em cartões ou em lista e ordene do jeito que preferir.',
+      'As licitações de Minas Gerais que recebem propostas agora. Filtre por palavra, cidade, atividade (CNAE), valor e distância, veja em cartões ou em lista e baixe em Excel.',
   },
   {
-    titulo: '2. Analise com o Raio-X',
-    texto: 'Abra o Raio-X no próprio edital ou cole o link do PNCP: o órgão, o prazo das propostas, o valor estimado, os itens e os documentos numa tela só.',
-  },
-  {
-    titulo: '3. Pesquise os preços',
+    titulo: '2. Ágil CNAE',
     texto:
-      'Em Contratos está o histórico de compras das prefeituras: o órgão que comprou, o produto ou serviço, a quantidade, o fornecedor vencedor e o valor pago.',
+      'Os editais ligados às atividades da Ágil CM, separados por segmento. Para ver os do seu ramo, escolha a sua atividade no botão CNAE em Editais abertos.',
   },
   {
-    titulo: '4. Acompanhe os prazos',
-    texto: 'Salve os editais que interessam com a estrela. Em Meus editais ficam a etapa de cada um, as anotações e os prazos, que podem ir para a sua agenda.',
+    titulo: '3. Raio-X',
+    texto: 'Cole o link de um edital do PNCP e veja, numa tela só, o órgão, o prazo das propostas, o valor estimado, os itens e os documentos.',
+  },
+  {
+    titulo: '4. Contratos',
+    texto: 'O histórico de compras das prefeituras: o órgão que comprou, o produto ou serviço, a quantidade, o fornecedor vencedor e o valor pago.',
+  },
+  {
+    titulo: '5. Meus editais',
+    texto: 'Salve com a estrela os editais que interessam. Aqui ficam a etapa de cada um, as suas anotações e os prazos, que podem ir para a sua agenda.',
+  },
+  {
+    titulo: '6. Campeões',
+    texto: 'As empresas que mais vencem licitações na Zona da Mata: de onde são, para quais órgãos vendem, em qual portal e por quanto.',
   },
 ];
 
@@ -148,7 +156,7 @@ export default function LicitacoesPage() {
             </a>
 
             {/* Abas */}
-            <div role="tablist" aria-label="O que você quer ver" className="mt-10 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-3">
+            <div role="tablist" aria-label="O que você quer ver" className="mt-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
               {ABAS.map((t, i) => (
                 <button
                   key={t.id}
@@ -159,15 +167,15 @@ export default function LicitacoesPage() {
                   aria-controls="painel"
                   title={t.desc}
                   onClick={() => trocar(t.id)}
-                  className={`text-left px-3 sm:px-5 py-3.5 rounded-t-2xl transition-colors cursor-pointer ${
+                  className={`text-left px-3 sm:px-5 lg:px-4 py-3.5 rounded-t-2xl transition-colors cursor-pointer ${
                     aba === t.id ? 'bg-[#F4F7FB] text-[#0F2053]' : 'bg-white/10 text-white hover:bg-white/15'
                   }`}
                 >
                   <span className={`block text-[11px] sm:text-xs font-bold uppercase tracking-wide ${aba === t.id ? 'text-[#0369B3]' : 'text-[#9fd3ff]'}`}>
                     {i + 1} · {t.passo}
                   </span>
-                  <span className="mt-0.5 flex items-center gap-2 text-base sm:text-lg font-extrabold">
-                    <Icon name={t.icon} className="hidden sm:block w-5 h-5 shrink-0" />
+                  <span className="mt-0.5 flex items-center gap-2 text-base sm:text-lg lg:text-base font-extrabold">
+                    <Icon name={t.icon} className="hidden sm:block lg:hidden w-5 h-5 shrink-0" />
                     {t.label}
                     {t.id === 'meus' && salvos > 0 && (
                       <span className="px-2 py-0.5 rounded-full bg-[#F5A623] text-[#0F2053] text-xs font-extrabold tabular-nums">{salvos}</span>
@@ -213,6 +221,23 @@ export default function LicitacoesPage() {
         )}
 
         <div id="painel" role="tabpanel" aria-labelledby={`aba-${aba}`}>
+          {aba === 'agil' && (
+            <div className="bg-[#F4F7FB] pt-6 sm:pt-8 -mb-4 sm:-mb-7">
+              <Container>
+                <p className="text-base text-slate-700 leading-relaxed">
+                  Aqui aparecem os editais ligados às atividades (CNAEs) da Ágil CM. Para ver os do ramo da sua empresa, abra{' '}
+                  <button
+                    type="button"
+                    onClick={() => trocar('editais')}
+                    className="font-bold text-[#0369B3] hover:text-[#03609F] underline underline-offset-4 cursor-pointer"
+                  >
+                    Editais abertos
+                  </button>{' '}
+                  e escolha a sua atividade no botão CNAE.
+                </p>
+              </Container>
+            </div>
+          )}
           {aba === 'campeoes' ? (
             <CampeoesTab />
           ) : aba === 'contratos' ? (
@@ -233,9 +258,10 @@ export default function LicitacoesPage() {
             </h2>
             <p className="mt-3 max-w-3xl text-lg text-slate-700 leading-relaxed">
               O painel é gratuito e reúne, numa tela só, os editais abertos e o histórico de contratos das prefeituras de Minas Gerais, com foco na Zona da
-              Mata. Os dados são oficiais: vêm do Portal Nacional de Contratações Públicas (PNCP) e são consultados na hora em que você abre a página.
+              Mata. Os dados são oficiais, do Portal Nacional de Contratações Públicas (PNCP). Os editais e os contratos são consultados na hora em que você
+              abre a página; a lista de campeões é atualizada várias vezes por dia.
             </p>
-            <ul className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <ul className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {COMO_USAR.map((c) => (
                 <li key={c.titulo} className="p-6 rounded-2xl bg-[#F7FAFD] border border-slate-200">
                   <h3 className="text-lg font-bold font-display text-[#0F2053]">{c.titulo}</h3>
@@ -243,11 +269,11 @@ export default function LicitacoesPage() {
                 </li>
               ))}
             </ul>
-            <div className="mt-8 p-6 sm:p-8 rounded-3xl bg-[#0F2053] text-white max-w-4xl">
+            <div className="mt-8 p-6 sm:p-8 rounded-3xl bg-[#0F2053] text-white">
               <h2 className="text-2xl font-bold font-display">Quer ajuda para disputar e vencer?</h2>
               <p className="mt-2 text-lg text-white/90 leading-relaxed">
-                A Ágil CM também vende para o poder público. Na assessoria em licitações, monitoramos os editais, preparamos a habilitação, montamos a proposta
-                e operamos o pregão eletrônico até o empenho.
+                A Ágil CM também fornece ao poder público. Na assessoria em licitações, monitoramos os editais, preparamos a habilitação, montamos a proposta e
+                operamos o pregão eletrônico até o empenho.
               </p>
               <a
                 href={rotaServico('assessoria-licitacoes')}

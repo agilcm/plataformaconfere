@@ -1,5 +1,6 @@
 // Conteúdo dos relatórios em PDF no layout da Ágil CM.
-import { COMPANY_PROFILE, formatBRL } from '../data/servicesData.ts';
+import { formatBRL } from '../data/servicesData.ts';
+import { REPRESENTANTE } from '../data/representante.ts';
 import { REGIMES, type LaborInput, type LaborResult } from '../data/laborCost.ts';
 import { dateText, type Block, type Cell } from './pdfReport.ts';
 
@@ -9,8 +10,8 @@ const pct = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits:
 
 const signature = (): Block => ({
   type: 'signature',
-  name: COMPANY_PROFILE.representative,
-  role: COMPANY_PROFILE.representativeRole,
+  name: REPRESENTANTE.nome,
+  role: REPRESENTANTE.cargo,
 });
 
 // ---------- Relatório de custo do funcionário ----------
@@ -51,7 +52,10 @@ export function employeeReport(i: LaborInput, r: LaborResult, meta: EmployeeRepo
   const quem = meta.cargo ? `do cargo de ${meta.cargo}` : 'de um funcionário';
   const para = meta.empresa ? `à ${meta.empresa} ` : '';
 
-  const blocks: Block[] = [{ type: 'date', text: dateText() }, { type: 'title', text: 'Relatório de Custo de Funcionário' }];
+  const blocks: Block[] = [
+    { type: 'date', text: dateText() },
+    { type: 'title', text: 'Relatório de Custo de Funcionário' },
+  ];
   if (meta.empresa) blocks.push({ type: 'rich', parts: [{ text: 'Empresa: ', bold: true }, { text: meta.empresa }] });
   if (meta.cargo) blocks.push({ type: 'rich', parts: [{ text: 'Cargo / funcionário: ', bold: true }, { text: meta.cargo }] });
   if (meta.empresa || meta.cargo) blocks.push({ type: 'space', h: 8 });

@@ -555,7 +555,7 @@ export default function ConsultaCnpjPage() {
           )}
         </div>
       </main>
-      <Footer page="servico" />
+      <Footer page="cnpj" />
     </>
   );
 }

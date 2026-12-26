@@ -1,14 +1,13 @@
 import BrandLogo from './BrandLogo.tsx';
 import { COMPANY_PROFILE, whatsappLink } from '../data/servicesData.ts';
-import { LICITACOES_PAGE, NAV_LINKS } from './Header.tsx';
+import { hrefNav, LICITACOES_PAGE, NAV_LINKS, type Pagina } from './Header.tsx';
 import { ROUTES, rotaServico } from '../lib/routes.ts';
 import { PAGINAS_SERVICO } from '../data/paginasServico.ts';
 
 // Cada serviço tem a sua página (/terceirizacao/, /gilrat/…)
 const SERVICE_LINKS = PAGINAS_SERVICO.map((p) => ({ href: rotaServico(p.slug), label: p.nav }));
 
-export default function Footer({ page = 'home' }: { page?: 'home' | 'licitacoes' | 'servico' }) {
-  const base = page === 'home' ? '' : ROUTES.home;
+export default function Footer({ page = 'home' }: { page?: Pagina }) {
   return (
     <footer className="bg-[#0A1640] text-white/80">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
@@ -16,7 +15,8 @@ export default function Footer({ page = 'home' }: { page?: 'home' | 'licitacoes'
           <div className="lg:col-span-4">
             <BrandLogo variant="stacked" size="md" theme="dark" />
             <p className="mt-5 text-base leading-relaxed max-w-sm">
-              Terceirização, licitações, RH, folha de pagamento e consultoria tributária para empresas e prefeituras da Zona da Mata e de todo o Brasil.
+              Terceirização, licitações, RH, folha de pagamento e consultoria tributária para empresas e prefeituras. Sede na Zona da Mata mineira, atendimento
+              em MG, RJ, SP e outros estados.
             </p>
           </div>
 
@@ -53,7 +53,7 @@ export default function Footer({ page = 'home' }: { page?: 'home' | 'licitacoes'
               </li>
               {NAV_LINKS.filter((l) => l.href.startsWith('#')).map((l) => (
                 <li key={l.href}>
-                  <a href={base + l.href} className="hover:text-white">
+                  <a href={hrefNav(page, l.href)} className="hover:text-white">
                     {l.label}
                   </a>
                 </li>
@@ -75,6 +75,9 @@ export default function Footer({ page = 'home' }: { page?: 'home' | 'licitacoes'
                 <br />
                 {COMPANY_PROFILE.cityShort} - MG, {COMPANY_PROFILE.postalCode}
               </span>
+              <a href={COMPANY_PROFILE.mapsUrl} target="_blank" rel="noopener noreferrer" className="block underline underline-offset-4 hover:text-white">
+                Ver no mapa
+              </a>
               <span className="block">Seg a sex, 8h às 18h · sáb, 8h às 12h</span>
             </address>
           </div>
@@ -85,6 +88,11 @@ export default function Footer({ page = 'home' }: { page?: 'home' | 'licitacoes'
             © {new Date().getFullYear()} Ágil CM Soluções Integradas · CNPJ {COMPANY_PROFILE.cnpj}
           </p>
           <p>Inscrição Estadual {COMPANY_PROFILE.inscricaoEstadual}</p>
+          <p>
+            <a href={ROUTES.privacidade} className="hover:text-white underline-offset-4 hover:underline">
+              Política de privacidade
+            </a>
+          </p>
           <p>
             <a href={ROUTES.privado} className="hover:text-white underline-offset-4 hover:underline">
               Privado · área da equipe

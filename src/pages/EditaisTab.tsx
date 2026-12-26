@@ -87,6 +87,8 @@ const PAGE_SIZE = 20;
 const PERTO = ['Juiz de Fora', 'Cataguases', 'Ubá', 'Muriaé', 'cidade:Rodeiro', 'cidade:Astolfo Dutra', 'cidade:Leopoldina'].filter(
   (m) => m.startsWith('cidade:') || m in MICRORREGIOES,
 );
+// botão de filtro que ocupa uma casa da grade no celular e se estica no tablet
+const SOLO = 'min-w-0 sm:shrink-0 sm:grow lg:grow-0 inline-flex items-center justify-center gap-2 sm:whitespace-nowrap';
 const rotuloPerto = (m: string) => m.replace(/^cidade:/, '');
 // filtro Cidade: as da Zona da Mata (todas as microrregiões) e as cidades onde a Ágil CM já ganhou (página "Onde já atuamos")
 const CIDADES_ZM = [...new Set(Object.values(MICRORREGIOES).flat() as string[])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -614,7 +616,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
   const rotuloCidades =
     cidadesSel.length === 0
       ? soGanhas
-        ? 'Onde já ganhei'
+        ? 'Onde a Ágil já ganhou'
         : regiao === 'zona-da-mata'
           ? 'Toda a Zona da Mata'
           : 'Todo o estado'
@@ -632,7 +634,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
               <div role="group" aria-label="Região" className={`grid ${agil ? 'grid-cols-2' : 'grid-cols-3'} p-1 rounded-xl bg-slate-100 shrink-0`}>
                 {(agil
                   ? ([
-                      ['zona-da-mata', 'Zona da Mata mineira'],
+                      ['zona-da-mata', 'Zona da Mata'],
                       ['mg', 'Minas Gerais'],
                     ] as const)
                   : ([
@@ -670,23 +672,10 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                   className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-300 text-base focus:outline-none focus:border-[#0478CA] focus:ring-2 focus:ring-[#0478CA]/20"
                 />
               </label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 lg:flex lg:flex-wrap lg:gap-4 lg:basis-full min-w-0">
-                {!agil && (
-                  <button
-                    type="button"
-                    aria-expanded={painelCnaes}
-                    aria-controls="filtro-cnae-livre"
-                    onClick={() => setPainelCnaes((v) => !v)}
-                    className={`shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-base font-bold border-2 transition-colors cursor-pointer ${
-                      painelCnaes || livres.length ? 'border-[#0478CA] text-[#0369B3] bg-[#0478CA]/5' : 'border-slate-300 text-slate-700 hover:border-[#0478CA]'
-                    }`}
-                  >
-                    <Icon name="building" className="w-5 h-5" />
-                    CNAE{livres.length ? ` (${livres.length})` : ''}
-                  </button>
-                )}
+              {/* celular: 2 colunas sem buraco; tablet: as caixas se esticam até o fim da linha; computador: tamanho natural */}
+              <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap lg:gap-4 lg:basis-full min-w-0">
                 {agil && (
-                  <div ref={caixaSeg} className="col-span-2 sm:col-span-1 shrink-0 relative">
+                  <div ref={caixaSeg} className="col-span-2 shrink-0 sm:grow lg:grow-0 relative">
                     <button
                       type="button"
                       aria-expanded={painelSeg}
@@ -757,7 +746,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                   </div>
                 )}
                 {regiao !== 'brasil' && (
-                  <div ref={caixaCid} className="col-span-2 sm:col-span-1 shrink-0 relative">
+                  <div ref={caixaCid} className="col-span-2 shrink-0 sm:grow lg:grow-0 relative">
                     <button
                       type="button"
                       aria-expanded={painelCid}
@@ -770,7 +759,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                       <span className="text-sm font-bold text-slate-600">Cidade</span>
                       <span className={`flex-1 sm:w-40 truncate text-base font-bold ${cidadesAtivas ? 'text-[#0369B3]' : 'text-slate-700'}`}>
                         {rotuloCidades}
-                        {soGanhas && cidadesSel.length > 0 ? ' · já ganhei' : ''}
+                        {soGanhas && cidadesSel.length > 0 ? ' · onde a Ágil já ganhou' : ''}
                       </span>
                       <svg
                         aria-hidden="true"
@@ -796,7 +785,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                             className="mt-0.5 w-5 h-5 accent-[#0E7A40]"
                           />
                           <span className="text-base font-bold text-emerald-900">
-                            Só cidades que já ganhei
+                            Só cidades onde a Ágil CM já ganhou
                             <span className="block text-sm font-normal text-emerald-800">
                               {ganhasDaRegiao.length
                                 ? `${ganhasDaRegiao.length} ${ganhasDaRegiao.length === 1 ? 'cidade' : 'cidades'} ${regiao === 'zona-da-mata' ? 'na Zona da Mata' : 'em Minas'}`
@@ -834,8 +823,8 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                                 />
                                 <span className="flex-1 truncate">{n}</span>
                                 {GANHAS.has(chaveCidade(n, 'MG')) && (
-                                  <span title="Já ganhamos aqui" className="text-xs font-bold text-emerald-700">
-                                    ganhei
+                                  <span title="A Ágil CM já ganhou licitação aqui" className="text-xs font-bold text-emerald-700">
+                                    Ágil ganhou
                                   </span>
                                 )}
                                 {editaisPorCidade && <span className={`text-sm ${qtd ? 'text-slate-700 font-semibold' : 'text-slate-400'}`}>({qtd})</span>}
@@ -872,52 +861,10 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                     )}
                   </div>
                 )}
-                {agil && !segmento && (
-                  <button
-                    type="button"
-                    aria-expanded={painelCnaes}
-                    aria-controls="filtro-cnaes"
-                    onClick={() => setPainelCnaes((v) => !v)}
-                    className={`shrink-0 inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-3 rounded-xl text-base font-bold border-2 transition-colors cursor-pointer ${
-                      painelCnaes || cnaesSel.length
-                        ? 'border-[#0478CA] text-[#0369B3] bg-[#0478CA]/5'
-                        : 'border-slate-300 text-slate-700 hover:border-[#0478CA]'
-                    }`}
-                  >
-                    <Icon name="building" className="w-5 h-5" />
-                    CNAEs{cnaesSel.length ? ` (${cnaesSel.length})` : ''}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-expanded={painelLocais}
-                  aria-controls="filtro-locais"
-                  onClick={() => setPainelLocais((v) => !v)}
-                  className={`shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-base font-bold border-2 transition-colors cursor-pointer whitespace-nowrap ${
-                    painelLocais || locais.length ? 'border-[#0478CA] text-[#0369B3] bg-[#0478CA]/5' : 'border-slate-300 text-slate-700 hover:border-[#0478CA]'
-                  }`}
-                >
-                  <Icon name="gavel" className="w-5 h-5" />
-                  Local do pregão{locais.length ? ` (${locais.length})` : ''}
-                </button>
-                {
-                  <button
-                    type="button"
-                    aria-expanded={painelMais}
-                    aria-controls="filtro-avancado"
-                    onClick={() => setPainelMais((v) => !v)}
-                    className={`shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-base font-bold border-2 transition-colors cursor-pointer whitespace-nowrap ${
-                      painelMais || extrasAtivos ? 'border-[#0478CA] text-[#0369B3] bg-[#0478CA]/5' : 'border-slate-300 text-slate-700 hover:border-[#0478CA]'
-                    }`}
-                  >
-                    <Icon name="filter" className="w-5 h-5" />
-                    Mais filtros{contarAvancado(avanc) ? ` (${contarAvancado(avanc)})` : ''}
-                  </button>
-                }
                 <div
                   role="group"
                   aria-label="Compra ou serviço"
-                  className="col-span-2 sm:col-span-1 shrink-0 grid grid-cols-3 p-1 rounded-xl bg-[#F4F7FB] border-2 border-slate-200"
+                  className="col-span-2 shrink-0 sm:grow lg:grow-0 grid grid-cols-3 p-1 rounded-xl bg-[#F4F7FB] border-2 border-slate-200"
                 >
                   {(
                     [
@@ -934,7 +881,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                         id === 'compra' ? 'O órgão público comprando produtos' : id === 'servico' ? 'Contratação de serviços e obras' : 'Compras e serviços'
                       }
                       onClick={() => setAvanc((a) => ({ ...a, tipo: id }))}
-                      className={`px-3 py-2 rounded-lg text-base font-bold cursor-pointer whitespace-nowrap ${
+                      className={`px-3 py-2 rounded-lg text-[15px] sm:text-base font-bold cursor-pointer whitespace-nowrap ${
                         (avanc.tipo || '') === id ? 'bg-[#0F2053] text-white' : 'text-slate-700 hover:text-[#0369B3]'
                       }`}
                     >
@@ -942,6 +889,60 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                     </button>
                   ))}
                 </div>
+                {!agil && (
+                  <button
+                    type="button"
+                    aria-expanded={painelCnaes}
+                    aria-controls="filtro-cnae-livre"
+                    onClick={() => setPainelCnaes((v) => !v)}
+                    className={`${SOLO} px-3 sm:px-4 py-3 rounded-xl text-[15px] sm:text-base font-bold border-2 transition-colors cursor-pointer ${
+                      painelCnaes || livres.length ? 'border-[#0478CA] text-[#0369B3] bg-[#0478CA]/5' : 'border-slate-300 text-slate-700 hover:border-[#0478CA]'
+                    }`}
+                  >
+                    <Icon name="building" className="hidden sm:block w-5 h-5" />
+                    CNAE{livres.length ? ` (${livres.length})` : ''}
+                  </button>
+                )}
+                {agil && !segmento && (
+                  <button
+                    type="button"
+                    aria-expanded={painelCnaes}
+                    aria-controls="filtro-cnaes"
+                    onClick={() => setPainelCnaes((v) => !v)}
+                    className={`${SOLO} px-3 sm:px-4 py-3 rounded-xl text-[15px] sm:text-base font-bold border-2 transition-colors cursor-pointer ${
+                      painelCnaes || cnaesSel.length
+                        ? 'border-[#0478CA] text-[#0369B3] bg-[#0478CA]/5'
+                        : 'border-slate-300 text-slate-700 hover:border-[#0478CA]'
+                    }`}
+                  >
+                    <Icon name="building" className="hidden sm:block w-5 h-5" />
+                    CNAEs{cnaesSel.length ? ` (${cnaesSel.length})` : ''}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-expanded={painelLocais}
+                  aria-controls="filtro-locais"
+                  onClick={() => setPainelLocais((v) => !v)}
+                  className={`${SOLO} px-3 sm:px-4 py-3 rounded-xl text-[15px] sm:text-base font-bold border-2 transition-colors cursor-pointer ${
+                    painelLocais || locais.length ? 'border-[#0478CA] text-[#0369B3] bg-[#0478CA]/5' : 'border-slate-300 text-slate-700 hover:border-[#0478CA]'
+                  }`}
+                >
+                  <Icon name="gavel" className="hidden sm:block w-5 h-5" />
+                  Local do pregão{locais.length ? ` (${locais.length})` : ''}
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={painelMais}
+                  aria-controls="filtro-avancado"
+                  onClick={() => setPainelMais((v) => !v)}
+                  className={`${agil && !segmento ? 'col-span-2' : ''} ${SOLO} px-3 sm:px-4 py-3 rounded-xl text-[15px] sm:text-base font-bold border-2 transition-colors cursor-pointer ${
+                    painelMais || extrasAtivos ? 'border-[#0478CA] text-[#0369B3] bg-[#0478CA]/5' : 'border-slate-300 text-slate-700 hover:border-[#0478CA]'
+                  }`}
+                >
+                  <Icon name="filter" className="hidden sm:block w-5 h-5" />
+                  Mais filtros{contarAvancado(avanc) ? ` (${contarAvancado(avanc)})` : ''}
+                </button>
                 {/* na aba AGIL CNAE fica só a Super Sugestão */}
                 {!agil && (
                   <button
@@ -952,11 +953,11 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                       setSugestao((v) => !v);
                       setTimeout(() => document.getElementById('sugestao')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
                     }}
-                    className={`shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-base font-extrabold tracking-wide transition-colors cursor-pointer ${
+                    className={`${SOLO} px-3 sm:px-5 py-3 rounded-xl text-[15px] sm:text-base font-extrabold tracking-wide transition-colors cursor-pointer ${
                       sugestao ? 'bg-[#0F2053] text-white' : 'bg-[#F5A623] hover:bg-[#E0951A] text-[#0F2053]'
                     }`}
                   >
-                    <Icon name="sheet" className="w-5 h-5" />
+                    <Icon name="sheet" className="hidden sm:block w-5 h-5" />
                     Sugestão
                   </button>
                 )}
@@ -969,11 +970,11 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                       setSuperSug((v) => !v);
                       setTimeout(() => document.getElementById('super-sugestao')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
                     }}
-                    className={`shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-base font-extrabold tracking-wide transition-colors cursor-pointer ${
+                    className={`col-span-2 ${SOLO} px-3 sm:px-4 py-3 rounded-xl text-[15px] sm:text-base font-extrabold tracking-wide transition-colors cursor-pointer ${
                       superSug ? 'bg-[#F5A623] text-[#0F2053]' : 'bg-[#0F2053] hover:bg-[#13306f] text-white'
                     }`}
                   >
-                    <Icon name="search" className="w-5 h-5" />
+                    <Icon name="search" className="hidden sm:block w-5 h-5" />
                     Super Sugestão
                   </button>
                 )}
@@ -1219,7 +1220,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                       : regiao === 'brasil'
                         ? ' no Brasil'
                         : ' em Minas Gerais'
-                  }${cidadesAtivas ? ` · ${cidadesSel.length === 1 ? cidadesSel[0] : cidadesSel.length ? `${cidadesSel.length} cidades` : 'cidades onde já ganhei'}${soGanhas && cidadesSel.length ? ' (já ganhei)' : ''}` : ''}${locais.length ? ` · ${locais.length === 1 ? `pregão em ${locais[0]}` : `${locais.length} locais`}` : ''}`}
+                  }${cidadesAtivas ? ` · ${cidadesSel.length === 1 ? cidadesSel[0] : cidadesSel.length ? `${cidadesSel.length} cidades` : 'cidades onde a Ágil CM já ganhou'}${soGanhas && cidadesSel.length ? ' (onde a Ágil CM já ganhou)' : ''}` : ''}${locais.length ? ` · ${locais.length === 1 ? `pregão em ${locais[0]}` : `${locais.length} locais`}` : ''}`}
             </p>
             <div className="flex flex-wrap items-center gap-3">
               {q.length >= 3 && !tendencia && (
@@ -1393,7 +1394,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                     setPainelMais(true);
                   }}
                   title="Mostrar só os que encerram em até 3 dias"
-                  className="text-left cursor-pointer group"
+                  className="self-start text-left cursor-pointer group"
                 >
                   <p className="text-sm text-slate-500 group-hover:text-[#0369B3]">Encerram em até 3 dias</p>
                   <p className="text-2xl font-extrabold text-red-700 tabular-nums">{resumo.encerra3.toLocaleString('pt-BR')}</p>
@@ -1405,7 +1406,7 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                     setPainelMais(true);
                   }}
                   title="Mostrar só registro de preços"
-                  className="text-left cursor-pointer group"
+                  className="self-start text-left cursor-pointer group"
                 >
                   <p className="text-sm text-slate-500 group-hover:text-[#0369B3]">Registro de preços</p>
                   <p className="text-2xl font-extrabold text-[#0F2053] tabular-nums">{resumo.srp.toLocaleString('pt-BR')}</p>
@@ -1561,14 +1562,6 @@ export default function EditaisTab({ agil = false }: { agil?: boolean }) {
                         })()}
                         {e.microrregiao && (
                           <span className="px-2.5 py-1 rounded-full bg-[#0E7A3F]/10 text-[#0E7A40] font-bold">Zona da Mata · {e.microrregiao}</span>
-                        )}
-                        {(e.local || e.fonte) && (
-                          <span
-                            className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold"
-                            title={e.fonte ? `Publicado no PNCP por: ${e.fonte}` : undefined}
-                          >
-                            Local do pregão: {e.local || e.fonte}
-                          </span>
                         )}
                         <span className="text-slate-500">Atualizado {ha(e.atualizadoEm)}</span>
                         {

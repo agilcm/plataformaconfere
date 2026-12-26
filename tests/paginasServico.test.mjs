@@ -23,6 +23,13 @@ test('páginas de serviço: título, descrição e endereço prontos para o Goog
   }
 });
 
+test('páginas de serviço: siglas continuam em maiúsculas, mesmo antes de vírgula', () => {
+  const titulos = PAGINAS_SERVICO.flatMap((p) => p.blocos.flatMap((b) => (b.tipo === 'cards' ? b.itens.map((i) => i.titulo) : [])));
+  assert.ok(titulos.includes('Enquadramento de RAT, FAP e CNAE'));
+  const minusculas = titulos.filter((t) => /(^|[\s(])(inss|fgts|irrf|rat|fap|cnae|rh|dp|gilrat|tce)([\s,.;:)]|$)/.test(t));
+  assert.deepEqual(minusculas, []);
+});
+
 test('páginas de serviço: todo link interno aponta para uma página que existe', () => {
   const links = [];
   for (const p of PAGINAS_SERVICO) {

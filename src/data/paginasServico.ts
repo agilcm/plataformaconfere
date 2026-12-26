@@ -54,7 +54,7 @@ const operacional = (id: string) => OPERATIONAL_SERVICES.find((s) => s.id === id
 const frase = (t: string) =>
   t
     .split(' ')
-    .map((w, i) => (i === 0 || /^[A-ZÁÉÍÓÚ]{2,}$/.test(w) || /[a-z][A-Z]/.test(w) ? w : w.toLowerCase()))
+    .map((w, i) => (i === 0 || /^[A-ZÁÉÍÓÚ]{2,}[,.;:]?$/.test(w) || /[a-z][A-Z]/.test(w) ? w : w.toLowerCase()))
     .join(' ');
 const beneficios = (id: string): Item[] => consultoria(id).benefits.map((b) => ({ titulo: frase(b.title), texto: b.desc }));
 
@@ -64,7 +64,7 @@ const POR_QUE_AGIL: Bloco = {
   itens: [
     { titulo: 'Equipe própria e treinada', texto: 'Seleção criteriosa, treinamento contínuo e NRs em dia.' },
     { titulo: 'Supervisão e reposição rápida', texto: 'Gestor dedicado em cada contrato e substituição imediata.' },
-    { titulo: 'Documentação sem pendências', texto: 'NFS-e com certidões negativas todo mês, sem glosas.' },
+    { titulo: 'Documentação sem pendências', texto: 'Nota fiscal com as certidões negativas todo mês, para o pagamento não travar.' },
     { titulo: 'Segurança jurídica', texto: 'Seguro garantia e conformidade com eSocial e CLT.' },
   ],
 };
@@ -111,7 +111,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
     lead: 'Equipes treinadas e supervisionadas para manter seu prédio limpo, seguro e funcionando. Atendemos empresas, condomínios, indústrias e órgãos públicos.',
     contato: 'Terceirização & Facilities',
     whatsapp: 'Olá! Quero um orçamento de terceirização de limpeza ou portaria.',
-    acao: { rotulo: 'Simular o orçamento', href: 'home:#simular-orcamento' },
+    acao: { rotulo: 'Pedir orçamento', href: 'home:#simular-orcamento' },
     blocos: [
       {
         tipo: 'cards',
@@ -157,7 +157,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
     ],
     faq: [faq('Como recebo o orçamento'), faq('A Ágil CM atende empresas e prefeituras'), faq('Em quais cidades')],
     relacionados: ['limpeza-urbana', 'suprimentos', 'folha-de-pagamento'],
-    atualizado: '2026-11-12',
+    atualizado: '2026-12-26',
   },
   {
     slug: 'limpeza-urbana',
@@ -169,7 +169,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
     lead: 'Cidades e áreas verdes bem cuidadas, com equipe própria e maquinário moderno. Atendemos prefeituras, autarquias, consórcios intermunicipais e empresas.',
     contato: 'Limpeza Urbana & Jardinagem',
     whatsapp: 'Olá! Quero um orçamento de capina, roçada, limpeza urbana ou jardinagem.',
-    acao: { rotulo: 'Simular o orçamento', href: 'home:#simular-orcamento' },
+    acao: { rotulo: 'Pedir orçamento', href: 'home:#simular-orcamento' },
     blocos: [
       {
         tipo: 'cards',
@@ -212,7 +212,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
     ],
     faq: [faq('Como recebo o orçamento'), faq('A Ágil CM atende empresas e prefeituras'), faq('Em quais cidades')],
     relacionados: ['terceirizacao', 'suprimentos', 'prefeituras'],
-    atualizado: '2026-11-12',
+    atualizado: '2026-12-26',
   },
   {
     slug: 'suprimentos',
@@ -222,7 +222,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
       'Merenda escolar, material escolar e pedagógico, informática, limpeza e utilidades para prefeituras e empresas, com nota fiscal e entrega pontual.',
     eyebrow: 'Suprimentos',
     h1: 'Fornecimento de suprimentos para prefeituras e empresas',
-    lead: 'Entrega pontual de materiais com nota fiscal e procedência garantida, para as demandas de rotina e as emergenciais do setor público e privado.',
+    lead: 'Merenda, material escolar, informática, limpeza e utilidades, com entrega pontual, nota fiscal e garantia de procedência.',
     contato: 'Fornecimento de Suprimentos',
     whatsapp: 'Olá! Quero um orçamento de fornecimento de suprimentos.',
     blocos: [
@@ -253,14 +253,14 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
       },
       {
         tipo: 'destaque',
-        titulo: 'Fornecedor do poder público',
-        texto: 'A Ágil CM também vende para prefeituras e órgãos públicos, com documentação pronta para licitações e contratações diretas.',
+        titulo: 'Documentação pronta para contratar',
+        texto: 'Atendemos por pregão, dispensa ou contratação direta, com certidões e cadastros em dia.',
         link: { rotulo: 'Ver os editais abertos em Minas Gerais', href: 'rota:licitacoes' },
       },
     ],
     faq: [faq('A Ágil CM atende empresas e prefeituras'), faq('Em quais cidades')],
     relacionados: ['terceirizacao', 'limpeza-urbana', 'assessoria-licitacoes'],
-    atualizado: '2026-11-16',
+    atualizado: '2026-12-26',
   },
   {
     slug: 'prefeituras',
@@ -299,7 +299,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
     ],
     faq: [faq('Como funciona o estudo do GILRAT'), faq('O PEM acabou'), faq('A Ágil CM atende empresas e prefeituras')],
     relacionados: ['gilrat', 'reparcelamento-previdenciario', 'limpeza-urbana'],
-    atualizado: '2026-11-16',
+    atualizado: '2026-12-26',
   },
   {
     slug: 'gilrat',
@@ -341,7 +341,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
       },
     ],
     relacionados: ['prefeituras', 'reparcelamento-previdenciario'],
-    atualizado: '2026-11-12',
+    atualizado: '2026-12-26',
   },
   {
     slug: 'reparcelamento-previdenciario',
@@ -361,7 +361,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
     ],
     faq: [faq('O PEM acabou'), faq('A Ágil CM atende empresas e prefeituras')],
     relacionados: ['prefeituras', 'gilrat'],
-    atualizado: '2026-11-12',
+    atualizado: '2026-12-26',
   },
   {
     slug: 'folha-de-pagamento',
@@ -371,7 +371,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
       'Folha de pagamento e Departamento Pessoal terceirizados, consultoria de RH e revisão de cálculos e encargos, com eSocial, FGTS Digital e DCTFWeb em dia.',
     eyebrow: 'Departamento Pessoal e RH',
     h1: 'Folha de pagamento, Departamento Pessoal e consultoria de RH',
-    lead: 'Cuidamos da folha e do Departamento Pessoal da sua empresa, revisamos cálculos e encargos e estruturamos o RH para crescer com segurança trabalhista.',
+    lead: 'Cuidamos da folha e do Departamento Pessoal da sua empresa, revisamos cálculos e encargos e organizamos o RH para ela crescer com segurança.',
     contato: 'Folha de Pagamento & DP',
     whatsapp: 'Olá! Quero falar sobre folha de pagamento, Departamento Pessoal ou RH.',
     blocos: [
@@ -404,7 +404,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
     ],
     faq: [faq('Vocês fazem a folha de pagamento'), faq('Quanto custa um funcionário'), faq('Minha empresa pode estar pagando imposto a mais')],
     relacionados: ['recuperacao-tributaria', 'assessoria-licitacoes', 'terceirizacao'],
-    atualizado: '2026-11-12',
+    atualizado: '2026-12-26',
   },
   {
     slug: 'recuperacao-tributaria',
@@ -434,7 +434,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
     ],
     faq: [faq('Minha empresa pode estar pagando imposto a mais'), faq('Quanto custa um funcionário')],
     relacionados: ['folha-de-pagamento', 'assessoria-licitacoes'],
-    atualizado: '2026-11-12',
+    atualizado: '2026-12-26',
   },
   {
     slug: 'assessoria-licitacoes',
@@ -444,7 +444,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
       'Monitoramento de editais, habilitação, proposta e pregão eletrônico até o empenho. Assessoria para empresas venderem a prefeituras e órgãos públicos.',
     eyebrow: 'Licitações públicas',
     h1: 'Assessoria em licitações públicas',
-    lead: 'Prefeituras e órgãos públicos compram de tudo, o ano inteiro. Cuidamos da burocracia, dos documentos e do pregão para sua empresa disputar e vencer com segurança, dentro da Lei 14.133/2021.',
+    lead: 'O poder público compra de tudo, o ano inteiro. Cuidamos da burocracia, dos documentos e do pregão para sua empresa disputar e vencer com segurança, dentro da Lei 14.133/2021.',
     contato: 'Assessoria em Licitações',
     whatsapp: 'Olá! Quero vender para prefeituras e órgãos públicos com a assessoria da Ágil CM.',
     acao: { rotulo: 'Ver editais abertos em MG', href: 'rota:licitacoes' },
@@ -491,7 +491,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
       {
         tipo: 'lista',
         titulo: 'Portais que operamos',
-        itens: ['Compras.gov.br', 'BLL Compras', 'Licitanet', 'Portal de Compras Públicas', 'BNC Compras'],
+        itens: ['Compras.gov.br', 'Licitar Digital (AMM Licita)', 'Portal de Compras Públicas', 'BLL Compras', 'Licitanet', 'BNC Compras'],
       },
       { tipo: 'destaque', titulo: 'Como cobramos', texto: licitacoes.pricing! },
       {
@@ -504,7 +504,7 @@ export const PAGINAS_SERVICO: PaginaServico[] = [
     ],
     faq: [faq('Nunca vendi para prefeitura'), faq('A Ágil CM atende empresas e prefeituras'), faq('Em quais cidades')],
     relacionados: ['folha-de-pagamento', 'recuperacao-tributaria', 'suprimentos'],
-    atualizado: '2026-11-16',
+    atualizado: '2026-12-26',
   },
 ];
 

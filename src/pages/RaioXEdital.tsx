@@ -70,7 +70,7 @@ export function DetalheCompra({
         type="button"
         onClick={toggle}
         aria-expanded={aberto}
-        className="inline-flex items-center gap-2 text-[15px] font-bold text-[#0F2053] hover:text-[#0369B3] cursor-pointer"
+        className="inline-flex items-center gap-2 text-left text-[15px] font-bold text-[#0F2053] hover:text-[#0369B3] cursor-pointer"
       >
         <span className={`inline-block transition-transform ${aberto ? 'rotate-90' : ''}`} aria-hidden="true">
           ›

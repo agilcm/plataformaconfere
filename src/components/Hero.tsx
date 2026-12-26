@@ -17,7 +17,7 @@ const SLIDES = [
     id: 'rh',
     tag: 'RH, Folha e Consultoria',
     title: 'Folha de pagamento, RH e recuperação tributária',
-    text: 'Departamento Pessoal completo e impostos pagos a mais de volta.',
+    text: 'Departamento Pessoal completo e revisão do que se paga a mais na folha.',
     points: ['Folha de pagamento e DP', 'Auditoria e recuperação tributária', 'GILRAT e reparcelamento para prefeituras'],
     image: `${import.meta.env.BASE_URL}images/service_operational_management.webp`,
     alt: 'Reunião de consultoria de RH e tributária',
@@ -27,7 +27,7 @@ const SLIDES = [
   {
     id: 'licitacoes',
     tag: 'Assessoria em Licitações',
-    title: 'Sua empresa vendendo para prefeituras e governo',
+    title: 'Sua empresa vendendo para prefeituras e órgãos públicos',
     text: 'Do edital ao empenho: documentos, proposta e pregão eletrônico.',
     points: ['Monitoramento de editais', 'Habilitação e proposta', 'Disputa no pregão eletrônico'],
     image: '',
@@ -52,7 +52,9 @@ function EditalIllustration() {
           {rows.map((r) => (
             <li key={r} className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
               <span className="w-4 h-4 rounded-full bg-[#0478CA] text-white flex items-center justify-center">
-                <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={4}><path d="M5 13l4 4L19 7" /></svg>
+                <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={4}>
+                  <path d="M5 13l4 4L19 7" />
+                </svg>
               </span>
               {r}
             </li>
@@ -80,7 +82,7 @@ export default function Hero() {
     reduced.current = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   }, []);
 
-  // Passa sozinho entre os dois serviços; pausa quando o visitante está interagindo
+  // Passa sozinho entre as três áreas; pausa quando o visitante está interagindo
   useEffect(() => {
     if (paused || reduced.current) return;
     const t = setTimeout(() => setActive((a) => (a + 1) % SLIDES.length), INTERVAL);
@@ -94,15 +96,12 @@ export default function Hero() {
           {/* Texto principal */}
           <div className="lg:col-span-6">
             <p className="text-sm font-bold text-[#0369B3] mb-3">Astolfo Dutra · Zona da Mata · MG</p>
-            <h1
-              id="titulo-principal"
-              className="text-4xl sm:text-5xl font-bold font-display text-[#0F2053] leading-[1.1] tracking-tight [text-wrap:balance]"
-            >
+            <h1 id="titulo-principal" className="text-4xl sm:text-5xl font-bold font-display text-[#0F2053] leading-[1.1] tracking-tight [text-wrap:balance]">
               Terceirização, licitações e RH para empresas e prefeituras
             </h1>
             <p className="mt-5 text-lg sm:text-xl text-slate-600 leading-relaxed max-w-xl">
-              Cuidamos da operação, da folha e da burocracia, e preparamos sua empresa para vender para o governo. Atendimento
-              próximo e tudo dentro da lei.
+              Cuidamos da operação, da folha e da burocracia, e ajudamos sua empresa a vender para prefeituras e órgãos públicos. Atendimento próximo e tudo
+              dentro da lei.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row gap-3">
               <a href="#simular-orcamento" className={btnPrimary}>
@@ -110,11 +109,11 @@ export default function Hero() {
                 <Icon name="arrow" className="w-5 h-5" />
               </a>
               <a href="#licitacoes" className={btnSecondary}>
-                Vender para o governo
+                Vender ao governo
               </a>
             </div>
             <ul className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[15px] text-slate-700">
-              {['Equipe própria e treinada', 'Regularidade fiscal em dia', 'Atendimento em MG, RJ e SP'].map((t) => (
+              {['Equipe própria e treinada', 'Certidões sempre em dia', 'Atendimento em MG, RJ e SP'].map((t) => (
                 <li key={t} className="flex items-center gap-2">
                   <span className="w-6 h-6 rounded-full bg-[#0478CA]/10 text-[#0369B3] flex items-center justify-center shrink-0">
                     <Icon name="check" className="w-4 h-4" />
@@ -125,7 +124,7 @@ export default function Hero() {
             </ul>
           </div>
 
-          {/* Vitrine automática dos dois serviços */}
+          {/* Vitrine automática das três áreas */}
           <div
             className="lg:col-span-6"
             onMouseEnter={() => setPaused(true)}
@@ -146,15 +145,15 @@ export default function Hero() {
                   className={`absolute inset-0 transition-opacity duration-700 ${active === i ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
                 >
                   {s.image ? (
-                  <img
-                    src={s.image}
-                    alt={s.alt}
-                    width={1200}
-                    height={825}
-                    loading={i === 0 ? 'eager' : 'lazy'}
-                    fetchPriority={i === 0 ? 'high' : 'auto'}
-                    className="absolute inset-0 w-full h-full object-cover"
-                  />
+                    <img
+                      src={s.image}
+                      alt={s.alt}
+                      width={1200}
+                      height={825}
+                      loading={i === 0 ? 'eager' : 'lazy'}
+                      fetchPriority={i === 0 ? 'high' : 'auto'}
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
                   ) : (
                     <EditalIllustration />
                   )}
@@ -185,7 +184,7 @@ export default function Hero() {
             </div>
 
             {/* Indicadores (o carrossel passa sozinho; clicar é opcional) */}
-            <div className="mt-4 grid grid-cols-3 gap-3">
+            <div className="mt-4 grid grid-cols-3 items-start gap-3">
               {SLIDES.map((s, i) => (
                 <button
                   key={s.id}
@@ -198,12 +197,12 @@ export default function Hero() {
                   <span className="block h-1.5 w-full min-w-14 rounded-full bg-slate-200 overflow-hidden">
                     <span
                       key={`${active}-${paused}`}
-                      className={`block h-full bg-[#0478CA] rounded-full ${
-                        active === i ? (paused ? 'w-full' : 'hero-progress') : 'w-0'
-                      }`}
+                      className={`block h-full bg-[#0478CA] rounded-full ${active === i ? (paused ? 'w-full' : 'hero-progress') : 'w-0'}`}
                     />
                   </span>
-                  <span className={`block mt-1.5 text-xs sm:text-sm font-semibold leading-tight ${active === i ? 'text-[#0F2053]' : 'text-slate-500'}`}>{s.tag}</span>
+                  <span className={`block mt-1.5 text-xs sm:text-sm font-semibold leading-tight ${active === i ? 'text-[#0F2053]' : 'text-slate-500'}`}>
+                    {s.tag}
+                  </span>
                 </button>
               ))}
             </div>

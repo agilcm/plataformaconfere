@@ -292,7 +292,7 @@ export default function ContratosTab() {
                   {(
                     [
                       ['mg', 'Minas Gerais'],
-                      ['zona-da-mata', 'Zona da Mata mineira'],
+                      ['zona-da-mata', 'Zona da Mata'],
                     ] as const
                   ).map(([v, label]) => (
                     <button

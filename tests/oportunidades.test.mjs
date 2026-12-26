@@ -150,3 +150,13 @@ test('distância: empate de preço e de desconto', () => {
   assert.equal(distancia({ col: 2, melhor: 20, venc: 20, desconto: true }).texto, 'mesmo desconto');
   assert.equal(distancia({ col: 2, melhor: 10.1, venc: 10 }).empate, undefined);
 });
+
+test('distância: um centavo de diferença não é empate (mostra em reais quando a porcentagem daria zero)', () => {
+  const umCentavo = distancia({ col: 2, melhor: 34.2, venc: 34.19 });
+  assert.equal(umCentavo.empate, undefined);
+  assert.ok(umCentavo.valor > 0 && umCentavo.valor < 0.05, 'segue contando como "perto"');
+  assert.match(umCentavo.texto, /^R\$\s0,01 acima$/);
+  assert.match(distancia({ col: 2, melhor: 125000.5, venc: 125000 }).texto, /^R\$\s0,50 acima$/);
+  assert.match(distancia({ col: 3, melhor: 34.18, venc: 34.19 }).texto, /^R\$\s0,01 abaixo$/);
+  assert.equal(distancia({ col: 2, melhor: 0.1 + 0.2, venc: 0.3 }).empate, true, 'erro de ponto flutuante não vira diferença');
+});

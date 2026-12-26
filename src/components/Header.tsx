@@ -9,22 +9,29 @@ export const NAV_LINKS = [
   { href: '#terceirizacao', label: 'Terceirização' },
   { href: '#prefeituras', label: 'Prefeituras' },
   { href: '#rh-dp', label: 'RH e DP' },
+  { href: '#licitacoes', label: 'Assessoria em licitações' },
   { href: ROUTES.diagnostico, label: 'Diagnóstico grátis' },
   { href: ROUTES.ondeAtuamos, label: 'Onde atuamos' },
-  { href: '#simular-orcamento', label: 'Pedir Orçamento' },
+  { href: '#simular-orcamento', label: 'Pedir orçamento' },
   { href: '#contato', label: 'Contato' },
 ];
-const hrefNav = (base: string, href: string) => (href.startsWith('#') ? base + href : href);
 
 export const LICITACOES_PAGE = ROUTES.licitacoes;
 
-type Pagina = 'home' | 'licitacoes' | 'servico' | 'privado' | 'dados' | 'docpref' | 'cnpj';
+export type Pagina = 'home' | 'licitacoes' | 'servico' | 'privacidade' | 'privado' | 'dados' | 'docpref' | 'cnpj';
+
+/**
+ * Endereço de um item do menu na página atual. As páginas de serviço têm formulário de contato próprio, já com o
+ * assunto escolhido: nelas o "Contato" rola até ele, em vez de voltar para a página inicial.
+ */
+export const hrefNav = (page: Pagina, href: string) =>
+  !href.startsWith('#') || page === 'home' || (page === 'servico' && href === '#contato') ? href : ROUTES.home + href;
 
 /** Páginas da área da equipe (Privado): o botão do topo fica destacado nelas */
 const PAGINAS_EQUIPE: Pagina[] = ['docpref', 'cnpj', 'privado', 'dados'];
 
 interface HeaderProps {
-  /** Página atual: na página de licitações os links apontam para a home (/#secao) */
+  /** Página atual: fora da home, os links das seções apontam para ela (/#secao) */
   page?: Pagina;
 }
 
@@ -38,7 +45,6 @@ function Cadeado({ className = 'w-4 h-4' }: { className?: string }) {
 }
 
 export default function Header({ page = 'home' }: HeaderProps) {
-  const base = page === 'home' ? '' : ROUTES.home;
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const naEquipe = PAGINAS_EQUIPE.includes(page);
@@ -85,7 +91,7 @@ export default function Header({ page = 'home' }: HeaderProps) {
             <a
               href={ROUTES.privado}
               aria-current={page === 'privado' ? 'page' : undefined}
-              title="Área da equipe: Licitações Ágil, Possíveis clientes, DocPref e Consulta CNPJ"
+              title="Área da equipe da Ágil CM"
               className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-semibold rounded-xl border transition-colors whitespace-nowrap ${
                 naEquipe ? 'bg-slate-100 border-slate-300 text-[#0F2053]' : 'border-slate-200 text-slate-600 hover:border-slate-300 hover:text-[#0F2053]'
               }`}
@@ -138,7 +144,7 @@ export default function Header({ page = 'home' }: HeaderProps) {
           className={`hidden ${naEquipe ? '' : 'xl:flex'} items-center justify-center gap-5 py-3 border-t border-slate-100 text-[14px] font-semibold text-slate-700`}
         >
           {NAV_LINKS.map((l) => (
-            <a key={l.href} href={hrefNav(base, l.href)} className="hover:text-[#0369B3] transition-colors whitespace-nowrap">
+            <a key={l.href} href={hrefNav(page, l.href)} className="hover:text-[#0369B3] transition-colors whitespace-nowrap">
               {l.label}
             </a>
           ))}
@@ -159,7 +165,7 @@ export default function Header({ page = 'home' }: HeaderProps) {
             {NAV_LINKS.map((l) => (
               <a
                 key={l.href}
-                href={hrefNav(base, l.href)}
+                href={hrefNav(page, l.href)}
                 onClick={() => setOpen(false)}
                 className="px-2 py-3 text-lg font-semibold text-[#0F2053] border-b border-slate-100 last:border-0"
               >
@@ -185,7 +191,7 @@ export default function Header({ page = 'home' }: HeaderProps) {
               <Cadeado className="w-5 h-5 shrink-0 text-slate-500" />
               <span>
                 <span className="block text-base font-bold">Privado</span>
-                <span className="block text-sm text-slate-500">Área da equipe: Licitações Ágil, Possíveis clientes, DocPref e Consulta CNPJ</span>
+                <span className="block text-sm text-slate-500">Área da equipe da Ágil CM</span>
               </span>
             </a>
           </nav>

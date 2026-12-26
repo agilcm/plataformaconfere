@@ -310,7 +310,7 @@ function Login({ area, onEntrar }: { area?: AreaId; onEntrar: () => void }) {
       <h1 className="mt-2 text-2xl sm:text-3xl font-bold font-display text-[#0F2053]">Privado{destino ? ` · ${destino.titulo}` : ''}</h1>
       <p className="mt-2 text-[15px] text-slate-600">
         {destino ? `Para abrir ${destino.titulo}, entre com o login do Privado. ` : ''}
-        Um login só para a área da equipe: Licitações Ágil, Planilha de custos, Possíveis clientes, DocPref e Consulta CNPJ.
+        Área da equipe da Ágil CM: um login só abre todas as ferramentas.
       </p>
       <label className="block mt-6">
         <span className="text-sm font-semibold text-slate-700">E-mail</span>

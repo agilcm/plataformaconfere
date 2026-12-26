@@ -33,6 +33,7 @@ import { montarAgenda } from '../lib/privado/agenda.js';
 import { distanciaKm } from '../lib/filtrosEditais.js';
 import { consertarAcentos } from '../lib/privado/texto.js';
 import { COMPANY_PROFILE } from '../data/servicesData.ts';
+import { REPRESENTANTE } from '../data/representante.ts';
 import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
 import { Cadeado, useClientesCifrados, type EstadoCofre } from './prospeccaoUi.tsx';
@@ -3423,7 +3424,7 @@ table{width:100%;border-collapse:collapse;font-size:10pt;margin:1rem 0}td,th{bor
 <p>O "novo preço pedido" acima repete o custo atual de compra; acrescente as despesas, os tributos e a margem que constaram na proposta original antes de enviar.</p>
 <p>Para comprovar o aumento, seguem anexas as notas fiscais de compra da época da proposta e as atuais, além de cotações de fornecedores. Enquanto o pedido é analisado, a empresa permanece à disposição para prestar os esclarecimentos que forem necessários.</p>
 <p>Nestes termos, pede deferimento.</p>
-<p style="margin-top:3rem">______________________________________<br>${escHtml(COMPANY_PROFILE.representative)}<br>${escHtml(COMPANY_PROFILE.representativeRole)}<br>AGIL CM SOLUCOES INTEGRADAS LTDA · CNPJ ${escHtml(COMPANY_PROFILE.cnpj)}</p>
+<p style="margin-top:3rem">______________________________________<br>${escHtml(REPRESENTANTE.nome)}<br>${escHtml(REPRESENTANTE.cargo)}<br>AGIL CM SOLUCOES INTEGRADAS LTDA · CNPJ ${escHtml(COMPANY_PROFILE.cnpj)}</p>
 </body></html>`;
   const w = window.open('', '_blank');
   if (!w) return alert('O navegador bloqueou a janela da carta. Libere as janelas deste site e tente de novo.');

@@ -8,7 +8,8 @@ const moedaInteira = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency
 const pct = (v) => `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 const dataBR = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
 const lance = (v, desconto) => (v == null ? '—' : desconto ? `${pct(v)} de desconto` : moeda(v));
-const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const inteiro = (n) => Number(n).toLocaleString('pt-BR');
+const plural = (n, um, varios) => `${inteiro(n)} ${n === 1 ? um : varios}`;
 // descrição do item na tabela: o começo basta para reconhecer o produto
 const curta = (t, max = 64) => {
   const s = String(t || '').replace(/…$/, '');
@@ -22,7 +23,8 @@ const semAcento = (t) =>
 
 /**
  * Quão perto a empresa ficou da vencedora: em % do preço (menor preço) ou em pontos percentuais (maior desconto).
- * @returns {{ valor: number, texto: string } | null}
+ * Quando a porcentagem arredondaria para zero, a diferença vai em reais ("R$ 0,01 acima"): só é empate o lance igual.
+ * @returns {{ valor: number, texto: string, empate?: boolean } | null}
  */
 export function distancia(d) {
   if (d.venc == null || d.melhor == null) return null;
@@ -33,8 +35,10 @@ export function distancia(d) {
   }
   const dif = diferenca(d);
   if (dif == null) return null;
-  // mesmo lance da vencedora: perdeu no desempate (leva quem registrou o lance primeiro)
-  if (Math.abs(dif) < 0.05) return { valor: 0, texto: 'mesmo preço', empate: true };
+  const emReais = Math.abs(d.melhor - d.venc);
+  // mesmo lance da vencedora: perdeu no desempate (costuma levar quem registrou o lance primeiro)
+  if (emReais < 0.00005) return { valor: 0, texto: 'mesmo preço', empate: true };
+  if (Math.abs(dif) < 0.05) return { valor: dif, texto: `${moeda(emReais)} ${dif > 0 ? 'acima' : 'abaixo'}` };
   return { valor: dif, texto: `${dif >= 0 ? '+' : ''}${pct(dif)}` };
 }
 
@@ -97,7 +101,7 @@ export function leituras(a) {
     );
   if (a.empates)
     out.push(
-      `Em ${plural(a.empates, 'item', 'itens')} a empresa deu o mesmo lance da vencedora e perdeu no desempate, que fica com quem registrou o lance primeiro. Lançar no momento certo resolve esse tipo de perda.`,
+      `Em ${plural(a.empates, 'item', 'itens')} a empresa deu o mesmo lance da vencedora e perdeu no desempate, que costuma ficar com quem registrou o lance primeiro. Lançar no momento certo evita esse tipo de perda.`,
     );
   if (a.perto)
     out.push(
@@ -161,7 +165,7 @@ export function blocosDiagnostico(empresa, dados, o) {
       widths: [1, 1, 1, 1, 1],
       header: ['Itens sem vencer', 'Licitações', '2º lugar', 'Perto da vencedora', 'Melhor preço sem levar'],
       headerAlign: ['center', 'center', 'center', 'center', 'center'],
-      rows: [[a.itens, a.licitacoes, a.segundo, a.perto, a.naoLevou].map((v) => ({ text: String(v), align: 'center', bold: true }))],
+      rows: [[a.itens, a.licitacoes, a.segundo, a.perto, a.naoLevou].map((v) => ({ text: inteiro(v), align: 'center', bold: true }))],
     },
     ...(a.valorNaMesa > 0
       ? [
@@ -220,8 +224,8 @@ export function blocosDiagnostico(empresa, dados, o) {
   ];
 }
 
-/** Mensagem curta para o primeiro contato (WhatsApp ou e-mail) */
 /**
+ * Mensagem curta para o primeiro contato (WhatsApp ou e-mail)
  * @param {{ abrangencia?: string, link?: string }} [o]  link: endereço do diagnóstico da empresa no site
  */
 export function mensagemContato(empresa, dados, o = {}) {
@@ -282,7 +286,7 @@ export function notaOportunidade(empresa, licitacoes, hoje) {
   if (viravel.length) motivos.push(`perdeu ${plural(viravel.length, 'item', 'itens')} por pouco ou com o melhor preço`);
   if (dias != null) motivos.push(dias === 0 ? 'disputou hoje' : `última disputa há ${plural(dias, 'dia', 'dias')}`);
   if (valorPerto > 0) motivos.push(`${valorCurto(valorPerto)} levados pelas vencedoras nesses itens`);
-  if (nLic > 1) motivos.push(`${nLic} licitações disputadas`);
+  if (nLic > 1) motivos.push(`${inteiro(nLic)} licitações disputadas`);
   return { nota, faixa: nota >= 60 ? 'quente' : nota >= 35 ? 'morna' : 'fria', motivos, perto: viravel.length, valorPerto, ultima, dias };
 }
 

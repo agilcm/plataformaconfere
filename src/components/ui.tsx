@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ROUTES } from '../lib/routes.ts';
 
 // Cabeçalho padrão das seções: rótulo curto + título (h2) + frase de apoio
 export function SectionHeader({ eyebrow, title, lead, center = false, id }: { eyebrow: string; title: string; lead?: string; center?: boolean; id?: string }) {
@@ -69,3 +70,27 @@ export const btnSecondary =
   'inline-flex items-center justify-center gap-2 px-6 py-3.5 text-base font-semibold text-[#0F2053] bg-white hover:bg-slate-50 border-2 border-[#0F2053]/15 rounded-xl transition-colors cursor-pointer';
 export const btnWhatsApp =
   'inline-flex items-center justify-center gap-2 px-6 py-3.5 text-base font-bold text-white bg-[#0E7A3F] hover:bg-[#0B6535] rounded-xl transition-colors shadow-sm cursor-pointer';
+
+/**
+ * Campo escondido contra robôs: quem usa o site não vê nem alcança pelo teclado; robô costuma preencher tudo.
+ * Quem recebe o valor não envia a mensagem quando ele vem preenchido.
+ */
+export function CampoIsca({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div aria-hidden="true" className="absolute w-px h-px overflow-hidden opacity-0 pointer-events-none">
+      <input type="text" name="nao_preencher" tabIndex={-1} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  );
+}
+
+/** Aviso ao lado dos formulários: para que servem os dados e onde está a política */
+export function AvisoPrivacidade({ className = '' }: { className?: string }) {
+  return (
+    <p className={`text-sm text-slate-500 ${className}`}>
+      Usamos seus dados só para responder a este pedido.{' '}
+      <a href={ROUTES.privacidade} className="underline underline-offset-2 hover:text-[#0369B3]">
+        Política de privacidade
+      </a>
+    </p>
+  );
+}

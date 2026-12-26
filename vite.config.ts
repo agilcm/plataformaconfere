@@ -51,6 +51,7 @@ export default defineConfig(() => {
           servico: path.resolve(import.meta.dirname, 'servico/index.html'),
           ondeAtuamos: path.resolve(import.meta.dirname, 'onde-atuamos/index.html'),
           diagnostico: path.resolve(import.meta.dirname, 'diagnostico-licitacoes/index.html'),
+          privacidade: path.resolve(import.meta.dirname, 'privacidade/index.html'),
           consultaCnpj: path.resolve(import.meta.dirname, 'consulta-cnpj/index.html'),
           cnis: path.resolve(import.meta.dirname, 'cnis/index.html'),
         },

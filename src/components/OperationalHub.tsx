@@ -6,10 +6,13 @@ import { rotaServico } from '../lib/routes.ts';
 const PAGINA: Record<string, string> = { facilities: 'terceirizacao', urbana: 'limpeza-urbana', suprimentos: 'suprimentos' };
 
 interface OperationalHubProps {
+  /** Abre o pedido de orçamento de terceirização (área, equipe e frequência) */
   onQuote: (serviceId: string) => void;
+  /** Abre o formulário de contato com o serviço escolhido (materiais: não faz sentido pedir área nem equipe) */
+  onContact: (service?: string) => void;
 }
 
-export default function OperationalHub({ onQuote }: OperationalHubProps) {
+export default function OperationalHub({ onQuote, onContact }: OperationalHubProps) {
   return (
     <section id="terceirizacao" aria-labelledby="titulo-terceirizacao" className="py-12 sm:py-16 bg-white">
       <Container>
@@ -22,7 +25,10 @@ export default function OperationalHub({ onQuote }: OperationalHubProps) {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {OPERATIONAL_GROUPS.map((g) => (
-            <article key={g.id} className="flex flex-col p-7 rounded-2xl border border-slate-200 bg-[#F7FAFD] hover:border-[#0478CA]/40 hover:shadow-lg hover:shadow-[#0F2053]/5 transition-all">
+            <article
+              key={g.id}
+              className="flex flex-col p-7 rounded-2xl border border-slate-200 bg-[#F7FAFD] hover:border-[#0478CA]/40 hover:shadow-lg hover:shadow-[#0F2053]/5 transition-all"
+            >
               <div className="w-14 h-14 rounded-2xl bg-[#0478CA] text-white flex items-center justify-center mb-5">
                 <Icon name={g.icon} className="w-7 h-7" />
               </div>
@@ -38,7 +44,7 @@ export default function OperationalHub({ onQuote }: OperationalHubProps) {
               </ul>
               <button
                 type="button"
-                onClick={() => onQuote(g.quoteServiceId)}
+                onClick={() => (g.quoteServiceId ? onQuote(g.quoteServiceId) : onContact(g.contactService))}
                 className="mt-7 inline-flex items-center justify-center gap-2 w-full px-5 py-3 text-base font-bold text-[#0369B3] bg-white border-2 border-[#0478CA]/25 hover:border-[#0478CA] rounded-xl transition-colors cursor-pointer"
               >
                 Pedir orçamento

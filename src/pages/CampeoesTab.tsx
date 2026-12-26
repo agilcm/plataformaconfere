@@ -6,7 +6,19 @@ import { useMemo, useState } from 'react';
 import { Container, Icon } from '../components/ui.tsx';
 import { cnpjFormatado, filtrarCampeoes, itensGanhos, linhasPlanilhaCampeoes } from '../lib/possiveisClientes.js';
 import { baixarXlsx } from '../lib/xlsx.js';
-import { AvisoCarregando, brl, campo, chip, LinhaLicitacao, valorLance, NotaFonte, Periodo, useProspeccao, type MetaProspeccao } from './prospeccaoUi.tsx';
+import {
+  AvisoCarregando,
+  brl,
+  campo,
+  chip,
+  LinhaLicitacao,
+  milhar,
+  valorLance,
+  NotaFonte,
+  Periodo,
+  useProspeccao,
+  type MetaProspeccao,
+} from './prospeccaoUi.tsx';
 
 interface Vitoria {
   lic: number;
@@ -30,7 +42,7 @@ interface Campeao {
   fantasia: string;
   cidade: string;
   uf: string;
-  /** é de uma das cidades escolhidas */
+  /** é de uma das cidades da região (as que a Ágil CM acompanha mais de perto) */
   alvo: boolean;
   porte: string;
   atividade: string;
@@ -47,6 +59,7 @@ interface Dados extends MetaProspeccao {
 const PORTAL_ATAS = 'Portal de Compras Públicas';
 const portalDe = (l: { portal?: string }) => l.portal || PORTAL_ATAS;
 
+const PORTAIS_A_VISTA = 12;
 const brlInteiro = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
 function CartaoCampeao({ e, posicao, licitacoes }: { e: Campeao; posicao: number; licitacoes: Dados['licitacoes'] }) {
@@ -81,7 +94,7 @@ function CartaoCampeao({ e, posicao, licitacoes }: { e: Campeao; posicao: number
             </span>
             <span className="mt-2 flex flex-wrap gap-1.5">
               <span className="px-2.5 py-0.5 rounded-full text-sm font-bold bg-emerald-100 text-emerald-900">
-                {nItens} {nItens === 1 ? 'item ganho' : 'itens ganhos'}
+                {milhar(nItens)} {nItens === 1 ? 'item ganho' : 'itens ganhos'}
               </span>
               {e.total > 0 && <span className="px-2.5 py-0.5 rounded-full text-sm font-bold bg-[#EAF4FC] text-[#0F2053]">{brlInteiro(e.total)} levados</span>}
               <span className="px-2.5 py-0.5 rounded-full text-sm font-semibold bg-slate-100 text-slate-700">
@@ -91,11 +104,11 @@ function CartaoCampeao({ e, posicao, licitacoes }: { e: Campeao; posicao: number
               <span className="px-2.5 py-0.5 rounded-full text-sm font-semibold bg-slate-100 text-slate-700">
                 {portais.length === 1 ? portais[0] : `${portais.length} portais`}
               </span>
-              {e.alvo && <span className="px-2.5 py-0.5 rounded-full text-sm font-bold bg-amber-100 text-amber-900">cidade escolhida</span>}
+              {e.alvo && <span className="px-2.5 py-0.5 rounded-full text-sm font-bold bg-amber-100 text-amber-900">da nossa região</span>}
             </span>
           </span>
           <span className="shrink-0 inline-flex items-center gap-1.5 text-[15px] font-bold text-[#0369B3]">
-            em {nLic} {nLic === 1 ? 'licitação' : 'licitações'}
+            em {milhar(nLic)} {nLic === 1 ? 'licitação' : 'licitações'}
             <Icon name="arrow" className="w-4 h-4 transition-transform group-open:rotate-90" />
           </span>
         </summary>
@@ -136,6 +149,7 @@ export default function CampeoesTab() {
   const [portal, setPortal] = useState('');
   const [q, setQ] = useState('');
   const [mostrar, setMostrar] = useState(30);
+  const [todosPortais, setTodosPortais] = useState(false);
 
   const lista = useMemo(() => (dados ? (filtrarCampeoes(dados, { cidade, q, portal }) as Campeao[]) : []), [dados, cidade, q, portal]);
   // a posição no ranking é a do filtro atual
@@ -162,6 +176,9 @@ export default function CampeoesTab() {
     const nomes = dados?.portais?.length ? dados.portais.map((p) => p.nome) : [PORTAL_ATAS];
     return [...nomes].sort((a, b) => (porPortal[b] || 0) - (porPortal[a] || 0) || nomes.indexOf(a) - nomes.indexOf(b));
   }, [dados, porPortal]);
+  const portaisComGanho = nomesPortais.filter((p) => porPortal[p] || portal === p);
+  // muitos portais têm só um punhado de empresas: os maiores ficam à vista (e o escolhido), o resto abre num clique
+  const portaisVisiveis = todosPortais ? portaisComGanho : portaisComGanho.filter((p, i) => i < PORTAIS_A_VISTA || p === portal);
   const nAlvo = Object.values(porCidade).reduce((s, n) => s + n, 0);
 
   const excel = () => {
@@ -199,10 +216,10 @@ export default function CampeoesTab() {
             <Periodo dados={dados} />
             <ul className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
               {[
-                [String(dados.resumo.empresas), dados.resumo.empresas === 1 ? 'empresa vencedora' : 'empresas vencedoras'],
-                [String(dados.resumo.itens), 'itens ganhos'],
-                [String(dados.resumo.licitacoes), 'licitações'],
-                [String(nAlvo), `das ${dados.cidades.length} cidades escolhidas`],
+                [milhar(dados.resumo.empresas), dados.resumo.empresas === 1 ? 'empresa vencedora' : 'empresas vencedoras'],
+                [milhar(dados.resumo.itens), 'itens ganhos'],
+                [milhar(dados.resumo.licitacoes), 'licitações'],
+                [milhar(nAlvo), `empresas das ${dados.cidades.length} cidades da nossa região`],
               ].map(([valor, rotulo]) => (
                 <li key={rotulo} className="p-4 rounded-2xl bg-white border border-slate-200">
                   <strong className="block text-2xl sm:text-3xl font-bold font-display text-[#0F2053] tabular-nums">{valor}</strong>
@@ -221,7 +238,7 @@ export default function CampeoesTab() {
                     Todas as cidades
                   </button>
                   <button type="button" aria-pressed={cidade === '*'} onClick={() => setCidade(cidade === '*' ? '' : '*')} className={chip(cidade === '*')}>
-                    Só as {dados.cidades.length} cidades escolhidas <span className="tabular-nums opacity-80">({nAlvo})</span>
+                    Só as {dados.cidades.length} cidades da nossa região <span className="tabular-nums opacity-80">({milhar(nAlvo)})</span>
                   </button>
                   {dados.cidades.map((c) => (
                     <button key={c} type="button" aria-pressed={cidade === c} onClick={() => setCidade(cidade === c ? '' : c)} className={chip(cidade === c)}>
@@ -246,22 +263,30 @@ export default function CampeoesTab() {
                   >
                     Todos os portais
                   </button>
-                  {nomesPortais
-                    .filter((p) => porPortal[p] || portal === p)
-                    .map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        aria-pressed={portal === p}
-                        onClick={() => {
-                          setPortal(portal === p ? '' : p);
-                          setMostrar(30);
-                        }}
-                        className={chip(portal === p)}
-                      >
-                        {p} <span className="tabular-nums opacity-80">({porPortal[p] || 0})</span>
-                      </button>
-                    ))}
+                  {portaisVisiveis.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      aria-pressed={portal === p}
+                      onClick={() => {
+                        setPortal(portal === p ? '' : p);
+                        setMostrar(30);
+                      }}
+                      className={chip(portal === p)}
+                    >
+                      {p} <span className="tabular-nums opacity-80">({milhar(porPortal[p])})</span>
+                    </button>
+                  ))}
+                  {portaisComGanho.length > PORTAIS_A_VISTA && (
+                    <button
+                      type="button"
+                      aria-expanded={todosPortais}
+                      onClick={() => setTodosPortais((v) => !v)}
+                      className="px-2 py-2 text-[15px] font-bold text-[#0369B3] hover:text-[#03609F] underline underline-offset-4 cursor-pointer"
+                    >
+                      {todosPortais ? 'Mostrar menos' : `Mostrar todos os ${portaisComGanho.length} portais`}
+                    </button>
+                  )}
                 </div>
                 <p className="mt-2 text-sm text-slate-600">O número entre parênteses é o de empresas que ganharam itens naquele portal.</p>
               </div>
@@ -294,9 +319,9 @@ export default function CampeoesTab() {
 
             <p role="status" className="mt-5 text-base text-slate-800">
               <strong className="text-[#0F2053]">
-                {lista.length} {lista.length === 1 ? 'empresa' : 'empresas'}
+                {milhar(lista.length)} {lista.length === 1 ? 'empresa' : 'empresas'}
               </strong>{' '}
-              com {itens} {itens === 1 ? 'item ganho' : 'itens ganhos'}
+              com {milhar(itens)} {itens === 1 ? 'item ganho' : 'itens ganhos'}
               {total > 0 && <> ({brlInteiro(total)})</>}. Em primeiro, quem ganhou mais itens.
             </p>
             {lista.length === 0 && (
@@ -315,7 +340,7 @@ export default function CampeoesTab() {
                 onClick={() => setMostrar(mostrar + 30)}
                 className="mt-4 px-5 py-3 rounded-xl border-2 border-slate-300 bg-white text-[#0F2053] text-base font-bold hover:border-[#0478CA] cursor-pointer"
               >
-                Mostrar mais {Math.min(30, ordenada.length - mostrar)} de {ordenada.length - mostrar}
+                Mostrar mais {Math.min(30, ordenada.length - mostrar)} de {milhar(ordenada.length - mostrar)}
               </button>
             )}
 

@@ -320,90 +320,85 @@ function PainelEquipe() {
     );
   }
 
+  // quem visita o site não precisa disto: fica só um link discreto para a equipe da Ágil CM
+  if (!aberto)
+    return (
+      <p className="mt-3 text-sm text-slate-500">
+        É da equipe da Ágil CM?{' '}
+        <button type="button" onClick={() => setAberto(true)} className="underline underline-offset-2 hover:text-[#0369B3] cursor-pointer">
+          Conectar à lista da equipe
+        </button>
+      </p>
+    );
+
   return (
     <div className="mt-4 p-4 rounded-xl bg-[#F7FAFD] border border-slate-200">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[15px] text-slate-700">
-          <strong className="text-[#0F2053]">Só neste navegador.</strong> Para a equipe toda ver os mesmos editais salvos, em qualquer computador ou celular,
-          conecte à planilha da equipe.
-        </p>
-        {!aberto && (
-          <button
-            type="button"
-            onClick={() => setAberto(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0F2053] hover:bg-[#13306f] text-white text-[15px] font-bold cursor-pointer"
-          >
-            ☁ Conectar à equipe
-          </button>
-        )}
-      </div>
-      {aberto && (
-        <form
-          className="mt-3 grid sm:grid-cols-3 gap-3"
-          onSubmit={async (ev) => {
-            ev.preventDefault();
-            setOcupado(true);
-            setErro('');
-            try {
-              await conectarEquipe({ url, senha, nome });
-              setAberto(false);
-            } catch (err) {
-              setErro((err as Error).message || 'Não deu para conectar.');
-            } finally {
-              setOcupado(false);
-            }
-          }}
-        >
-          {!MEUS_EDITAIS_URL && (
-            <label className="sm:col-span-3 block">
-              <span className="block text-sm text-slate-600 mb-1">Endereço do App da Web da planilha (https://script.google.com/macros/s/…/exec)</span>
-              <input
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                required
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-[15px] focus:outline-none focus:border-[#0478CA]"
-              />
-            </label>
-          )}
-          <label className="block">
-            <span className="block text-sm text-slate-600 mb-1">Senha da equipe</span>
+      <p className="text-[15px] text-slate-700">Conecte à planilha da equipe para todos verem os mesmos editais salvos, em qualquer computador ou celular.</p>
+      <form
+        className="mt-3 grid sm:grid-cols-3 gap-3"
+        onSubmit={async (ev) => {
+          ev.preventDefault();
+          setOcupado(true);
+          setErro('');
+          try {
+            await conectarEquipe({ url, senha, nome });
+            setAberto(false);
+          } catch (err) {
+            setErro((err as Error).message || 'Não deu para conectar.');
+          } finally {
+            setOcupado(false);
+          }
+        }}
+      >
+        {!MEUS_EDITAIS_URL && (
+          <label className="sm:col-span-3 block">
+            <span className="block text-sm text-slate-600 mb-1">Endereço do App da Web da planilha (https://script.google.com/macros/s/…/exec)</span>
             <input
-              type="password"
-              value={senha}
-              onChange={(e) => setSenha(e.target.value)}
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
               required
-              autoComplete="current-password"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-[15px] focus:outline-none focus:border-[#0478CA]"
             />
           </label>
-          <label className="block">
-            <span className="block text-sm text-slate-600 mb-1">Seu nome (aparece em “salvo por”)</span>
-            <input
-              value={nome}
-              onChange={(e) => setNome(e.target.value)}
-              placeholder="ex.: Allan"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-[15px] focus:outline-none focus:border-[#0478CA]"
-            />
-          </label>
-          <div className="flex items-end gap-3">
-            <button
-              type="submit"
-              disabled={ocupado}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F2053] hover:bg-[#13306f] text-white text-[15px] font-bold cursor-pointer disabled:opacity-50"
-            >
-              {ocupado ? 'Conectando…' : 'Conectar'}
-            </button>
-            <button type="button" onClick={() => setAberto(false)} className="py-2.5 text-sm text-slate-600 underline cursor-pointer">
-              Cancelar
-            </button>
-          </div>
-          {erro && (
-            <p role="alert" className="sm:col-span-3 text-[15px] text-red-700">
-              {erro}
-            </p>
-          )}
-        </form>
-      )}
+        )}
+        <label className="block">
+          <span className="block text-sm text-slate-600 mb-1">Senha da equipe</span>
+          <input
+            type="password"
+            value={senha}
+            onChange={(e) => setSenha(e.target.value)}
+            required
+            autoComplete="current-password"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-[15px] focus:outline-none focus:border-[#0478CA]"
+          />
+        </label>
+        <label className="block">
+          <span className="block text-sm text-slate-600 mb-1">Seu nome (aparece em “salvo por”)</span>
+          <input
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+            placeholder="ex.: Allan"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-[15px] focus:outline-none focus:border-[#0478CA]"
+          />
+        </label>
+        <div className="flex items-end gap-3">
+          <button
+            type="submit"
+            disabled={ocupado}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F2053] hover:bg-[#13306f] text-white text-[15px] font-bold cursor-pointer disabled:opacity-50"
+          >
+            {ocupado ? 'Conectando…' : 'Conectar'}
+          </button>
+          <button type="button" onClick={() => setAberto(false)} className="py-2.5 text-sm text-slate-600 underline cursor-pointer">
+            Cancelar
+          </button>
+        </div>
+        {erro && (
+          <p role="alert" className="sm:col-span-3 text-[15px] text-red-700">
+            {erro}
+          </p>
+        )}
+      </form>
     </div>
   );
 }

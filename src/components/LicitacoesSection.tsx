@@ -25,7 +25,7 @@ const SEGMENTS = [
   'Veículos e combustíveis',
 ];
 
-const PORTALS = ['Compras.gov.br', 'BLL Compras', 'Licitanet', 'Portal de Compras Públicas', 'BNC Compras'];
+const PORTALS = ['Compras.gov.br', 'Licitar Digital (AMM Licita)', 'Portal de Compras Públicas', 'BLL Compras', 'Licitanet', 'BNC Compras'];
 
 export default function LicitacoesSection({ onContact }: Props) {
   return (
@@ -35,16 +35,16 @@ export default function LicitacoesSection({ onContact }: Props) {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
           {/* Texto e chamada */}
           <div className="lg:col-span-5 flex flex-col">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFF4D6] text-[#8A5A00] text-sm font-bold">
-              <Icon name="chart" className="w-4 h-4" />
-              Área que mais cresce
+            <span className="self-start inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFF4D6] text-[#8A5A00] text-sm font-bold">
+              <Icon name="gavel" className="w-4 h-4" />
+              Para empresas
             </span>
             <h2 id="titulo-licitacoes" className="mt-4 text-3xl sm:text-4xl font-bold font-display text-[#0F2053] tracking-tight [text-wrap:balance]">
-              Assessoria em Licitações Públicas: sua empresa vendendo para o governo
+              Assessoria em licitações: sua empresa vendendo para prefeituras e órgãos públicos
             </h2>
             <p className="mt-4 text-lg text-slate-600 leading-relaxed">
-              Prefeituras e órgãos públicos compram de tudo, o ano inteiro. Cuidamos da burocracia, dos documentos e do pregão para sua empresa disputar e
-              vencer com segurança, dentro da Lei 14.133/2021.
+              O poder público compra de tudo, o ano inteiro. Cuidamos da burocracia, dos documentos e do pregão para sua empresa disputar e vencer com
+              segurança, dentro da Lei 14.133/2021.
             </p>
 
             <div className="mt-6 p-5 rounded-2xl bg-[#0F2053] text-white">
@@ -53,24 +53,6 @@ export default function LicitacoesSection({ onContact }: Props) {
                 Nós também vendemos para o poder público. Conhecemos na prática os editais, os portais e o que derruba uma proposta.
               </p>
             </div>
-
-            <a
-              href={ROUTES.diagnostico}
-              className="group mt-5 block p-5 rounded-2xl border-2 border-[#0E7A3F]/30 bg-[#EEF8F1] hover:border-[#0E7A3F] transition-colors"
-            >
-              <span className="inline-flex items-center gap-2 text-sm font-bold text-[#0E7A3F]">
-                <Icon name="search" className="w-4 h-4" />
-                Grátis, na hora, sem cadastro
-              </span>
-              <span className="mt-1 block text-lg font-bold text-[#0F2053]">Quanto sua empresa deixou de ganhar em licitações?</span>
-              <span className="mt-1 block text-base text-slate-700 leading-relaxed">
-                Digite o CNPJ e veja em quais licitações de Minas Gerais dos últimos 12 meses ela ficou do 2º ao 5º lugar e por quanto perdeu.
-              </span>
-              <span className="mt-2 inline-flex items-center gap-2 text-base font-bold text-[#0E7A3F] underline underline-offset-4">
-                Fazer o diagnóstico grátis
-                <Icon name="arrow" className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-              </span>
-            </a>
 
             <div className="mt-5 mb-6 p-4 rounded-2xl bg-[#F2F7FC] border border-[#0478CA]/15 text-base text-slate-700">
               <strong className="text-[#0F2053]">Como cobramos:</strong> mensalidade fixa pela operação, mais taxa de êxito sobre os contratos ganhos.
@@ -81,7 +63,7 @@ export default function LicitacoesSection({ onContact }: Props) {
               onClick={() => onContact('Assessoria em Licitações')}
               className="mt-6 lg:mt-auto inline-flex items-center justify-center gap-2 w-full sm:w-auto self-start px-6 py-3.5 text-base font-bold text-white bg-[#0478CA] hover:bg-[#03609F] rounded-xl transition-colors cursor-pointer"
             >
-              Quero vender para o governo
+              Quero vender em licitações
               <Icon name="arrow" className="w-5 h-5" />
             </button>
             <a
@@ -101,7 +83,7 @@ export default function LicitacoesSection({ onContact }: Props) {
           {/* Etapas */}
           <div className="lg:col-span-7 flex flex-col">
             <h3 className="text-xl font-bold text-[#0F2053] mb-5">Cuidamos de tudo, do edital ao empenho</h3>
-            <ol className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
+            <ol className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {STEPS.map((s, i) => (
                 <li
                   key={s.title}
@@ -117,6 +99,23 @@ export default function LicitacoesSection({ onContact }: Props) {
                 </li>
               ))}
             </ol>
+            <a
+              href={ROUTES.diagnostico}
+              className="group mt-5 block p-5 rounded-2xl border-2 border-[#0E7A3F]/30 bg-[#EEF8F1] hover:border-[#0E7A3F] transition-colors"
+            >
+              <span className="inline-flex items-center gap-2 text-sm font-bold text-[#0E7A3F]">
+                <Icon name="search" className="w-4 h-4" />
+                Grátis, na hora, sem cadastro
+              </span>
+              <span className="mt-1 block text-lg font-bold text-[#0F2053]">Quanto sua empresa deixou de ganhar em licitações?</span>
+              <span className="mt-1 block text-base text-slate-700 leading-relaxed">
+                Digite o CNPJ e veja em quais licitações de Minas Gerais dos últimos 12 meses ela ficou do 2º ao 5º lugar e por quanto perdeu.
+              </span>
+              <span className="mt-2 inline-flex items-center gap-2 text-base font-bold text-[#0E7A3F] underline underline-offset-4">
+                Fazer o diagnóstico grátis
+                <Icon name="arrow" className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </a>
           </div>
         </div>
 

@@ -68,10 +68,7 @@ const mascara = (v: string) => {
 const CONTATO = { whatsapp: COMPANY_PROFILE.phoneDisplay, email: COMPANY_PROFILE.email, site: 'www.agilcm.com.br/assessoria-licitacoes/' };
 
 const COMO_AJUDA = [
-  [
-    'Documentos em dia',
-    'Conferimos a habilitação antes de cada envio: certidão vencida ou documento faltando é a causa mais comum de perder com o melhor preço.',
-  ],
+  ['Documentos em dia', 'Conferimos a habilitação antes de cada envio: certidão vencida ou documento faltando derruba até quem deu o melhor preço.'],
   ['Proposta no modelo do edital', 'Montamos a proposta e a planilha como o edital pede, para não haver desclassificação por detalhe.'],
   ['Estratégia de lances', 'Acompanhamos a sessão ao vivo e lançamos no tempo certo. Empate se perde para quem lançou primeiro.'],
   ['Recursos e impugnações', 'Quando a decisão do pregoeiro está errada, entramos com recurso no prazo.'],
@@ -100,9 +97,10 @@ function Resultado({ empresa, licitacoes, info }: { empresa: EmpresaDiag; licita
   const cartoes: [number, string][] = [
     [a.itens, a.itens === 1 ? 'item disputado sem vencer' : 'itens disputados sem vencer'],
     [a.licitacoes, a.licitacoes === 1 ? 'licitação' : 'licitações'],
-    [a.segundo, 'vezes em 2º lugar'],
-    [a.perto, 'perdidos por pouco (até 5%, empates incluídos)'],
-    [a.naoLevou, 'com o melhor preço e sem levar'],
+    [a.segundo, a.segundo === 1 ? 'vez em 2º lugar' : 'vezes em 2º lugar'],
+    [a.perto, a.perto === 1 ? 'perdido por pouco (até 5% ou no empate)' : 'perdidos por pouco (até 5% ou no empate)'],
+    // só aparece quando aconteceu: "0 com o melhor preço" não diz nada a quem lê
+    ...(a.naoLevou ? ([[a.naoLevou, 'com o melhor preço e sem levar']] as [number, string][]) : []),
   ];
   return (
     <div className="space-y-6">
@@ -116,10 +114,10 @@ function Resultado({ empresa, licitacoes, info }: { empresa: EmpresaDiag; licita
           {empresa.cidade ? ` · ${empresa.cidade} - ${empresa.uf}` : ''}
           {empresa.vitorias > 0 ? ` · venceu ${n(empresa.vitorias, 'item', 'itens')} no período` : ''}
         </p>
-        <ul className="mt-5 grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <ul className={`mt-5 grid grid-cols-2 gap-3 ${cartoes.length === 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
           {cartoes.map(([v, r]) => (
-            <li key={r} className="p-4 rounded-2xl bg-[#F4F7FB] border border-slate-200">
-              <strong className="block text-2xl sm:text-3xl font-bold font-display text-[#0F2053] tabular-nums">{v}</strong>
+            <li key={r} className="p-4 rounded-2xl bg-[#F4F7FB] border border-slate-200 last:odd:col-span-2 lg:last:odd:col-span-1">
+              <strong className="block text-2xl sm:text-3xl font-bold font-display text-[#0F2053] tabular-nums">{v.toLocaleString('pt-BR')}</strong>
               <span className="block text-sm sm:text-[15px] text-slate-700">{r}</span>
             </li>
           ))}

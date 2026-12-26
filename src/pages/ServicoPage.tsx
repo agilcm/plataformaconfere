@@ -19,7 +19,14 @@ const resolver = (href: Link) =>
         : href;
 
 const h2 = 'text-2xl sm:text-3xl font-bold font-display text-[#0F2053] tracking-tight [text-wrap:balance]';
-const colunas = (n: number) => (n === 2 ? 'sm:grid-cols-2' : n === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2 lg:grid-cols-3');
+// Cartões sem buraco na última linha: com 5 ou mais, 2 colunas no tablet e 3 no computador, e os últimos se alargam
+const colunas = (n: number) =>
+  n === 2 ? 'sm:grid-cols-2' : n === 3 ? 'md:grid-cols-3' : n === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2 lg:grid-cols-6';
+const largura = (n: number, i: number) => {
+  if (n < 5) return '';
+  const alargados = n % 3 === 2 ? 2 : n % 3 === 1 ? 4 : 0;
+  return `${n % 2 && i === n - 1 ? 'sm:col-span-2' : ''} ${i >= n - alargados ? 'lg:col-span-3' : 'lg:col-span-2'}`;
+};
 
 function BlocoView({ bloco, id }: { bloco: Bloco; id: string }) {
   if (bloco.tipo === 'texto')
@@ -44,8 +51,8 @@ function BlocoView({ bloco, id }: { bloco: Bloco; id: string }) {
         </h2>
         {bloco.intro && <p className="mt-3 max-w-3xl text-lg text-slate-700 leading-relaxed">{bloco.intro}</p>}
         <ul className={`mt-6 grid grid-cols-1 ${colunas(bloco.itens.length)} gap-4`}>
-          {bloco.itens.map((it) => (
-            <li key={it.titulo} className="flex flex-col p-6 rounded-2xl bg-white border border-slate-200">
+          {bloco.itens.map((it, i) => (
+            <li key={it.titulo} className={`flex flex-col p-6 rounded-2xl bg-white border border-slate-200 ${largura(bloco.itens.length, i)}`}>
               <h3 className="text-lg font-bold font-display text-[#0F2053] leading-snug">{it.titulo}</h3>
               {it.texto && <p className="mt-2 text-base text-slate-700 leading-relaxed">{it.texto}</p>}
               {it.href && (
@@ -96,9 +103,9 @@ function BlocoView({ bloco, id }: { bloco: Bloco; id: string }) {
         <h2 id={id} className={h2}>
           {bloco.titulo}
         </h2>
-        <ol className={`mt-6 grid grid-cols-1 ${colunas(bloco.itens.length === 6 ? 3 : bloco.itens.length)} gap-4`}>
+        <ol className={`mt-6 grid grid-cols-1 ${colunas(bloco.itens.length)} gap-4`}>
           {bloco.itens.map((it, i) => (
-            <li key={it.titulo} className="p-6 rounded-2xl bg-white border border-slate-200">
+            <li key={it.titulo} className={`p-6 rounded-2xl bg-white border border-slate-200 ${largura(bloco.itens.length, i)}`}>
               <span className="flex items-center gap-3">
                 <span className="w-10 h-10 shrink-0 rounded-xl bg-[#0F2053] text-white font-bold text-lg flex items-center justify-center font-display">
                   {i + 1}

@@ -12,7 +12,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Quanto custa um funcionário para a minha empresa?',
-    a: 'Depende do regime tributário. No Lucro Presumido ou Real, os encargos somam cerca de 36,8% sobre a folha, além de férias, 13º e multa do FGTS.',
+    a: 'Depende do regime tributário. No Lucro Presumido ou Real, os encargos sobre a folha (INSS, terceiros e FGTS) costumam somar de 34,8% a 36,8%, conforme o risco da atividade, além de férias, 13º e multa do FGTS na demissão. No Simples Nacional, a parte patronal do INSS já vai no DAS na maioria das atividades.',
   },
   {
     q: 'Vocês fazem a folha de pagamento da minha empresa?',
@@ -24,7 +24,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Nunca vendi para prefeitura. Vocês ajudam?',
-    a: 'Sim. Preparamos a documentação, acompanhamos os editais, montamos a proposta e operamos o pregão eletrônico até o contrato.',
+    a: 'Sim. Preparamos a documentação, acompanhamos os editais, montamos a proposta e operamos o pregão eletrônico até o contrato e a nota de empenho.',
   },
   {
     q: 'Como funciona o estudo do GILRAT para prefeituras?',

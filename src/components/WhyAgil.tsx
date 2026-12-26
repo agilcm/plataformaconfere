@@ -3,7 +3,7 @@ import { Container, Icon } from './ui.tsx';
 const REASONS = [
   { icon: 'users', title: 'Equipe própria e treinada', text: 'Seleção criteriosa, treinamento contínuo e NRs em dia.' },
   { icon: 'clock', title: 'Supervisão e reposição rápida', text: 'Gestor dedicado em cada contrato e substituição imediata.' },
-  { icon: 'doc', title: 'Documentação sem pendências', text: 'NFS-e com certidões negativas todo mês, sem glosas.' },
+  { icon: 'doc', title: 'Documentação sem pendências', text: 'Nota fiscal com as certidões negativas todo mês, para o pagamento não travar.' },
   { icon: 'shield', title: 'Segurança jurídica', text: 'Seguro garantia e conformidade com eSocial e CLT.' },
 ];
 

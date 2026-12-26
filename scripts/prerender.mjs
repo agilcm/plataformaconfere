@@ -1,12 +1,13 @@
 // Pré-renderiza as páginas no build: o HTML completo vai para dist/,
 // assim buscadores e redes sociais leem o conteúdo sem executar JavaScript.
-// Também grava as páginas de serviço (/<slug>/index.html), as páginas Onde já atuamos e Diagnóstico de licitações, o sitemap.xml e o llms.txt.
+// Também grava as páginas de serviço (/<slug>/index.html), as páginas Onde já atuamos, Diagnóstico de licitações e Política de
+// privacidade, o sitemap.xml e o llms.txt.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const dist = path.resolve('dist');
-const { render, faqJsonLd, paginasServico, headServico, headOnde, headDiagnostico, sitemapXml, llmsTxt } = await import(
+const { render, faqJsonLd, paginasServico, headServico, headOnde, headDiagnostico, headPrivacidade, sitemapXml, llmsTxt } = await import(
   pathToFileURL(path.resolve('dist-ssr/entry-server.js')).href
 );
 
@@ -34,26 +35,23 @@ for (const { slug } of paginasServico()) {
 }
 fs.rmSync(path.join(dist, 'servico'), { recursive: true, force: true });
 
-// "Onde já atuamos": órgãos públicos atendidos (src/data/ondeAtuamos.json, gerado por scripts/onde-atuamos.mjs)
-{
-  const alvo = path.join(dist, 'onde-atuamos/index.html');
-  const MARCA = /<!--head-onde-->[\s\S]*?<!--\/head-onde-->/;
-  let html = fs.readFileSync(alvo, 'utf8');
-  if (!MARCA.test(html) || !html.includes('<!--app-html-->')) throw new Error('onde-atuamos/index.html sem as marcações do modelo');
-  html = html.replace(MARCA, () => headOnde()).replace('<!--app-html-->', () => render('onde'));
-  fs.writeFileSync(alvo, html);
-  console.log('✓ onde-atuamos/index.html pré-renderizado');
-}
-
-// "Diagnóstico de licitações": a empresa digita o CNPJ (os dados são carregados no navegador, de prospeccao/cnpj/)
-{
-  const alvo = path.join(dist, 'diagnostico-licitacoes/index.html');
-  const MARCA = /<!--head-diagnostico-->[\s\S]*?<!--\/head-diagnostico-->/;
-  let html = fs.readFileSync(alvo, 'utf8');
-  if (!MARCA.test(html) || !html.includes('<!--app-html-->')) throw new Error('diagnostico-licitacoes/index.html sem as marcações do modelo');
-  html = html.replace(MARCA, () => headDiagnostico()).replace('<!--app-html-->', () => render('diagnostico'));
-  fs.writeFileSync(alvo, html);
-  console.log('✓ diagnostico-licitacoes/index.html pré-renderizado');
+// Páginas únicas, cada uma com o seu modelo: "Onde já atuamos" (src/data/ondeAtuamos.json, gerado por
+// scripts/onde-atuamos.mjs), "Diagnóstico de licitações" (os dados são carregados no navegador, de prospeccao/cnpj/) e
+// "Política de privacidade"
+for (const [page, pasta, marca, head] of [
+  ['onde', 'onde-atuamos', 'head-onde', headOnde],
+  ['diagnostico', 'diagnostico-licitacoes', 'head-diagnostico', headDiagnostico],
+  ['privacidade', 'privacidade', 'head-privacidade', headPrivacidade],
+]) {
+  const alvo = path.join(dist, pasta, 'index.html');
+  const MARCA = new RegExp(`<!--${marca}-->[\\s\\S]*?<!--/${marca}-->`);
+  const html = fs.readFileSync(alvo, 'utf8');
+  if (!MARCA.test(html) || !html.includes('<!--app-html-->')) throw new Error(`${pasta}/index.html sem as marcações do modelo`);
+  fs.writeFileSync(
+    alvo,
+    html.replace(MARCA, () => head()).replace('<!--app-html-->', () => render(page)),
+  );
+  console.log(`✓ ${pasta}/index.html pré-renderizado`);
 }
 
 fs.writeFileSync(path.join(dist, 'sitemap.xml'), sitemapXml(new Date().toISOString().slice(0, 10)));
