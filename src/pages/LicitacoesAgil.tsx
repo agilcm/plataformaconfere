@@ -817,7 +817,12 @@ export default function LicitacoesAgil() {
 
       {leitura && (
         <>
-          <div role="tablist" aria-label="Telas da central" className="mt-6 flex flex-wrap gap-1 p-1 rounded-2xl bg-slate-200/60">
+          {/* uma linha só: compacta na tela larga (ícones só a partir de 1536 px) e rola para o lado no celular */}
+          <div
+            role="tablist"
+            aria-label="Telas da central"
+            className="mt-6 flex flex-nowrap gap-0.5 p-1 rounded-2xl bg-slate-200/60 overflow-x-auto overscroll-x-contain"
+          >
             {abas.map(([id, label, icone, n]) => (
               <button
                 key={id}
@@ -826,16 +831,19 @@ export default function LicitacoesAgil() {
                 id={`aba-${id}`}
                 aria-selected={aba === id}
                 aria-controls={`painel-${id}`}
-                onClick={() => setAba(id)}
-                className={`flex-[1_0_auto] inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[15px] font-bold cursor-pointer whitespace-nowrap ${
+                onClick={(e) => {
+                  setAba(id);
+                  e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                }}
+                className={`flex-[1_0_auto] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap ${
                   aba === id ? 'bg-white text-[#0F2053] shadow-sm' : 'text-slate-600 hover:text-[#0F2053]'
                 }`}
               >
-                <Icon name={icone} className="w-5 h-5 shrink-0" />
+                <Icon name={icone} className="hidden 2xl:block w-4 h-4 shrink-0" />
                 {label}
                 {n != null && (
                   <span
-                    className={`px-2 py-0.5 rounded-full text-xs tabular-nums ${
+                    className={`px-1.5 py-px rounded-full text-[11px] leading-4 tabular-nums ${
                       (id === 'painel' && (prazosAbertos || resolver.abertos.some((pd) => central?.pedidos.get(pd.id)?.situacao === 'atrasado'))) ||
                       id === 'acompanhamento'
                         ? 'bg-red-100 text-red-800'
@@ -2783,6 +2791,14 @@ function AntesDoLance({ precos, processos, notas, central }: { precos: Cofre<Pre
             {rotulo}
           </button>
         ))}
+        {/* a pesquisa de mercado do pregão: termo de referência → planilha de custos (área própria do Privado) */}
+        <a
+          href={`${ROUTES.privado}#planilha-de-custos`}
+          className="px-4 py-2.5 rounded-xl text-[15px] font-bold border-2 bg-white border-slate-200 text-[#0F2053] hover:border-[#0478CA] inline-flex items-center gap-2"
+        >
+          <Icon name="calc" className="w-4 h-4" />
+          Planilha de custos do termo
+        </a>
       </div>
       {vista === 'preco' ? <PrecoReferencia precos={precos} processos={processos} /> : <ValeAPena processos={processos} notas={notas} central={central} />}
     </section>

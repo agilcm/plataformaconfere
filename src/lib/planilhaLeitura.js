@@ -11,8 +11,14 @@ const dec = (s) =>
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
     .replace(/&amp;/g, '&');
 
-/** Arquivos de um .zip: { nome: Uint8Array } (só os pedidos em `quero`, para não descompactar tudo). */
-async function lerZip(buf, quero) {
+/**
+ * Arquivos de um .zip: { nome: Uint8Array } (só os pedidos em `quero`, para não descompactar tudo).
+ * @param {ArrayBuffer | Uint8Array} buf
+ * @param {(nome: string) => boolean} quero
+ * @param {string} [erro]
+ * @returns {Promise<Record<string, Uint8Array>>}
+ */
+export async function lerZip(buf, quero, erro = 'Arquivo não é um Excel (.xlsx) válido') {
   const u8 = new Uint8Array(buf);
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   let eocd = -1;
@@ -22,10 +28,11 @@ async function lerZip(buf, quero) {
       break;
     }
   }
-  if (eocd < 0) throw new Error('Arquivo não é um Excel (.xlsx) válido');
+  if (eocd < 0) throw new Error(erro);
   const total = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
   const td = new TextDecoder();
+  /** @type {Record<string, Uint8Array>} */
   const out = {};
   for (let k = 0; k < total; k++) {
     if (dv.getUint32(p, true) !== 0x02014b50) break;

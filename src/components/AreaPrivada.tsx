@@ -1,5 +1,6 @@
 // Área Privado: um login só para todas as ferramentas da equipe. Quem entra escolhe a área:
 //   Licitações Ágil     /privado/#licitacoes-agil  central das licitações ganhas, itens e notas emitidas (pasta do Drive)
+//   Planilha de custos  /privado/#planilha-de-custos  termo de referência → planilha de custos do pregão
 //   Possíveis clientes  /privado/#possiveis-clientes  empresas da região que disputaram e perderam licitações
 //   DocPref             /docpref/       fiscalização dos documentos das prestadoras
 //   Consulta CNPJ       /consulta-cnpj/ CNPJs, empresas da região e CNPJ problemático
@@ -14,7 +15,7 @@ import { AvisoLiberarListas } from './CodigoListas.tsx';
 import { codigoNovoLogin, conferirLogin, sair, sessaoAtiva } from '../lib/privado/auth.ts';
 import { ROUTES } from '../lib/routes.ts';
 
-export type AreaId = 'licitacoes' | 'clientes' | 'docpref' | 'cnpj';
+export type AreaId = 'licitacoes' | 'custos' | 'clientes' | 'docpref' | 'cnpj';
 
 export const AREAS_PRIVADO: { id: AreaId; titulo: string; desc: string; href: string; icon: string }[] = [
   {
@@ -23,6 +24,13 @@ export const AREAS_PRIVADO: { id: AreaId; titulo: string; desc: string; href: st
     desc: 'Central das licitações ganhas: processos homologados e em processo, itens ganhos e notas emitidas',
     href: `${ROUTES.privado}#licitacoes-agil`,
     icon: 'gavel',
+  },
+  {
+    id: 'custos',
+    titulo: 'Planilha de custos',
+    desc: 'Importe o termo de referência e gere a planilha de custos do pregão, com o link e o valor de compra de cada item',
+    href: `${ROUTES.privado}#planilha-de-custos`,
+    icon: 'calc',
   },
   {
     id: 'clientes',
@@ -48,7 +56,7 @@ export const AREAS_PRIVADO: { id: AreaId; titulo: string; desc: string; href: st
 ];
 
 type PaginaHeader = 'privado' | 'docpref' | 'cnpj';
-const PAGINA_DA_AREA: Record<AreaId, PaginaHeader> = { licitacoes: 'privado', clientes: 'privado', docpref: 'docpref', cnpj: 'cnpj' };
+const PAGINA_DA_AREA: Record<AreaId, PaginaHeader> = { licitacoes: 'privado', custos: 'privado', clientes: 'privado', docpref: 'docpref', cnpj: 'cnpj' };
 
 const botao =
   'inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[15px] font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
@@ -302,7 +310,7 @@ function Login({ area, onEntrar }: { area?: AreaId; onEntrar: () => void }) {
       <h1 className="mt-2 text-2xl sm:text-3xl font-bold font-display text-[#0F2053]">Privado{destino ? ` · ${destino.titulo}` : ''}</h1>
       <p className="mt-2 text-[15px] text-slate-600">
         {destino ? `Para abrir ${destino.titulo}, entre com o login do Privado. ` : ''}
-        Um login só para a área da equipe: Licitações Ágil, Possíveis clientes, DocPref e Consulta CNPJ.
+        Um login só para a área da equipe: Licitações Ágil, Planilha de custos, Possíveis clientes, DocPref e Consulta CNPJ.
       </p>
       <label className="block mt-6">
         <span className="text-sm font-semibold text-slate-700">E-mail</span>

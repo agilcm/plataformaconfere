@@ -72,7 +72,8 @@ export async function conectar(clientId: string, { silencioso = false } = {}): P
         expiraEm = Date.now() + (Number(r.expires_in) || 3600) * 1000 - 60_000;
         ok();
       },
-      error_callback: (e: any) => falha(new ErroDrive(e?.type === 'popup_closed' ? 'A janela do Google foi fechada antes de terminar.' : 'Login do Google não concluído.')),
+      error_callback: (e: any) =>
+        falha(new ErroDrive(e?.type === 'popup_closed' ? 'A janela do Google foi fechada antes de terminar.' : 'Login do Google não concluído.')),
     });
     cliente.requestAccessToken();
   });
@@ -194,7 +195,11 @@ export function idDoLink(s: string): string {
 
 /** Manda para a lixeira do Drive (recuperável por 30 dias). */
 export async function lixeira(id: string): Promise<void> {
-  await chamar(`${API}/files/${id}?supportsAllDrives=true`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
+  await chamar(`${API}/files/${id}?supportsAllDrives=true`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trashed: true }),
+  });
 }
 
 /** Exporta um arquivo do Google (Planilha, Documento) no formato pedido, ex.: Planilha Google como .xlsx. */
@@ -213,10 +218,31 @@ export async function pastaFilha(nome: string, pai: string): Promise<ArquivoDriv
 export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const PLANILHA_GOOGLE = 'application/vnd.google-apps.spreadsheet';
 
-/** Envia um .xlsx e o Drive converte em Planilha Google (fórmulas e links mantidos). */
-export async function enviarComoPlanilhaGoogle({ nome, pai, bytes }: { nome: string; pai: string; bytes: Uint8Array }): Promise<ArquivoDrive> {
+/**
+ * Envia um .xlsx e o Drive converte em Planilha Google (fórmulas e links mantidos).
+ * `propriedades` ficam visíveis para outros apps do Drive (o monitor acha a planilha do pregão por elas).
+ */
+export async function enviarComoPlanilhaGoogle({
+  nome,
+  pai,
+  bytes,
+  propriedades,
+  descricao,
+}: {
+  nome: string;
+  pai: string;
+  bytes: Uint8Array;
+  propriedades?: Record<string, string>;
+  descricao?: string;
+}): Promise<ArquivoDrive> {
   const limite = `agilcm${Math.random().toString(36).slice(2)}`;
-  const meta = JSON.stringify({ name: nome, mimeType: PLANILHA_GOOGLE, parents: [pai] });
+  const meta = JSON.stringify({
+    name: nome,
+    mimeType: PLANILHA_GOOGLE,
+    parents: [pai],
+    ...(propriedades ? { properties: propriedades } : {}),
+    ...(descricao ? { description: descricao } : {}),
+  });
   const corpo = new Blob([
     `--${limite}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${limite}\r\nContent-Type: ${XLSX}\r\n\r\n`,
     bytes as BlobPart,

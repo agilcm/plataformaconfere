@@ -49,8 +49,27 @@ export const formulas = (r) => ({
 
 const MOEDA = new Set(['F', 'L', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W']);
 
-/** Nome do arquivo: "Órgão - Processo - Data" (data dd-mm-aaaa). */
-export function nomePlanilha({ orgao, processo, data }) {
+/** "Prefeitura Municipal de Rodeiro" → "Rodeiro"; "Câmara Municipal de Ubá" → "Câmara de Ubá" (para o nome do arquivo). */
+export function orgaoCurto(orgao) {
+  const o = String(orgao || '').trim();
+  return o
+    .replace(/^prefeitura municipal de\s+/i, '')
+    .replace(/^munic[ií]pio de\s+/i, '')
+    .replace(/^c[aâ]mara municipal de\s+/i, 'Câmara de ')
+    .replace(/^servi[cç]o aut[oô]nomo de [aá]gua e esgoto de\s+/i, 'SAAE ')
+    .trim();
+}
+
+/**
+ * Nome do arquivo: "Pregão 18-2025 - Rodeiro" quando tem pregão; senão "Órgão - Processo - Data" (data dd-mm-aaaa).
+ * @param {{ orgao?: string, processo?: string, data?: string, pregao?: string }} d
+ */
+export function nomePlanilha({ orgao, processo, data, pregao }) {
+  const seguro = (s) =>
+    String(s || '')
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, '-');
+  if (String(pregao || '').trim()) return [`Pregão ${seguro(pregao)}`, seguro(orgaoCurto(orgao))].filter(Boolean).join(' - ');
   const d = String(data || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   const dataBR = d ? `${d[3]}-${d[2]}-${d[1]}` : String(data || '').replace(/\//g, '-');
   return [orgao, processo, dataBR]
@@ -65,18 +84,25 @@ export function nomePlanilha({ orgao, processo, data }) {
 
 /**
  * Monta o .xlsx.
- * @param {{ orgao: string, processo: string, data: string, itens: any[], comContratos?: boolean }} o
+ * @param {{ orgao: string, processo: string, data: string, pregao?: string, itens: any[], comContratos?: boolean }} o
  *   itens: { numero, produto, especificacao, descricao, quantidade, unidade, valorTermo,
  *            base?: { marca, referencia, link, compra, arquivo, aba }, contrato?: { valorUnitario, municipio, orgao, data, fornecedor, link } }
  * @returns {Uint8Array}
  */
-export function criarPlanilhaCustos({ orgao, processo, data, itens, comContratos = false }) {
+export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', itens, comContratos = false }) {
   const d = String(data || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   const dataBR = d ? `${d[3]}/${d[2]}/${d[1]}` : String(data || '');
+  // marca de referência e código que o termo traz (planilha de custos a partir do termo)
+  const comMarcaRef = itens.some((it) => it.marcaRef);
+  const comCodigo = itens.some((it) => it.codigo);
   const extras = [
     'Origem da cotação (planilha · aba)',
     ...(comContratos ? ['PNCP: menor preço ganho', 'PNCP: onde e quando', 'PNCP: fornecedor', 'PNCP: link'] : []),
+    ...(comMarcaRef ? ['Marca de referência (termo)'] : []),
+    ...(comCodigo ? ['Código no termo (CATMAT/SIAD)'] : []),
   ];
+  const colMarcaRef = extras.indexOf('Marca de referência (termo)');
+  const colCodigo = extras.indexOf('Código no termo (CATMAT/SIAD)');
   const colExtra = (i) => letra(33 + i); // AH em diante (AG fica vazia, como a coluna X)
 
   const linhas = [];
@@ -85,7 +111,11 @@ export function criarPlanilhaCustos({ orgao, processo, data, itens, comContratos
   const numero = (ref, v, estilo) => (typeof v === 'number' && Number.isFinite(v) ? cel(ref, `><v>${v}</v>`, estilo) : texto(ref, v, estilo));
   const formula = (ref, f, estilo) => cel(ref, `><f>${esc(f)}</f>`, estilo);
 
-  linhas.push(`<row r="1">${texto('A1', `Processo: ${processo}`)}${texto('B1', `Data da disputa: ${dataBR}`)}${texto('C1', `Órgão: ${orgao}`)}</row>`);
+  linhas.push(
+    String(pregao || '').trim()
+      ? `<row r="1">${texto('A1', `Pregão: ${pregao}`)}${texto('B1', `Processo: ${processo || 'a confirmar'}`)}${texto('C1', `Data da disputa: ${dataBR || 'a confirmar'}`)}${texto('D1', `Órgão: ${orgao}`)}</row>`
+      : `<row r="1">${texto('A1', `Processo: ${processo}`)}${texto('B1', `Data da disputa: ${dataBR}`)}${texto('C1', `Órgão: ${orgao}`)}</row>`,
+  );
   linhas.push(
     `<row r="2">${CABECALHO.map((h, i) => texto(`${letra(i)}2`, h, 1)).join('')}` +
       PARAMETROS.map((v, i) => numero(`${letra(24 + i)}2`, v, typeof v === 'number' ? 5 : 1)).join('') +
@@ -105,6 +135,8 @@ export function criarPlanilhaCustos({ orgao, processo, data, itens, comContratos
       numero(`D${r}`, it.quantidade ?? ''),
       texto(`E${r}`, it.unidade),
       numero(`F${r}`, it.valorTermo ?? '', 2),
+      // lance inicial: um centavo abaixo do valor de referência (quando o termo traz o valor)
+      it.lanceInicial && typeof it.valorTermo === 'number' ? formula(`G${r}`, `IF(F${r}>0,F${r}-0.01,"")`, 2) : '',
       texto(`H${r}`, b?.marca || ''),
       b?.link
         ? formula(`K${r}`, `HYPERLINK("${String(b.link).replace(/"/g, '%22')}","${String(refTexto).replace(/"/g, "'").slice(0, 200)}")`)
@@ -114,6 +146,8 @@ export function criarPlanilhaCustos({ orgao, processo, data, itens, comContratos
       ...['O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W'].map((col) => formula(`${col}${r}`, fs[col], MOEDA.has(col) ? 2 : 5)),
       texto(`${colExtra(0)}${r}`, b ? `${b.arquivo} · ${b.aba}` : ''),
     ];
+    if (colMarcaRef >= 0) c.push(texto(`${colExtra(colMarcaRef)}${r}`, it.marcaRef || ''));
+    if (colCodigo >= 0) c.push(texto(`${colExtra(colCodigo)}${r}`, it.codigo || ''));
     if (comContratos) {
       const ct = it.contrato || null;
       const dataC = ct?.data ? ct.data.split('-').reverse().join('/') : '';

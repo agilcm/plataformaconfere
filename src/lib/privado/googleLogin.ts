@@ -27,7 +27,7 @@ export function salvarClientId(id: string) {
 export async function garantirGoogle(): Promise<string> {
   if (conectado()) return (await usuario()).email;
   const clientId = lerClientId();
-  if (!clientId) throw new Error('Falta configurar o login do Google: entre no Privado, abra Licitações Ágil → Pasta do Drive e informe o Client ID.');
+  if (!clientId) throw new Error('Falta configurar o login do Google neste navegador: no Privado, abra Licitações Ágil → aba Drive e informe o Client ID.');
   await conectar(clientId);
   return (await usuario()).email;
 }
