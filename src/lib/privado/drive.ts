@@ -1,5 +1,9 @@
 // Google Drive pelo navegador: login com Google Identity Services e chamadas REST da API v3.
-// O token fica só na memória da página (expira em cerca de 1 hora).
+// O Google dá uma autorização (token) de cerca de 1 hora e só renova num clique da pessoa. Para não pedir login toda hora:
+//   - a tela de permissão só aparece na primeira vez ('consent' mostraria sempre) e a conta já vai escolhida (login_hint):
+//     depois disso, a janela do Google abre e fecha sozinha;
+//   - a autorização vale também nas outras abas e depois de recarregar a página (googleToken.js).
+import { esquecerGoogle, guardarGoogle, lerGoogle } from './googleToken.js';
 
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
@@ -21,11 +25,10 @@ export interface ArquivoDrive {
 const CAMPOS = 'id,name,mimeType,md5Checksum,size,modifiedTime,parents,webViewLink,appProperties';
 
 export class ErroDrive extends Error {
-  constructor(
-    message: string,
-    public status = 0,
-  ) {
+  status: number;
+  constructor(message: string, status = 0) {
     super(message);
+    this.status = status;
   }
 }
 
@@ -36,7 +39,8 @@ declare global {
 }
 
 let gis: Promise<void> | null = null;
-function carregarGis() {
+/** Carrega o login do Google. Feito ao abrir a tela, a janela abre na hora do clique (e o navegador não a bloqueia). */
+export function carregarGis(): Promise<void> {
   gis ??= new Promise<void>((ok, falha) => {
     if (window.google?.accounts?.oauth2) return ok();
     const s = document.createElement('script');
@@ -54,42 +58,71 @@ function carregarGis() {
 
 let token = '';
 let expiraEm = 0;
+/** De quem é a autorização em uso, e quando o Google confirmou isso pela última vez */
+let quem: { nome: string; email: string; em: number } | null = null;
+/** Na última vez a pessoa não marcou a permissão do Drive: a tela de permissão precisa aparecer de novo */
+let faltouPermissao = false;
 
-/** Abre a janela de login do Google e guarda o token de acesso. */
-export async function conectar(clientId: string, { silencioso = false } = {}): Promise<void> {
+function usar(novo: string, ate: number) {
+  token = novo;
+  expiraEm = ate;
+  quem = null;
+}
+
+/** @param folga  minutos que ainda precisam sobrar */
+export const conectado = (folga = 0) => !!token && Date.now() + folga * 60_000 < expiraEm;
+
+/** Conectado? Se não, aproveita, sem janela, a autorização guardada por outra aba ou por esta página antes de recarregar. */
+export async function restaurar(folga = 0): Promise<boolean> {
+  if (!conectado(folga)) {
+    const guardada = await lerGoogle();
+    if (guardada && guardada.ate > expiraEm) usar(guardada.token, guardada.ate);
+  }
+  return conectado(folga);
+}
+
+const ACABOU = 'O acesso ao Google terminou. Clique de novo para continuar.';
+const MOTIVOS: Record<string, string> = {
+  popup_failed_to_open: 'O navegador bloqueou a janela do Google. Libere os pop-ups deste site (o aviso fica na barra de endereço) e clique de novo.',
+  popup_closed: 'A janela do Google foi fechada antes de terminar. Clique de novo e deixe ela fechar sozinha.',
+  access_denied: 'O acesso não foi permitido na janela do Google. Clique de novo e permita.',
+};
+
+/**
+ * Abre a janela do Google (só funciona a partir de um clique) e guarda a autorização.
+ * @param conta   e-mail da conta usada da última vez: o Google não pergunta qual é
+ * @param trocar  mostra a escolha da conta
+ */
+export async function conectar(clientId: string, { conta = '', trocar = false } = {}): Promise<void> {
   await carregarGis();
-  await new Promise<void>((ok, falha) => {
+  const r = await new Promise<any>((ok, falha) => {
     const cliente = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
       scope: ESCOPO,
-      prompt: silencioso ? '' : 'consent',
-      callback: (r: any) => {
-        if (r.error) return falha(new ErroDrive(r.error_description || r.error));
-        if (!window.google.accounts.oauth2.hasGrantedAllScopes(r, ESCOPO)) {
-          return falha(new ErroDrive('Marque a permissão para ver, editar e organizar os arquivos do Google Drive.'));
-        }
-        token = r.access_token;
-        expiraEm = Date.now() + (Number(r.expires_in) || 3600) * 1000 - 60_000;
-        ok();
-      },
-      error_callback: (e: any) =>
-        falha(new ErroDrive(e?.type === 'popup_closed' ? 'A janela do Google foi fechada antes de terminar.' : 'Login do Google não concluído.')),
+      prompt: trocar ? 'select_account' : faltouPermissao ? 'consent' : '',
+      ...(conta && !trocar ? { login_hint: conta } : {}),
+      callback: (r: any) => (r.error ? falha(new ErroDrive(MOTIVOS[r.error] || `O Google recusou o login: ${r.error_description || r.error}`)) : ok(r)),
+      error_callback: (e: any) => falha(new ErroDrive(MOTIVOS[e?.type] || 'O login do Google não terminou. Clique de novo.')),
     });
     cliente.requestAccessToken();
   });
+  faltouPermissao = !window.google.accounts.oauth2.hasGrantedAllScopes(r, ESCOPO);
+  if (faltouPermissao) throw new ErroDrive('Na janela do Google, marque a permissão para ver, editar e organizar os arquivos do Drive. Clique de novo.');
+  usar(r.access_token, Date.now() + (Number(r.expires_in) || 3600) * 1000 - 60_000);
+  await guardarGoogle(token, expiraEm);
 }
 
-export const conectado = () => !!token && Date.now() < expiraEm;
-export function desconectar() {
-  if (token && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(token, () => {});
-  token = '';
-  expiraEm = 0;
+/** O Google não aceita mais esta autorização (acabou ou foi cancelada na conta). A que outra aba renovou continua valendo. */
+async function descartar(recusada: string) {
+  if (token === recusada) usar('', 0);
+  if ((await lerGoogle())?.token === recusada) esquecerGoogle();
 }
 
 async function chamar(url: string, init: RequestInit = {}, tentativas = 4): Promise<Response> {
-  if (!conectado()) throw new ErroDrive('A conexão com o Google expirou. Clique em "Conectar ao Google Drive" de novo.', 401);
+  if (!(await restaurar())) throw new ErroDrive(ACABOU, 401);
   for (let t = 0; ; t++) {
-    const r = await fetch(url, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) } });
+    const usada = token;
+    const r = await fetch(url, { ...init, headers: { Authorization: `Bearer ${usada}`, ...(init.headers || {}) } });
     if (r.ok) return r;
     if ((r.status === 429 || r.status >= 500 || r.status === 403) && t < tentativas) {
       const corpo = r.status === 403 ? await r.clone().text() : '';
@@ -99,18 +132,22 @@ async function chamar(url: string, init: RequestInit = {}, tentativas = 4): Prom
       }
     }
     if (r.status === 401) {
-      token = '';
-      throw new ErroDrive('A conexão com o Google expirou. Clique em "Conectar ao Google Drive" de novo.', 401);
+      await descartar(usada);
+      if (t < tentativas && (await restaurar())) continue;
+      throw new ErroDrive(ACABOU, 401);
     }
+    if (r.status === 404) throw new ErroDrive('Esta conta do Google não enxerga a pasta ou o arquivo.', 404);
     const msg = await r.text().catch(() => '');
     throw new ErroDrive(`Google Drive respondeu ${r.status}${msg ? `: ${msg.slice(0, 200)}` : ''}`, r.status);
   }
 }
 
+/** A conta em uso. A pergunta ao Google também confere se a autorização ainda vale; dentro de um minuto, não repete. */
 export async function usuario(): Promise<{ nome: string; email: string }> {
-  const r = await chamar(`${API}/about?fields=user(displayName,emailAddress)`);
-  const j = await r.json();
-  return { nome: j.user?.displayName || '', email: j.user?.emailAddress || '' };
+  if (quem && conectado() && Date.now() - quem.em < 60_000) return quem;
+  const j = await (await chamar(`${API}/about?fields=user(displayName,emailAddress)`)).json();
+  quem = { nome: j.user?.displayName || '', email: j.user?.emailAddress || '', em: Date.now() };
+  return quem;
 }
 
 export async function obter(id: string): Promise<ArquivoDrive> {

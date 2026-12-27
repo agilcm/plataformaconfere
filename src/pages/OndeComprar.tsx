@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/ui.tsx';
 import { PASTA_PLANILHAS_ID } from '../data/privadoConfig.ts';
 import { abasGuardadas, carregarPlanilhas, planilhasPublicadas, type AbaPesquisada, type Pesquisa, type PesquisasDados } from '../lib/privado/cotacao.ts';
+import type { ErroDrive } from '../lib/privado/drive.ts';
 import { garantirGoogle } from '../lib/privado/googleLogin.ts';
 import {
   buscaDoProduto,
@@ -34,8 +35,11 @@ export interface PesquisasDaAgil {
   planilhas: number;
   ocupado: string;
   erro: string;
-  /** lê no Google Drive só as planilhas que mudaram depois da lista publicada (deNovo: mesmo que tenha lido agora há pouco) */
-  atualizar: (deNovo?: boolean) => Promise<AbaPesquisada[]>;
+  /**
+   * lê no Google Drive só as planilhas que mudaram depois da lista publicada (deNovo: mesmo que tenha lido agora há pouco;
+   * semJanela: leitura automática, fora de um clique, que não pode abrir a janela do Google)
+   */
+  atualizar: (deNovo?: boolean, semJanela?: boolean) => Promise<AbaPesquisada[]>;
   /** as pesquisas prontas para procurar (montadas na primeira busca) */
   indice: () => any[];
 }
@@ -67,13 +71,13 @@ export function usePesquisas(): PesquisasDaAgil {
   }, [abas]);
 
   const atualizar = useCallback(
-    async (deNovo = false) => {
+    async (deNovo = false, semJanela = false) => {
       // o termo seguinte, ou o clique em "criar" logo depois de importar, não lista o Drive de novo
       if (!deNovo && ultima.current && Date.now() - ultima.current.quando < 5 * 60_000) return ultima.current.abas;
       setErro('');
       setOcupado('Entrando no Google');
       try {
-        await garantirGoogle();
+        await garantirGoogle({ semJanela });
         const r = await carregarPlanilhas(
           PASTA_PLANILHAS_ID,
           (etapa, feito, total) => setOcupado(total ? `${etapa} (${feito} de ${total})` : etapa),
@@ -87,7 +91,7 @@ export function usePesquisas(): PesquisasDaAgil {
         ultima.current = { quando: Date.now(), abas: todas };
         return todas;
       } catch (e) {
-        setErro((e as Error).message);
+        if (!(semJanela && (e as ErroDrive).status === 401)) setErro((e as Error).message);
         throw e;
       } finally {
         setOcupado('');

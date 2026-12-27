@@ -21,10 +21,11 @@
 // Os processos vêm de privado/leitura.json, que o GitHub Actions grava várias vezes por dia lendo a pasta pelo link público
 // (scripts/privado-dados.mjs). Só os termos (documentos públicos) passam por lá; notas e pedidos vão cifrados.
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ContaGoogle, useLoginGoogle } from '../components/ContaGoogle.tsx';
 import { Icon } from '../components/ui.tsx';
 import { PASTA_LICITACOES_ID } from '../data/privadoConfig.ts';
 import { baixarHistorico, salvarHistorico } from '../lib/historicoVitorias.js';
-import { garantirGoogle, lerClientId, salvarClientId } from '../lib/privado/googleLogin.ts';
+import { lerClientId, salvarClientId } from '../lib/privado/googleLogin.ts';
 import type { Leitura as LeituraDrive } from '../lib/privado/organizar.ts';
 import { avisosDaCentral, conferirEmpenhos, ESTADOS_PREGAO, montarCentral, SITUACOES_EMPENHO, SITUACOES_ITEM } from '../lib/privado/central.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
@@ -4075,6 +4076,7 @@ function resumoOps(ops: { op: string; props?: Record<string, string> }[]) {
 
 function PastaDrive({ leitura, recarregar }: { leitura: Leitura; recarregar: () => void }) {
   const res = leitura.resultado;
+  const google = useLoginGoogle();
   const [clientId, setClientId] = useState(lerClientId());
   const [editarId, setEditarId] = useState(!lerClientId());
   const [prog, setProg] = useState<Prog>(null);
@@ -4088,7 +4090,7 @@ function PastaDrive({ leitura, recarregar }: { leitura: Leitura; recarregar: () 
     setFeito(null);
     try {
       progresso('Entrando com o Google');
-      await garantirGoogle();
+      await google.entrar();
       const org = await import('../lib/privado/organizar.ts');
       setPlano(await org.lerPasta(PASTA_LICITACOES_ID, progresso));
     } catch (e) {
@@ -4101,6 +4103,7 @@ function PastaDrive({ leitura, recarregar }: { leitura: Leitura; recarregar: () 
     if (!plano) return;
     setErro('');
     try {
+      await google.entrar();
       const org = await import('../lib/privado/organizar.ts');
       setFeito(await org.executar(plano, progresso));
       setPlano(null);
@@ -4114,6 +4117,7 @@ function PastaDrive({ leitura, recarregar }: { leitura: Leitura; recarregar: () 
     if (!plano) return;
     setErro('');
     try {
+      await google.entrar();
       const org = await import('../lib/privado/organizar.ts');
       setFeito({ ...(await org.desfazer(plano, progresso)), desfeito: true });
       setPlano(null);
@@ -4211,8 +4215,8 @@ function PastaDrive({ leitura, recarregar }: { leitura: Leitura; recarregar: () 
             </button>
           </form>
         ) : (
-          <p className="mt-2 text-sm text-slate-500">
-            Login do Google configurado neste navegador.{' '}
+          <p className="mt-2 text-sm text-slate-600">
+            <ContaGoogle google={google} desligado={!!prog} /> ·{' '}
             <button type="button" onClick={() => setEditarId(true)} className="font-bold text-[#0369B3] underline cursor-pointer">
               Trocar o Client ID
             </button>

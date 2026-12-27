@@ -13,7 +13,7 @@ import { csvSuperGoogle, linhasSuperGoogle } from '../lib/superSugestaoGoogle.js
 import { PASTA_PLANILHAS_ID } from '../data/privadoConfig.ts';
 import { indexar } from '../lib/privado/baseCustos.js';
 import { carregarBase } from '../lib/privado/cotacao.ts';
-import { garantirGoogle, lerClientId } from '../lib/privado/googleLogin.ts';
+import { garantirGoogle, lerClientId, prepararGoogle } from '../lib/privado/googleLogin.ts';
 import { baixarXlsx } from '../lib/xlsx.js';
 
 type Progresso = (etapa: string, feito: number, total: number) => void;
@@ -97,6 +97,7 @@ export default function SuperSugestaoPanel({
   const iniciou = useRef(false);
   const itensRef = useRef<Map<string, any[]>>(new Map());
   const [google, setGoogle] = useState<{ ocupado: boolean; msg: string; erro?: boolean }>({ ocupado: false, msg: '' });
+  useEffect(() => void prepararGoogle(), []);
   const [verFracas, setVerFracas] = useState<string[]>([]);
   const cancelar = useRef(false);
 

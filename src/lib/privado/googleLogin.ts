@@ -1,8 +1,12 @@
-// Login do Google fora da área Privado (Contratos, Super Sugestão): usa o mesmo Client ID configurado no Privado.
+// Login do Google das telas que leem ou criam planilhas no Drive (Planilha de custos, Licitações Ágil, Contratos e Super
+// Sugestão). Usa o Client ID configurado no Privado e só abre a janela do Google quando a autorização de 1 hora acabou.
 import { GOOGLE_CLIENT_ID } from '../../data/privadoConfig.ts';
-import { conectado, conectar, usuario } from './drive.ts';
+import { carregarGis, conectar, ErroDrive, restaurar, usuario } from './drive.ts';
+import { contaDoGoogle, lembrarConta } from './googleToken.js';
 
 const CHAVE_CLIENT = 'agilcm:privado:clientId';
+/** Minutos de autorização que precisam sobrar para começar: ler as planilhas e criar a nova não pode parar no meio */
+const FOLGA = 5;
 
 export function lerClientId(): string {
   if (GOOGLE_CLIENT_ID) return GOOGLE_CLIENT_ID;
@@ -23,11 +27,51 @@ export function salvarClientId(id: string) {
   }
 }
 
-/** Conecta ao Google se ainda não estiver conectado; devolve o e-mail da conta. */
-export async function garantirGoogle(): Promise<string> {
-  if (conectado()) return (await usuario()).email;
+interface Entrada {
+  /** mostra a escolha da conta, mesmo já conectado */
+  trocar?: boolean;
+  /** fora de um clique (leitura automática): se precisar da janela, dá erro 401 em vez de abrir */
+  semJanela?: boolean;
+}
+
+/** O e-mail da conta em uso, lembrado para a próxima vez */
+async function daConta(): Promise<string> {
+  const { email } = await usuario();
+  if (email) lembrarConta(email);
+  return email;
+}
+
+async function entrar({ trocar = false, semJanela = false }: Entrada): Promise<string> {
+  if (!trocar && (await restaurar(FOLGA))) {
+    try {
+      return await daConta();
+    } catch (e) {
+      // acesso cancelado na conta do Google: pede de novo. Outro erro (sem internet) não se resolve com login
+      if ((e as ErroDrive).status !== 401) throw e;
+    }
+  }
+  if (semJanela) throw new ErroDrive('O Google só renova o acesso num clique.', 401);
   const clientId = lerClientId();
   if (!clientId) throw new Error('Falta configurar o login do Google neste navegador: no Privado, abra Licitações Ágil → aba Drive e informe o Client ID.');
-  await conectar(clientId);
-  return (await usuario()).email;
+  await conectar(clientId, { conta: contaDoGoogle(), trocar });
+  return daConta();
+}
+
+let emCurso: Promise<string> | null = null;
+/**
+ * Entra no Google se precisar e devolve o e-mail da conta. Enquanto a autorização valer (também em outra aba ou depois de
+ * recarregar), não abre nada; depois, a janela abre e fecha sozinha. A tela de permissão é só na primeira vez.
+ */
+export function garantirGoogle(como: Entrada = {}): Promise<string> {
+  if (como.semJanela) return entrar(como);
+  // dois pedidos ao mesmo tempo: uma janela só
+  emCurso ??= entrar(como).finally(() => {
+    emCurso = null;
+  });
+  return emCurso;
+}
+
+/** Ao abrir a tela: aproveita a autorização guardada ou deixa o login carregado, para a janela abrir na hora do clique. */
+export async function prepararGoogle(): Promise<void> {
+  if (!(await restaurar()) && lerClientId()) await carregarGis().catch(() => {});
 }

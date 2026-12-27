@@ -8,12 +8,13 @@
 // chega, o link salvo aparece no pedido, em Licitações Ágil.
 // O trabalho em andamento fica guardado na aba (sessionStorage): dá para abrir outra área e voltar.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ContaGoogle, useLoginGoogle } from '../components/ContaGoogle.tsx';
 import { Container, Icon } from '../components/ui.tsx';
 import { PASTA_COTACOES_NOME, PASTA_PLANILHAS_ID } from '../data/privadoConfig.ts';
 import { ROUTES } from '../lib/routes.ts';
 import type { Pesquisa } from '../lib/privado/cotacao.ts';
-import { conectado, enviarComoPlanilhaGoogle, pastaFilha } from '../lib/privado/drive.ts';
-import { garantirGoogle } from '../lib/privado/googleLogin.ts';
+import { conectado, enviarComoPlanilhaGoogle, pastaFilha, type ErroDrive } from '../lib/privado/drive.ts';
+import { linkNaConta } from '../lib/privado/googleToken.js';
 import { abrirZip, lerTermo, type ItemTermo } from '../lib/privado/lerTermo.ts';
 import {
   LISTA_DO_PNCP,
@@ -77,6 +78,9 @@ export default function PlanilhaCustosArea() {
   const [erroArquivo, setErroArquivo] = useState('');
   const [notaArquivo, setNotaArquivo] = useState('');
   const [ocupado, setOcupado] = useState('');
+  const google = useLoginGoogle();
+  // trocou de conta: o aviso da anterior não vale mais
+  useEffect(() => setErro(''), [google.conta]);
   const pesquisas = usePesquisas();
   const temPesquisas = pesquisas.pronto && pesquisas.abas.length > 0;
   // a leitura dos arquivos demora: na hora de procurar, vale a lista que já tiver aberto enquanto isso
@@ -140,8 +144,8 @@ export default function PlanilhaCustosArea() {
     if (temPesquisas) trocarItens((xs) => (xs.length ? comPesquisas(xs, pesquisas.indice()) : xs));
   }, [temPesquisas, pesquisas.indice]);
 
-  /** Lê no Google o que mudou nas planilhas e devolve a lista com as pesquisas em dia. */
-  const lerDoGoogle = async (lista: Linha[]): Promise<Linha[]> => comPesquisas(lista, indexarPesquisas(await pesquisas.atualizar()));
+  /** Lê no Google (já conectado) o que mudou nas planilhas e devolve a lista com as pesquisas em dia. */
+  const lerDoGoogle = async (lista: Linha[]): Promise<Linha[]> => comPesquisas(lista, indexarPesquisas(await pesquisas.atualizar(false, true)));
 
   /** Linha que acabou de chegar de um arquivo: já procura o que foi pesquisado antes. */
   const comPrecos = (t: Trabalho): Trabalho => {
@@ -203,8 +207,8 @@ export default function PlanilhaCustosArea() {
     // o mesmo arquivo pode ser escolhido de novo
     if (entrada.current) entrada.current.value = '';
     pncp.procurar();
-    // Google já conectado nesta aba: lê também o que mudou nas planilhas desde a última leitura (sem janela de login)
-    if (conectado()) agora.current.pesquisas.atualizar().catch(() => {});
+    // Google já conectado: lê também o que mudou nas planilhas desde a última leitura (sem janela de login)
+    if (conectado()) agora.current.pesquisas.atualizar(false, true).catch(() => {});
   };
 
   const resolver = (nomeArquivo: string, decisao: string) => {
@@ -309,8 +313,9 @@ export default function PlanilhaCustosArea() {
     if (criado && !window.confirm(`A planilha "${criado.nome}" já foi criada. Criar outra cópia?`)) return;
     setErro('');
     setOcupado('Entrando no Google');
+    let conta = google.conta;
     try {
-      await garantirGoogle();
+      conta = await google.entrar();
       // o que foi pesquisado depois da última leitura entra agora, no mesmo clique
       setOcupado('Conferindo o que mudou nas suas planilhas');
       let lista = itens;
@@ -337,11 +342,15 @@ export default function PlanilhaCustosArea() {
         },
         descricao: `Planilha de custos: ${dados.modalidade || 'Pregão'} ${dados.pregao.trim()}${dados.orgao ? ` · ${dados.orgao.trim()}` : ''}, gerada no site a partir do termo de referência.`,
       });
-      const link = f.webViewLink || `https://docs.google.com/spreadsheets/d/${f.id}/edit`;
+      const link = linkNaConta(f.webViewLink || `https://docs.google.com/spreadsheets/d/${f.id}/edit`, conta);
       setTrab((t) => ({ ...t, criado: { nome, link } }));
       setTimeout(() => document.getElementById('t-gerar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     } catch (e) {
-      setErro(`Não consegui criar a planilha no Google Drive: ${(e as Error).message}`);
+      setErro(
+        (e as ErroDrive).status === 404
+          ? `A conta ${conta} não enxerga a pasta PLANILHAS PARA LICITAÇÕES. Clique em “usar outra”, logo abaixo do botão, e escolha a conta das planilhas.`
+          : `Não consegui criar a planilha no Google Drive: ${(e as Error).message}`,
+      );
     } finally {
       setOcupado('');
     }
@@ -641,7 +650,10 @@ export default function PlanilhaCustosArea() {
                   Baixar em Excel
                 </button>
               </div>
-              <p className="mt-2 text-xs text-slate-500">Na primeira vez no dia, o Google abre uma janela para escolher a conta (a mesma das planilhas).</p>
+              <p className="mt-2 text-sm text-slate-600">
+                <ContaGoogle google={google} desligado={!!ocupado} />
+                {google.conta && ' · se uma janelinha do Google abrir, deixe: ela fecha sozinha.'}
+              </p>
             </>
           ) : (
             <div className="mt-3 p-4 sm:p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950" aria-live="polite">
@@ -922,11 +934,20 @@ function Duvidas() {
       </>,
     ],
     [
-      'Por que o Google pede para entrar?',
+      'Por que às vezes abre uma janelinha do Google?',
       <>
-        Para criar a planilha no seu Drive e ler as cotações que mudaram. É a sua conta do Google, na janela do próprio Google. O que o site lê das planilhas
-        fica cifrado e só abre com o login do Privado. Se aparecer “Falta configurar o login do Google”, informe o Client ID em Licitações Ágil › aba Drive (uma
-        vez por navegador).
+        Para criar a planilha no seu Drive e ler as cotações que mudaram. Só na primeira vez o Google pede a conta e a permissão. Depois, mais ou menos a cada
+        hora de uso, ele confere o acesso numa janelinha que abre e fecha sozinha: não precisa digitar nada. O acesso fica guardado cifrado neste navegador, só
+        abre com o login do Privado e é apagado no Sair.
+      </>,
+    ],
+    [
+      'O Google voltou a pedir a permissão. E agora?',
+      <>
+        Se for uma vez por semana, o acesso do site está em “modo de teste” no Google, que esquece a permissão a cada 7 dias. Para resolver de vez, entre em
+        console.cloud.google.com › Google Auth Platform › Público-alvo, com a conta que criou o acesso, e clique em “Publicar app”. Se o botão estiver apagado,
+        preencha antes, em Branding, o endereço do site e o da política de privacidade. Se aparecer “Falta configurar o login do Google”, é outro navegador ou
+        os dados dele foram limpos: informe o Client ID em Licitações Ágil › aba Drive (uma vez por navegador).
       </>,
     ],
     [

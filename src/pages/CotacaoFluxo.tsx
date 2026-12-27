@@ -6,13 +6,15 @@
 // depois de importar o termo (comando "planilha") e é atualizada sozinha, no mesmo link, quando cada pesquisa termina.
 // O acesso às planilhas é pelo login Google de quem tem permissão na pasta: o site não guarda nenhum dado delas.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ContaGoogle, useLoginGoogle } from '../components/ContaGoogle.tsx';
 import { Icon } from '../components/ui.tsx';
 import { PASTA_COTACOES_NOME, PASTA_PLANILHAS_ID } from '../data/privadoConfig.ts';
 import { ROUTES } from '../lib/routes.ts';
 import { buscarNaBase, indexar } from '../lib/privado/baseCustos.js';
 import { carregarBase, type Cotacao } from '../lib/privado/cotacao.ts';
 import { atualizar, atualizarPlanilhaGoogle, enviarComoPlanilhaGoogle, lixeira, pastaFilha } from '../lib/privado/drive.ts';
-import { garantirGoogle as entrarGoogle, lerClientId } from '../lib/privado/googleLogin.ts';
+import { lerClientId } from '../lib/privado/googleLogin.ts';
+import { linkNaConta } from '../lib/privado/googleToken.js';
 import { criarPlanilhaCustos, nomePlanilha } from '../lib/privado/planilhaCustos.js';
 
 export interface ItemCotacao {
@@ -78,11 +80,13 @@ export default function CotacaoFluxo({
   /** progresso e resultado da busca em contratos (painel do termo) */
   children?: ReactNode;
 }) {
-  const [conta, setConta] = useState('');
+  const google = useLoginGoogle();
   const [etapaBase, setEtapaBase] = useState<'inicio' | 'feito' | 'pulado'>('inicio');
   const [etapaContratos, setEtapaContratos] = useState<'pergunta' | 'sim' | 'nao'>('pergunta');
   const [prog, setProg] = useState<{ etapa: string; feito?: number; total?: number } | null>(null);
   const [erro, setErro] = useState('');
+  // trocou de conta: o aviso da anterior não vale mais
+  useEffect(() => setErro(''), [google.conta]);
   const [base, setBase] = useState<{ total: number; planilhas: number; comErro: string[] } | null>(null);
   const [buscas, setBuscas] = useState<Busca[] | null>(null);
   const [escolhas, setEscolhas] = useState<(Achado | null)[]>([]);
@@ -108,12 +112,10 @@ export default function CotacaoFluxo({
     auto.current = null;
   }, [assinatura]);
 
-  const garantirGoogle = async () => setConta(await entrarGoogle());
-
   const procurarNasPlanilhas = async (): Promise<boolean> => {
     setErro('');
     try {
-      await garantirGoogle();
+      await google.entrar();
       const b = await carregarBase(PASTA_PLANILHAS_ID, progresso);
       setBase({ total: b.itens.length, planilhas: b.planilhas, comErro: b.comErro });
       progresso('Procurando os itens do termo');
@@ -170,7 +172,7 @@ export default function CotacaoFluxo({
     setAviso('');
     const nome = nomePlanilha(form);
     try {
-      await garantirGoogle();
+      const conta = await google.entrar();
       const bytes = criarPlanilhaCustos({ ...form, itens: linhasPlanilha(), comContratos }) as Uint8Array;
       const quando = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       if (criado) {
@@ -179,7 +181,7 @@ export default function CotacaoFluxo({
           const f = await atualizarPlanilhaGoogle(criado.id, bytes);
           // mudou órgão, processo ou data: renomeia
           if (criado.nome !== nome) await atualizar(criado.id, { nome });
-          setCriado({ ...criado, nome, link: f.webViewLink || criado.link, quando });
+          setCriado({ ...criado, nome, link: linkNaConta(f.webViewLink || criado.link, conta), quando });
           return;
         } catch {
           // não deu para atualizar (apagada ou sem permissão): cria outra e manda a antiga para a lixeira
@@ -190,7 +192,7 @@ export default function CotacaoFluxo({
       const pasta = await pastaFilha(PASTA_COTACOES_NOME, PASTA_PLANILHAS_ID);
       progresso('Criando a planilha no Google Drive');
       const f = await enviarComoPlanilhaGoogle({ nome, pai: pasta.id, bytes });
-      setCriado({ id: f.id, nome, link: f.webViewLink || `https://docs.google.com/spreadsheets/d/${f.id}/edit`, quando });
+      setCriado({ id: f.id, nome, link: linkNaConta(f.webViewLink || `https://docs.google.com/spreadsheets/d/${f.id}/edit`, conta), quando });
     } catch (e) {
       setErro(`Não consegui criar a planilha no Drive: ${(e as Error).message}`);
     } finally {
@@ -249,15 +251,15 @@ export default function CotacaoFluxo({
         <div className={card}>
           <p className="text-lg font-bold text-[#0F2053]">Planilhas de custo (Google Drive)</p>
           <p className="mt-1 text-sm text-slate-600">
-            {conta ? (
-              <>
-                Google: <strong>{conta}</strong> ·{' '}
-              </>
-            ) : null}
             {base
               ? `${base.total.toLocaleString('pt-BR')} itens cotados em ${base.planilhas} planilhas da pasta "PLANILHAS PARA LICITAÇÕES".${base.comErro.length ? ` Não consegui ler: ${base.comErro.join(', ')}.` : ''}`
               : 'Lê as planilhas da pasta "PLANILHAS PARA LICITAÇÕES" com o login do Google de quem tem acesso à pasta.'}
           </p>
+          {lerClientId() && (
+            <p className="mt-1 text-sm text-slate-600">
+              <ContaGoogle google={google} desligado={ocupado} />
+            </p>
+          )}
           {!lerClientId() && (
             <p className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
               Para entrar com o Google neste navegador, configure antes o Client ID na{' '}
