@@ -1,6 +1,7 @@
 name: Monitorar pregões
 
-# Consulta o PNCP a cada 5 minutos e avisa pelo Telegram (scripts/monitor-pregoes.mjs).
+# Consulta o PNCP e avisa pelo Telegram (scripts/monitor-pregoes.mjs). O horário pede de 5 em 5 minutos, mas o GitHub não
+# garante: na prática são algumas vezes por dia.
 # Configure em Settings → Secrets and variables → Actions:
 #   Variables: MONITOR_PREGOES (um pregão por linha)
 #   Secrets:   TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID

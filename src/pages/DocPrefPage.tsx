@@ -393,7 +393,7 @@ function Empresas({
         {estadoLeitura === 'carregando'
           ? 'Lendo o resultado da pasta do Drive…'
           : estadoLeitura === 'ok' && leitura
-            ? `Fonte: a pasta compartilhada${leitura.pasta ? ` “${leitura.pasta}”` : ''} no Google Drive, lida em ${new Date(leitura.atualizadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · ${leitura.empresas.length} ${leitura.empresas.length === 1 ? 'contratada' : 'contratadas'} · o site relê a pasta a cada 3 horas.${leitura.ignoradas?.length ? ` Pastas que não são de contratadas: ${leitura.ignoradas.join(', ')}.` : ''}`
+            ? `Fonte: a pasta compartilhada${leitura.pasta ? ` “${leitura.pasta}”` : ''} no Google Drive, lida em ${new Date(leitura.atualizadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · ${leitura.empresas.length} ${leitura.empresas.length === 1 ? 'contratada' : 'contratadas'} · o site relê a pasta várias vezes por dia.${leitura.ignoradas?.length ? ` Pastas que não são de contratadas: ${leitura.ignoradas.join(', ')}.` : ''}`
             : 'A leitura da pasta do Drive ainda não foi publicada: falta configurar o segredo DOCPREF_PASTA_ID no GitHub (veja “Base legal e funcionamento”).'}
       </p>
 
@@ -2264,7 +2264,7 @@ function ComoFunciona() {
   const etapas: [string, string, boolean][] = [
     [
       'Leitura automática da pasta',
-      'A cada 3 horas o site lê a pasta compartilhada no Drive: uma pasta por contratada, uma subpasta por mês (03-2026, 2026/03, "Março 2026"...) e os documentos guardados fora das pastas de mês.',
+      'Várias vezes por dia o site lê a pasta compartilhada no Drive: uma pasta por contratada, uma subpasta por mês (03-2026, 2026/03, "Março 2026"...) e os documentos guardados fora das pastas de mês.',
       true,
     ],
     [
@@ -2375,8 +2375,8 @@ function ComoFunciona() {
             sobe os documentos até o último dia do mês seguinte (ou o dia combinado).
           </li>
           <li>
-            O DocPref lê a pasta inteira a cada 3 horas, identifica cada documento, a competência escrita nele, os valores e as datas, e confere prazos legais,
-            certidões e pessoas.
+            O DocPref lê a pasta inteira várias vezes por dia, identifica cada documento, a competência escrita nele, os valores e as datas, e confere prazos
+            legais, certidões e pessoas.
           </li>
           <li>
             O Painel do órgão mostra todos os contratos juntos e o que fazer agora. Em Contratos e meses, o fiscal escolhe a contratada e analisa mês a mês: o
@@ -2421,7 +2421,7 @@ function ComoFunciona() {
             O site publica só o resultado da leitura: tipo do documento, competência, valores das guias e achados. Não publica links dos arquivos, CPF nem nomes
             de empregados.
           </li>
-          <li>Para ler a pasta na hora (sem esperar as 3 horas): no GitHub, Actions → “Publicar site no GitHub Pages” → Run workflow.</li>
+          <li>Para ler a pasta na hora (sem esperar a leitura automática): no GitHub, Actions → “Publicar site no GitHub Pages” → Run workflow.</li>
         </ul>
       </div>
     </div>

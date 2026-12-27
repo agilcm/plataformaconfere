@@ -1,5 +1,5 @@
 // Histórico do que a AGIL já ganhou, usado pela Super Sugestão (aba AGIL CNAE). Três origens, e vale a mais recente:
-//   - a leitura da pasta do Privado que o GitHub publica com o site a cada 3 horas (privado/leitura.json);
+//   - a leitura da pasta do Privado que o GitHub publica com o site várias vezes por dia (privado/leitura.json);
 //   - o guardado neste navegador (ao abrir o Privado ou importar um cache);
 //   - o histórico embutido no site (src/data/historicoPadrao.json), se as outras não estiverem disponíveis.
 import { rotuloProcesso } from './privado/plano.js';

@@ -57,7 +57,7 @@ export const MANUAL_OPERADOR = [
     titulo: '2. Como o sistema funciona',
     itens: [
       'Fonte única: a pasta compartilhada no Google Drive. Nada é enviado pelo site; cada empresa coloca os documentos na pasta dela.',
-      'A cada 3 horas o sistema lê a pasta inteira: identifica cada documento, a competência escrita nele, valores, datas e pessoas. PDFs digitalizados e fotos passam por OCR.',
+      'Várias vezes por dia o sistema lê a pasta inteira: identifica cada documento, a competência escrita nele, valores, datas e pessoas. PDFs digitalizados e fotos passam por OCR.',
       'Com isso monta, para cada empresa e cada mês, o que foi entregue, o que falta, as divergências, os prazos legais, as guias pagas e o semáforo do pagamento.',
       'O fiscal confere o que precisa de olho humano, marca o que for necessário e emite o parecer, a notificação e os relatórios.',
       'As marcações do fiscal (conferido, recusado, não se aplica) e o cadastro ficam guardados no navegador de quem usa. Com a planilha do órgão conectada ("Órgão e contratos" → "Conectar a planilha"), ficam também na planilha e todos os fiscais veem as mesmas marcações, em qualquer computador. Sem a planilha, use "Baixar cópia" e "Importar cópia" para levar a outro computador.',
@@ -95,7 +95,7 @@ export const MANUAL_OPERADOR = [
     ],
     passos: [
       'No começo do mês, abra o "Painel do órgão": em "O que fazer agora" estão as providências, da mais urgente para a menos urgente, e no farol quem está atrasado ou aguardando. Use "Relatório rápido de todos" → "Copiar texto" para lembrar as empresas do prazo.',
-      'Quando uma empresa avisar que enviou, abra "Contratos e meses", escolha a empresa e clique no mês. (A leitura roda a cada 3 horas; para ver na hora, peça ao responsável técnico para rodar a leitura.)',
+      'Quando uma empresa avisar que enviou, abra "Contratos e meses", escolha a empresa e clique no mês. (A leitura roda várias vezes por dia, sem hora exata; para ver na hora, peça ao responsável técnico para rodar a leitura.)',
       'Leia o mês nesta ordem: parecer do mês; achados (os alertas laranja primeiro); guias e pagamentos; prazos legais; pessoas do mês; exigências por pasta, começando pelas vermelhas.',
       'Abra no Drive os arquivos em "Conferir" (digitalizações, fotos, lidos por OCR) e confira conteúdo, período e assinatura. Marque "Conferido: recebido" ou "Recusado" com o motivo.',
       'Para o que faltar: copie a mensagem de cobrança (WhatsApp) ou use "Enviar por e-mail"; para cobrança formal, gere a "Notificação de pendências (PDF)", que leva o prazo para regularizar e o fundamento legal, e colha a assinatura do fiscal.',
@@ -237,7 +237,7 @@ export const MANUAL_OPERADOR = [
       '"Conferir" quer dizer que o arquivo foi achado, mas o conteúdo precisa de olho humano.',
       'Valores e datas lidos por OCR podem ter erro de leitura: confira no documento antes de cobrar ou liberar.',
       'Folhas de ponto escritas à mão não são lidas; contam só pela quantidade de arquivos.',
-      'A leitura usa só o que está na pasta do Drive e acontece a cada 3 horas; veja a data em "Fonte: ... lida em".',
+      'A leitura usa só o que está na pasta do Drive e acontece várias vezes por dia; veja a data em "Fonte: ... lida em".',
       'O link da pasta principal dá acesso a todos os documentos (CPF, salários, exames): não divulgue; cada empresa recebe acesso só à pasta dela.',
       'O site publica só o resultado da leitura (tipos, competências, valores das guias, achados), sem nomes de empregados, CPF ou links dos arquivos.',
     ],
@@ -251,7 +251,7 @@ export const MANUAL_OPERADOR = [
       linhas: [
         [
           'A empresa não aparece',
-          'A pasta dela precisa estar dentro da pasta principal. Espere a próxima leitura (até 3 horas) ou peça para rodar a leitura na hora.',
+          'A pasta dela precisa estar dentro da pasta principal. Espere a próxima leitura (algumas horas) ou peça para rodar a leitura na hora.',
         ],
         ['Um mês não aparece', 'O nome da pasta do mês precisa ter mês e ano (03-2026, 2026/03, "Março 2026") e os arquivos precisam estar dentro dela.'],
         [

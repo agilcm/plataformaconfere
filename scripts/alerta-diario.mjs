@@ -161,16 +161,24 @@ async function main() {
 
   const rZm = await insistir(() => fetchMunicipios(Object.values(PNCP_MUNICIPIOS_ZM)), 'a Zona da Mata');
   if (!rZm) {
-    await telegram(`⚠️ O PNCP está fora do ar agora e não consegui buscar os editais de hoje. Tento de novo amanhã; enquanto isso, veja no site: ${SITE}`);
+    await telegram(`⚠️ O PNCP está fora do ar agora e não consegui buscar os editais de hoje. Tento de novo mais tarde; enquanto isso, veja no site: ${SITE}`);
+    process.exitCode = 1; // assim o Relógio dos avisos tenta de novo ainda hoje
     return;
   }
   const zm = editaisDaAgil(rZm.items, segmentos);
   // Minas inteira (cerca de 120 páginas do PNCP); se falhar, a Zona da Mata vai assim mesmo
   const rMg = await insistir(() => fetchAllMG({ concurrency: 4 }), 'Minas Gerais');
-  const mgAgil = rMg ? editaisDaAgil(rMg.items.filter((e) => !e.microrregiao), segmentos) : [];
+  const mgAgil = rMg
+    ? editaisDaAgil(
+        rMg.items.filter((e) => !e.microrregiao),
+        segmentos,
+      )
+    : [];
   const mgNovos = rMg ? mgAgil.filter(ehNovo) : null;
   const novosZm = new Set(zm.filter(ehNovo).map((e) => e.id));
-  console.log(`Zona da Mata: ${zm.length} da Ágil (${novosZm.size} novos). Minas: ${rMg ? `${mgAgil.length} da Ágil, ${mgNovos.length} novos` : 'sem resposta'}.`);
+  console.log(
+    `Zona da Mata: ${zm.length} da Ágil (${novosZm.size} novos). Minas: ${rMg ? `${mgAgil.length} da Ágil, ${mgNovos.length} novos` : 'sem resposta'}.`,
+  );
 
   await telegram(mensagem({ zm, novosZm, mg: mgNovos }));
 

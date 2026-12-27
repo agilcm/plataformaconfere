@@ -1,14 +1,14 @@
 name: Lembrete da prospecção
+run-name: Lembrete da prospecção${{ inputs.teste && ' (teste)' || '' }}
 
 # Nos dias úteis de manhã, pelo Telegram (scripts/funil-retorno.mjs): as empresas do funil de Possíveis clientes para
-# retornar hoje, os retornos atrasados e as mais quentes ainda sem contato. Lê a planilha da equipe (Meus editais).
+# retornar hoje, os retornos atrasados e as mais quentes ainda sem contato. Lê a planilha da equipe (Meus editais). Quem
+# chama é o Relógio dos avisos (relogio.yml), uma vez por dia e de novo se falhar.
 # Segredos (Settings → Secrets and variables → Actions → Secrets):
 #   TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID (ou PROSPECCAO_TELEGRAM_CHAT_ID)   os mesmos do alerta de editais
 #   MEUS_EDITAIS_SENHA                                                      a senha da equipe definida no Apps Script
 #   PRIVADO_SENHA                                                           a senha do Privado (abre a lista Possíveis clientes)
 on:
-  schedule:
-    - cron: '23 10 * * 1-5' # 7h23 em Brasília, de segunda a sexta
   workflow_dispatch:
     inputs:
       teste:

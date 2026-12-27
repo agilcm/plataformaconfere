@@ -1,4 +1,4 @@
-// Avisos da Licitações Ágil pelo Telegram (workflow "Avisos das licitações", dias úteis às 7h17):
+// Avisos da Licitações Ágil pelo Telegram (workflow "Avisos das licitações", dias úteis de manhã):
 //   todo dia útil   a agenda da véspera: o que tem data de amanhã até o próximo dia útil (disputa marcada, prazo do
 //                   portal, entrega de pedido, ata que vence), mais quantas entregas estão atrasadas
 //   segunda-feira   as atas que vencem em até 60 dias e ainda têm saldo, para ligar para o órgão antes de perder
@@ -15,7 +15,7 @@ import { diaUtil } from '../src/lib/docpref.js';
 import { daVespera, montarAgenda } from '../src/lib/privado/agenda.js';
 import { montarCentral } from '../src/lib/privado/central.js';
 import { montarDisputas } from '../src/lib/privado/portal.js';
-import { esc } from './telegram.mjs';
+import { esc, telegram } from './telegram.mjs';
 
 const SITE = process.env.SITE_URL || 'https://www.agilcm.com.br';
 const CENTRAL = `${SITE}/privado/#licitacoes-agil`;
@@ -99,16 +99,10 @@ export function textoAtas(atas) {
 }
 
 async function enviar(texto) {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chat = process.env.TELEGRAM_CHAT_ID;
   // sem Telegram, não mostra o texto: o log do Actions é público
-  if (!token || !chat) return console.log('::warning::Avisos: falta TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID no GitHub (nada enviado).');
-  const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ chat_id: chat, text: texto, parse_mode: 'HTML', disable_web_page_preview: true }),
-  });
-  if (!r.ok) throw new Error(`Telegram respondeu ${r.status}`);
+  if (!process.env.TELEGRAM_BOT_TOKEN || !process.env.TELEGRAM_CHAT_ID)
+    return console.log('::warning::Avisos: falta TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID no GitHub (nada enviado).');
+  await telegram(texto);
 }
 
 async function main() {

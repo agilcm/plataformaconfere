@@ -3,8 +3,9 @@ name: Publicar site no GitHub Pages
 on:
   push:
     branches: [main]
-  # relê a pasta "Licitacoes - Agil" (área Privado) e a pasta do DocPref a cada 3 horas (as atas das abas Possíveis
-  # clientes e Campeões são lidas pelo workflow Prospecção, que publica o site ao terminar)
+  # relê a pasta "Licitacoes - Agil" (área Privado) e a pasta do DocPref várias vezes por dia: o horário pede de 3 em 3
+  # horas, o GitHub atrasa ou pula alguns, e o Relógio dos avisos (relogio.yml) pede outra quando a última tem mais de 3
+  # horas (as atas das abas Possíveis clientes e Campeões são lidas pelo workflow Prospecção, que publica ao terminar)
   schedule:
     - cron: '23 */3 * * *'
   workflow_dispatch:
