@@ -63,9 +63,14 @@ export function outroPregao(atual, novo) {
   return '';
 }
 
-/** A fonte nova vale mais que a que está na tela? Entre um arquivo e o PNCP, a data mais adiante: pregão adiado muda lá. */
+/**
+ * A fonte nova vale mais que a que está na tela? Entre um arquivo e o PNCP, a data mais adiante: pregão adiado muda lá. O ID do
+ * portal que o órgão publicou no PNCP vale mais que o da planilha de itens, que pode ser de outro pregão.
+ */
 function valeMais(campo, fonte, valor, fonteAtual, valorAtual) {
   if (campo === 'data' && fonteAtual !== 'voce' && (fonte === 'pncp') !== (fonteAtual === 'pncp')) return valor > valorAtual;
+  const par = [fonte, fonteAtual].sort().join();
+  if (campo === 'idPortal' && par === 'planilha,pncp') return fonte === 'pncp';
   return (PESO[fonte] || 0) > (PESO[fonteAtual] || 0);
 }
 
@@ -157,6 +162,17 @@ function tirarFonte(t, fonte) {
     } else if (outros[campo]?.fonte === fonte) delete outros[campo];
   }
   return { ...t, dados, fonte: fontes, outros };
+}
+/** A lista da planilha do portal saiu da tela: o ID que veio com ela também sai (o outro arquivo ou o PNCP preenche). */
+function tirarIdDaPlanilha(t) {
+  if (t.fonte.idPortal !== 'planilha') return t;
+  const { idPortal: outro, ...outros } = t.outros;
+  return {
+    ...t,
+    dados: { ...t.dados, idPortal: outro?.valor || '', portal: outro?.junto || '' },
+    fonte: { ...t.fonte, idPortal: outro?.fonte },
+    outros,
+  };
 }
 /** O que o outro arquivo diz, só quando é mesmo diferente do que está na tela. */
 export function diferenca(t, campo) {
@@ -304,7 +320,14 @@ export function juntarArquivo(t, lido, como = '') {
   if (!como && (t.itens.length || t.arquivos.length) && outroPregao(t.dados, lido.dados) === 'sim') {
     return { ...t, pendentes: [...t.pendentes.filter((p) => p.lido.nome !== lido.nome), { lido, motivo: 'outro' }] };
   }
-  const { trabalho, preencheu } = juntarDados(t, lido.dados, lido.tipo);
+  const r = juntarItens(t, lido.itens, como === 'juntar' ? '' : como);
+  // o ID da planilha de itens do portal só vale junto com a lista dela: se a lista não entrou, pode ser de outro pregão
+  const semId = lido.tipo === 'planilha' && (!r || r.acao === 'manteve');
+  const { trabalho, preencheu } = juntarDados(
+    r && como === 'trocar' ? tirarIdDaPlanilha(t) : t,
+    semId ? { ...lido.dados, idPortal: '', portal: '' } : lido.dados,
+    lido.tipo,
+  );
   const antes = trabalho.arquivos.find((a) => a.nome === lido.nome);
   const registro = {
     nome: lido.nome,
@@ -318,7 +341,6 @@ export function juntarArquivo(t, lido, como = '') {
   };
   const arquivos = [...trabalho.arquivos.filter((a) => a.nome !== lido.nome), registro];
   const base = { ...trabalho, arquivos, declarados: [...new Set([...t.declarados, ...(lido.declarados || [])])], criado: t.criado };
-  const r = juntarItens(base, lido.itens, como === 'juntar' ? '' : como);
   if (!r) return { ...base, pendentes: [...t.pendentes.filter((p) => p.lido.nome !== lido.nome), { lido, motivo: 'itens' }] };
   registro.acao = r.acao;
   if (lido.tipo === 'pncp' && como === 'trocar') {

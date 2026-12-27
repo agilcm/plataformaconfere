@@ -290,6 +290,30 @@ test('o que a pessoa corrigiu, apagou ou escolheu continua valendo com o próxim
   assert.deepEqual([mais.itens.at(-1).numero, mais.itens.at(-1).descricao], ['6', '']);
 });
 
+test('o ID da planilha do portal só vale junto com a lista dela: planilha de outro pregão não troca o ID deste', () => {
+  const edital = lido('edital.pdf', 'edital', EDITAL, LISTA);
+  // solta junto por engano: não diz de qual pregão é, só traz o ID e outros itens
+  const alheia = lido('900086_1700000000.xlsx', 'planilha', { idPortal: '900086' }, [item(1, 'Instalação de bomba hidráulica'), item(2, 'Troca de registro')]);
+  const comAlheia = receberArquivo(receberArquivo(TRABALHO_NOVO, edital), alheia);
+  assert.equal(comAlheia.pendentes[0].motivo, 'itens');
+  assert.equal(comAlheia.dados.idPortal, '', 'enquanto a pessoa não decide, o ID dela não entra');
+  const ficou = resolverPendente(comAlheia, alheia.nome, 'manter');
+  assert.deepEqual([ficou.itens.length, ficou.dados.idPortal], [3, '']);
+  assert.equal(juntarCompra(ficou, COMPRA, 'valor').dados.idPortal, '900018');
+  // na ordem contrária, a lista do edital entra no lugar da dela, e o ID sai junto
+  const antes = receberArquivo(receberArquivo(TRABALHO_NOVO, alheia), edital);
+  assert.equal(antes.dados.idPortal, '900086');
+  assert.equal(resolverPendente(antes, edital.nome, 'trocar').dados.idPortal, '');
+  // a planilha certa (os mesmos itens) dá o ID; somar as duas listas também
+  const certa = lido('900018_1700000000.xlsx', 'planilha', { idPortal: '900018' }, LISTA);
+  assert.equal(receberArquivo(receberArquivo(TRABALHO_NOVO, edital), certa).dados.idPortal, '900018');
+  assert.equal(resolverPendente(comAlheia, alheia.nome, 'somar').dados.idPortal, '900086');
+  // edital sem itens + planilha alheia: o ID que o órgão publicou no PNCP vale mais, e o da planilha fica à mão
+  const semItens = juntarCompra(receberArquivo(receberArquivo(TRABALHO_NOVO, lido('edital.pdf', 'edital', EDITAL)), alheia), COMPRA, 'valor');
+  assert.deepEqual([semItens.dados.idPortal, diferenca(semItens, 'idPortal').valor], ['900018', '900086']);
+  assert.equal(receberArquivo(semItens, alheia).dados.idPortal, '900018');
+});
+
 test('planilha já criada: o próximo termo começa outro pregão, mas o edital que faltava entra no mesmo', () => {
   const feito = {
     ...receberArquivo(TRABALHO_NOVO, lido('termo.pdf', 'termo', { orgao: EDITAL.orgao, pregao: '18/2026' }, LISTA)),
