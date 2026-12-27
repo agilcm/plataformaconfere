@@ -7,6 +7,7 @@ import {
   casosDe,
   classeDe,
   docMascarado,
+  ehDoTipo,
   emailDeContador,
   abasPlanilhaProblematicos,
   filtrarProblematicos,
@@ -17,12 +18,14 @@ import {
   motivoSimples,
   nomeTitular,
   ordemProblematicos,
+  porOmissao,
   primeiroNome,
   prioridadeDe,
   semCpf,
   semFormatacao,
   telefone,
   telefonesWhatsApp,
+  TIPOS_DE_CASO,
   titularCpf,
 } from '../src/lib/cnpjProblematicoPagina.js';
 
@@ -220,6 +223,53 @@ test('lista: busca por sócio e CNPJ, filtros e ordem', () => {
     [a.cnpj, c.cnpj, b.cnpj],
     'alta, depois média, depois baixa',
   );
+});
+
+test('tipo de caso "Omissão de declaração": a parte do problema em que o motivo da Receita é a falta de declarações', () => {
+  const inapta = (cnpj, motivoSituacao, extra = {}) => registro({ cnpj, situacao: '04', dataSituacao: '2026-05-14', motivoSituacao, simples: null, ...extra });
+  const omissa = inapta('11111111000111', 'OMISSAO DE DECLARACOES');
+  const contumaz = inapta('22222222000122', 'OMISSÃO CONTUMAZ', { cidade: 'Ubá' });
+  const semEndereco = inapta('33333333000133', 'LOCALIZACAO DESCONHECIDA');
+  const semMotivo = inapta('44444444000144', '');
+  const foraDoSimples = registro({ cnpj: '55555555000155' });
+  const cresceu = registro({ cnpj: '66666666000166', simples: simples('S', '', '', 'N', '', '2026-03-01') });
+  // ativa de novo: um motivo antigo que tenha sobrado no cadastro não conta
+  const regularizada = registro({ cnpj: '77777777000177', motivoSituacao: 'OMISSAO DE DECLARACOES' });
+  const dados = {
+    base: '2026-12',
+    anos: ANOS,
+    cidades: ['Cataguases', 'Ubá'],
+    empresas: [omissa, contumaz, semEndereco, semMotivo, foraDoSimples, cresceu, regularizada],
+  };
+  const cnpjs = (f) => filtrarProblematicos(dados, f).map((r) => r.cnpj);
+
+  assert.deepEqual(Object.keys(TIPOS_DE_CASO), ['problema', 'omissao', 'crescimento', 'verificar'], 'a omissão vem logo depois do problema');
+  assert.equal(TIPOS_DE_CASO.omissao, 'Omissão de declaração');
+  assert.deepEqual(cnpjs({ classe: 'omissao' }), [omissa.cnpj, contumaz.cnpj]);
+  assert.deepEqual(cnpjs({ classe: 'omissao', cidades: ['UBA'] }), [contumaz.cnpj], 'junto com a cidade');
+  assert.deepEqual(cnpjs({ classe: 'omissao', caso: 'simples' }), [], 'junto com a situação');
+  // quem está na omissão continua contando em "Problema", e os outros tipos não mudam
+  for (const r of filtrarProblematicos(dados, { classe: 'omissao' })) assert.ok(ehDoTipo(r, 'problema'));
+  assert.equal(cnpjs({ classe: 'problema' }).length, 6);
+  assert.deepEqual(cnpjs({ classe: 'crescimento' }), [cresceu.cnpj]);
+  assert.equal(porOmissao(regularizada), false);
+
+  // a planilha marca cada empresa, soma por cidade e explica
+  const abas = abasPlanilhaProblematicos(dados, dados.empresas);
+  const aba = (nome) => abas.find((x) => x.nome === nome).linhas;
+  assert.deepEqual(
+    aba('Contatos').map((l) => l['Omissão de declaração']),
+    ['Sim', 'Sim', '', '', '', '', ''],
+  );
+  assert.deepEqual(
+    aba('Resumo').map((l) => [l.Cidade, l.Inaptas, l['Omissão de declaração']]),
+    [
+      ['Cataguases', 3, 1],
+      ['Ubá', 1, 1],
+      ['Total', 4, 2],
+    ],
+  );
+  assert.ok(aba('Leia-me').some((l) => l.Item === 'Omissão de declaração'));
 });
 
 test('mensagem e planilha', () => {

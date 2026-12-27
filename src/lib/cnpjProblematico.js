@@ -3,8 +3,8 @@
 // provável. A Receita não publica o motivo da exclusão na base aberta (só a Consulta Optantes do Portal do Simples, por
 // CNPJ e com captcha), então ele é deduzido pelo que aconteceu com a empresa. Regras puras: o script
 // scripts/cnpj-problematico.mjs monta a lista com elas. O que só a página usa (ordem, filtros, mensagem do WhatsApp e
-// planilha) fica em src/lib/cnpjProblematicoPagina.js: mudar ESTE arquivo dispara o workflow "CNPJ problemático", que
-// relê o cnpj.db inteiro do Drive (28 GB), e o Drive bloqueia o arquivo por até 24 horas se ele for baixado muitas vezes.
+// planilha) fica em src/lib/cnpjProblematicoPagina.js: mudança NESTE arquivo só aparece no site depois que o workflow
+// "CNPJ problemático" relê o cnpj.db inteiro do Drive (28 GB), à mão e só quando o Allan pede.
 
 export const CLASSES = {
   problema: 'Problema (ato administrativo)',

@@ -136,7 +136,7 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
             <li>
               <strong>Monte a fila do dia.</strong> Prioridade <em>Alta</em>, Mensagem <em>Falta enviar</em> e <em>Com telefone</em>. Se quiser, uma cidade por
               vez. Em novembro, dezembro e janeiro, comece pelas empresas que <em>Saem do Simples</em> no próximo 1º de janeiro e pelas que saíram no último: é
-              em janeiro que se pede a volta ao Simples.
+              em janeiro que se pede a volta ao Simples. Para oferecer a entrega de declarações em atraso, use o Tipo de caso <em>Omissão de declaração</em>.
             </li>
             <li>
               <strong>Confira a empresa</strong> antes de enviar (seção 4). Leva um minuto e evita mandar mensagem errada.
@@ -178,6 +178,11 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
               <p>
                 A Receita declarou o CNPJ inapto, quase sempre por <strong>falta de declarações</strong> (o motivo aparece no card). A empresa fica impedida de
                 licitar, tem dificuldade com bancos e as notas fiscais emitidas podem ser consideradas inidôneas.
+              </p>
+              <p>
+                Para ver só os que ficaram inaptos por falta de declaração, escolha <em>Omissão de declaração</em> no filtro Tipo de caso. Esse motivo é o que a
+                Receita publica no cadastro, não é deduzido. Quem está com declaração atrasada mas ainda não ficou inapto não aparece na lista: a base aberta
+                não mostra.
               </p>
               <p>
                 <strong>Oferecer:</strong> a regularização (declarações em atraso, débitos e reativação do CNPJ) ou, se a empresa parou de funcionar, o
@@ -395,7 +400,7 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
           <ul className="list-disc pl-6 space-y-2">
             <li>
               <strong>Fonte.</strong> Dados Abertos do CNPJ da Receita Federal (cadastro, sócios, Simples e MEI), base mensal. A lista é montada no GitHub a
-              partir do <code>cnpj.db</code> do Google Drive e publicada cifrada. Ela é refeita quando a base muda e sempre que as regras mudam.
+              partir do <code>cnpj.db</code> do Google Drive e publicada cifrada. Ela só é refeita quando chega uma base nova e a atualização é pedida.
             </li>
             <li>
               <strong>Quem entra.</strong> Estabelecimentos das cidades configuradas (a lista mostra quais) com o CNPJ inapto, de qualquer data, ou que saíram

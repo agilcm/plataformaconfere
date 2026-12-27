@@ -1,7 +1,7 @@
 // Consulta CNPJ → "CNPJ problemático": o que só a página usa (ordem, filtros, mensagem do WhatsApp e planilha Excel).
-// Fica fora de src/lib/cnpjProblematico.js (as regras da lista) de propósito: mudar aquele arquivo dispara o workflow
-// "CNPJ problemático", que relê o cnpj.db inteiro do Drive (28 GB), e o Drive bloqueia o arquivo por até 24 horas
-// ("Quota exceeded") se ele for baixado muitas vezes. Ajustar o texto da mensagem ou a planilha aqui não relê nada.
+// Fica fora de src/lib/cnpjProblematico.js (as regras da lista) de propósito: mudança naquelas regras só aparece no site
+// depois que o workflow "CNPJ problemático" relê o cnpj.db inteiro do Drive (28 GB), o que só se faz quando o Allan pede.
+// O que está aqui vale na publicação seguinte, com a lista que já está guardada.
 // Reexporta as regras, para a página e os testes importarem tudo daqui.
 
 import { chaveMunicipio } from '../data/zonaDaMata.js';
@@ -58,9 +58,27 @@ export function textoBuscaProblematico(r, cnae = {}) {
 }
 
 /**
+ * CNPJ que a Receita deixou inapto (ou suspenso) por falta de declarações. É o motivo da situação cadastral, que a base
+ * aberta publica ("OMISSAO DE DECLARACOES", "OMISSAO CONTUMAZ"...), e não uma dedução como o motivo das exclusões.
+ */
+export const porOmissao = (r) => r.situacao !== '02' && /\bomiss/.test(semAcento(r.motivoSituacao));
+
+/**
+ * Opções do filtro "Tipo de caso": as classes da lista e, logo depois de "Problema", a omissão de declaração, que é uma
+ * parte dele (a empresa conta nos dois botões).
+ */
+export const TIPOS_DE_CASO = {
+  problema: CLASSES.problema,
+  omissao: 'Omissão de declaração',
+  crescimento: CLASSES.crescimento,
+  verificar: CLASSES.verificar,
+};
+export const ehDoTipo = (r, tipo) => (tipo === 'omissao' ? porOmissao(r) : r.classe === tipo);
+
+/**
  * @param {{ empresas: any[], cnae?: Record<string, string> }} dados
  * @param {{ q?: string, cidade?: string, cidades?: string[] | null, classe?: string, caso?: string, prioridade?: string, telefone?: boolean, email?: boolean, semContador?: boolean }} f
- *   caso: 'inapta' | 'simples' | 'mei' | 'simples-AAAA' | 'mei-AAAA'
+ *   classe: uma chave de TIPOS_DE_CASO; caso: 'inapta' | 'simples' | 'mei' | 'simples-AAAA' | 'mei-AAAA'
  * @param {Map<any, string>} [indice]  texto de busca de cada registro (textoBuscaProblematico)
  */
 export function filtrarProblematicos(dados, f, indice) {
@@ -72,7 +90,7 @@ export function filtrarProblematicos(dados, f, indice) {
   return dados.empresas.filter((r) => {
     if (f.cidade && r.cidade !== f.cidade) return false;
     if (cidades && !cidades.has(chaveMunicipio(r.cidade))) return false;
-    if (f.classe && r.classe !== f.classe) return false;
+    if (f.classe && !ehDoTipo(r, f.classe)) return false;
     if (f.prioridade && r.prioridade !== f.prioridade) return false;
     if (f.telefone && !(r.tel1 || r.tel2)) return false;
     if (f.email && !r.email) return false;
@@ -235,6 +253,7 @@ export function linhasPlanilhaProblematicos(dados, lista, NSOC = 4) {
     const linha = {
       Prioridade: PRIORIDADES[r.prioridade],
       'Tipo de caso': CLASSES[r.classe],
+      'Omissão de declaração': porOmissao(r) ? 'Sim' : '',
       'Situação encontrada': r.casos.map(rotuloCaso).join('; '),
       'Motivo provável': r.casos.map((c) => c.motivo).join(' | '),
       CNPJ: r.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'),
@@ -329,6 +348,7 @@ export function abasPlanilhaProblematicos(dados, lista, etapa, extra) {
       'Problema (ato administrativo)': conta((r) => daqui(r) && r.classe === 'problema'),
       'Crescimento (faturamento)': conta((r) => daqui(r) && r.classe === 'crescimento'),
       Inaptas: conta((r) => daqui(r) && caso('inapta')(r)),
+      'Omissão de declaração': conta((r) => daqui(r) && porOmissao(r)),
     };
     for (const a of anos) linha[`${futuro(a) ? 'Saem' : 'Saíram'} do Simples ${a}`] = conta((r) => daqui(r) && caso('simples', a)(r));
     for (const a of anos) linha[`${futuro(a) ? 'Saem' : 'Saíram'} do MEI ${a}`] = conta((r) => daqui(r) && caso('mei', a)(r));
@@ -351,6 +371,10 @@ export function abasPlanilhaProblematicos(dados, lista, etapa, extra) {
     [
       'Problema (ato administrativo)',
       'CNPJ inapto; saída do MEI e do Simples na mesma data; exclusão do Simples com efeito em 1º de janeiro (exclusão anual de ofício por débitos); ou saída do MEI seguida de exclusão do Simples. Precisa de regularização.',
+    ],
+    [
+      'Omissão de declaração',
+      'Parte de "Problema": o CNPJ que a Receita declarou inapto porque a empresa parou de entregar declarações. Aqui o motivo não é deduzido: é o que está no cadastro da Receita (coluna "Motivo da situação"). Precisa entregar o que está em atraso e reativar o CNPJ, ou encerrar a empresa se ela parou.',
     ],
     [
       'Crescimento (faturamento)',

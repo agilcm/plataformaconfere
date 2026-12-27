@@ -15,10 +15,12 @@ import {
   filtrarProblematicos,
   individual,
   abasPlanilhaProblematicos,
+  ehDoTipo,
   linkWhatsAppProblematico,
   mensagemProblematico,
   nomeTitular,
   ordemProblematicos,
+  porOmissao,
   PORTES,
   PRIORIDADES,
   rotuloCaso,
@@ -29,6 +31,7 @@ import {
   SITUACOES,
   telefonesWhatsApp,
   textoBuscaProblematico,
+  TIPOS_DE_CASO,
 } from '../lib/cnpjProblematicoPagina.js';
 import { linkWhatsApp } from '../lib/contatoCnpj.js';
 import { atualizarFunil, ETAPAS_FUNIL, PREFIXO_FUNIL, useFunil, type EtapaFunil, type MeuEdital } from '../lib/meusEditais.ts';
@@ -37,6 +40,8 @@ import ManualProblematico from './ManualProblematico.tsx';
 import { Cadeado, campo, chip, dataBR, useClientesCifrados } from './prospeccaoUi.tsx';
 
 type Classe = 'problema' | 'crescimento' | 'verificar';
+/** Opção do filtro "Tipo de caso": a classe ou, dentro de "Problema", a omissão de declaração */
+type TipoDeCaso = keyof typeof TIPOS_DE_CASO;
 type Prioridade = 'alta' | 'media' | 'baixa';
 interface Caso {
   tipo: 'inapta' | 'simples' | 'mei';
@@ -140,12 +145,14 @@ function Grupo<T extends string>({
   valor,
   opcoes,
   mudar,
+  nota,
 }: {
   id: string;
   rotulo: string;
   valor: T | '';
   opcoes: { id: T; nome: string; n?: number }[];
   mudar: (v: T | '') => void;
+  nota?: string;
 }) {
   return (
     <div>
@@ -163,6 +170,7 @@ function Grupo<T extends string>({
           </button>
         ))}
       </div>
+      {nota && <p className="mt-2 text-sm text-slate-600">{nota}</p>}
     </div>
   );
 }
@@ -236,6 +244,7 @@ function Cartao({
         {r.casos.map((c) => (
           <span key={c.tipo} className="px-2.5 py-0.5 rounded-full text-sm font-bold bg-[#0F2053] text-white">
             {rotuloCaso(c)}
+            {c.tipo === 'inapta' && porOmissao(r) && ' por omissão de declaração'}
           </span>
         ))}
         {etapaDe(registro) && <span className={`px-2.5 py-0.5 rounded-full text-sm font-bold ${etapaDe(registro)!.cor}`}>{etapaDe(registro)!.nome}</span>}
@@ -410,7 +419,7 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
   // Cidade: uma ou várias de uma vez (botões) ou uma só (lista)
   const [cidadesSel, setCidadesSel] = useState<string[]>([]);
   const [caso, setCaso] = useState('');
-  const [classe, setClasse] = useState<Classe | ''>('');
+  const [classe, setClasse] = useState<TipoDeCaso | ''>('');
   const [prioridade, setPrioridade] = useState<Prioridade | ''>('');
   const [telefone, setTelefone] = useState(false);
   const [email, setEmail] = useState(false);
@@ -461,7 +470,7 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
     const c: Record<string, number> = {};
     for (const r of dados?.empresas || []) {
       c[`cidade:${r.cidade}`] = (c[`cidade:${r.cidade}`] || 0) + 1;
-      c[`classe:${r.classe}`] = (c[`classe:${r.classe}`] || 0) + 1;
+      for (const t of Object.keys(TIPOS_DE_CASO)) if (ehDoTipo(r, t)) c[`classe:${t}`] = (c[`classe:${t}`] || 0) + 1;
       c[`prioridade:${r.prioridade}`] = (c[`prioridade:${r.prioridade}`] || 0) + 1;
       for (const x of r.casos) {
         const k = x.tipo === 'inapta' ? 'inapta' : `${x.tipo}-${anoCaso(x)}`;
@@ -663,8 +672,9 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
                   id="rotulo-prob-classe"
                   rotulo="Tipo de caso"
                   valor={classe}
-                  opcoes={(Object.keys(CLASSES) as Classe[]).map((k) => ({ id: k, nome: CLASSES[k], n: contagem[`classe:${k}`] || 0 }))}
+                  opcoes={(Object.keys(TIPOS_DE_CASO) as TipoDeCaso[]).map((k) => ({ id: k, nome: TIPOS_DE_CASO[k], n: contagem[`classe:${k}`] || 0 }))}
                   mudar={(v) => filtrar(() => setClasse(v))}
+                  nota={'"Omissão de declaração" é a parte de "Problema" em que a Receita deixou o CNPJ inapto porque a empresa parou de entregar declarações.'}
                 />
                 <Grupo
                   id="rotulo-prob-prioridade"

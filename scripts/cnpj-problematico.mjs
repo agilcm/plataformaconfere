@@ -20,7 +20,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { ANOS_EXCLUSAO_ANTES, CIDADES_PROBLEMATICOS } from '../src/data/problematicosConfig.js';
-import { casosDe, classeDe, dataIso, individual, prioridadeDe, telefone, titularCpf } from '../src/lib/cnpjProblematico.js';
+import { casosDe, classeDe, dataIso, individual, prioridadeDe, SITUACOES, telefone, titularCpf } from '../src/lib/cnpjProblematico.js';
+import { porOmissao } from '../src/lib/cnpjProblematicoPagina.js';
 import { chaveDaSenha, cifrar, decifrar } from '../src/lib/cofre.js';
 import { faixaDaTabela, lerTabela, linhasDaPagina, tamanhoDaPagina } from '../src/lib/sqliteFolhas.js';
 import { ARQUIVO_PADRAO, linhasGuardadas, socioSemCnpj, tabelaDaLinha, trecho, urlDoArquivo, varrer } from './cadastro-cnpj.mjs';
@@ -553,6 +554,18 @@ async function publicar() {
     console.log(
       `CNPJ problemático: ${dados.empresas.length} estabelecimentos publicados (cifrados), base ${dados.base}, ${dados.cidades.length} cidades` +
         (dados.empresas.length === antes ? '.' : ` (${antes - dados.empresas.length} de cidades que saíram da lista ficaram de fora).`),
+    );
+    // só contagens: quantas por omissão de declaração (filtro "Tipo de caso") e os motivos da Receita nas que não estão ativas
+    const motivos = {};
+    for (const r of dados.empresas.filter((x) => x.situacao !== '02')) {
+      const k = `${SITUACOES[r.situacao] || r.situacao}: ${(r.motivoSituacao || 'sem motivo').toLowerCase()}`;
+      motivos[k] = (motivos[k] || 0) + 1;
+    }
+    console.log(
+      `Omissão de declaração: ${dados.empresas.filter(porOmissao).length}. Motivos da situação cadastral: ${Object.entries(motivos)
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, n]) => `${k} ${n}`)
+        .join('; ')}.`,
     );
   } catch {
     console.log('::warning::CNPJ problemático não publicado: a lista guardada foi cifrada com outra senha. Rode o workflow "CNPJ problemático" de novo.');
