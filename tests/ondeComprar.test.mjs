@@ -23,7 +23,7 @@ import {
 } from '../src/lib/privado/ondeComprar.js';
 import { montarCentral } from '../src/lib/privado/central.js';
 import { criarPlanilhaCustos } from '../src/lib/privado/planilhaCustos.js';
-import { lerXlsxAbas } from '../src/lib/planilhaLeitura.js';
+import { lerCsv, lerXlsxAbas, textoCerto } from '../src/lib/planilhaLeitura.js';
 import { zipar } from '../src/lib/xlsx.js';
 import { abasParaSelar, impressao } from '../scripts/pesquisas.mjs';
 
@@ -231,6 +231,50 @@ test('termo novo: a mesma descrição entra sozinha (a mais recente); outro mode
   assert.deepEqual([c.usar, c.parecidas.length], [null, 1]);
   assert.equal(pesquisaDoItem('Caneta esferográfica azul ponta média', idx, 'CAIXA').usar?.marca, 'C');
   assert.deepEqual([outraUnidade('UN', 'Unid.'), outraUnidade('UN', 'CX'), outraUnidade('PC', 'CX'), outraUnidade('KIT', 'UN')], [false, true, false, false]);
+});
+
+test('termo novo: o código do catálogo ou o número do item na frente da descrição não atrapalha, nem o acento quebrado do portal', () => {
+  const indice = indexarPesquisas(
+    [
+      planilha('VILA INVENTADA', [
+        aba('ID 900120', [
+          { n: 1, desc: '400123 - TONER COMPATÍVEL PARA IMPRESSORA MODELO ABC123', marca: 'M1', ref: 'https://loja.exemplo/toner', compra: 30 },
+          { n: 2, desc: '13032 Cabo de rede cat5e caixa com 305 metros', ref: 'https://loja.exemplo/cabo', compra: 200 },
+          { n: 3, desc: '2. KIT MAQUIAGEM INFANTIL COM ESTOJO', ref: 'https://loja.exemplo/kit', compra: 15 },
+          { n: 4, desc: 'COLCHÃ_x0083_O DE GINÃ_x0081_STICA COM PROTEÃ_x0087_Ã_x0083_O', ref: 'https://loja.exemplo/colchao', compra: 300 },
+          { n: 5, desc: 'LIMPADOR 3-EM-1 PERFUMADO', ref: 'https://loja.exemplo/limpador', compra: 5 },
+        ]),
+      ]),
+    ].flat(),
+  );
+  const acha = (d) => pesquisaDoItem(d, indice, 'UN');
+  assert.equal(acha('Toner compatível para impressora modelo ABC123').usar.link, 'https://loja.exemplo/toner');
+  assert.ok(acha('Toner compatível para impressora modelo ABC123').igual);
+  assert.ok(acha('987654 - TONER COMPATÍVEL PARA IMPRESSORA MODELO ABC123').igual, 'outro órgão, outro código, o mesmo produto');
+  assert.ok(acha('Cabo de rede cat5e caixa com 305 metros').igual);
+  assert.ok(acha('ITEM 7 – Kit maquiagem infantil com estojo').igual);
+  const c = acha('COLCHÃO DE GINÁSTICA COM PROTEÇÃO');
+  assert.ok(c.igual);
+  assert.equal(c.usar.descricao, 'COLCHÃO DE GINÁSTICA COM PROTEÇÃO', 'aparece escrita direito');
+  // número que faz parte do produto fica
+  assert.ok(!acha('LIMPADOR 2-EM-1 PERFUMADO').igual);
+});
+
+test('planilha com o acento quebrado é lida como foi escrita', () => {
+  for (const [entrada, certo] of [
+    ['LOCAÃ_x0087_Ã_x0083_O DE COLCHÃ_x0083_O', 'LOCAÇÃO DE COLCHÃO'],
+    ['FrancÃªs, dimensÃµes 30Â°', 'Francês, dimensões 30°'],
+    ['COLCHÃƒO â€“ 10 cm', 'COLCHÃO – 10 cm'],
+    ['KIT _x0096_ ESTOJO', 'KIT – ESTOJO'],
+    // o que já está certo não muda
+    ['ALGODÃO CRU 30°C – AVELÃ– ÂNGULO, 5º ano, CÂMARA e pão', 'ALGODÃO CRU 30°C – AVELÃ– ÂNGULO, 5º ano, CÂMARA e pão'],
+    ['VALOR R$ 5,00', 'VALOR R$ 5,00'],
+  ])
+    assert.equal(textoCerto(entrada), certo);
+  assert.deepEqual(lerCsv(Buffer.from('Item;Descrição\n1;ColchÃ£o')), [
+    ['Item', 'Descrição'],
+    ['1', 'Colchão'],
+  ]);
 });
 
 test('aba que não diz a data: "até" a última alteração do arquivo, e não passa na frente de pesquisa com data', () => {

@@ -3,8 +3,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lerXlsxAbas } from '../src/lib/planilhaLeitura.js';
+import { identificarAba } from '../src/lib/privado/ondeComprar.js';
 import { criarPlanilhaCustos, nomePlanilha, orgaoCurto } from '../src/lib/privado/planilhaCustos.js';
-import { campoDoRotulo, dadosDoTexto, itensDaMatriz, itensDasPaginas, itensDoDocx, numBr, numeroDoItem, orgaoDoTexto } from '../src/lib/privado/termoItens.js';
+import {
+  campoDoRotulo,
+  itensDaMatriz,
+  itensDasPaginas,
+  itensDoDocx,
+  loteDoTexto,
+  mesmoItem,
+  numBr,
+  numeroDoItem,
+  textoDasPaginas,
+  textoDoDocx,
+} from '../src/lib/privado/termoItens.js';
 
 const tr = (t, x, y, w = t.length * 5, h = 8) => ({ t, x, xf: x + w, y, h });
 const COLS = [50, 80, 300, 350, 400, 460, 520];
@@ -239,16 +251,271 @@ test('planilha e Word: cabeçalho, lote, total, unidade junto da quantidade e c�
       ['3', '2', 'Teclado ABNT2 USB', 'UN', 15, 59.9],
     ],
   );
+  assert.deepEqual(d.declarados, []);
+  assert.equal(textoDoDocx(xml, 1), 'PREFEITURA MUNICIPAL DE VILA INVENTADA');
 });
 
-test('dados do pregão no texto do termo', () => {
-  const d = dadosDoTexto(
-    'PREFEITURA MUNICIPAL DE SÃO JOÃO DO TESTE Praça Central, 10 - CNPJ 00.000.000/0001-00\nEDITAL DE PREGÃO ELETRÔNICO Nº 018/2026\nPROCESSO LICITATÓRIO Nº 45/2026\nData da sessão pública: 05/03/2026 às 9h',
+// ---- os modelos que chegam sempre: tabela longa do termo, edital com o termo anexo, credenciamento por lotes e planilha do portal
+
+const pagina = (numero, trechos, bordas) => ({ numero, largura: 595, altura: 842, trechos, ...bordas });
+const CABECALHO = (y) => [
+  tr('ITEM', 55, y),
+  tr('DESCRIÇÃO', 150, y),
+  tr('UNID.', 305, y),
+  tr('QUANT.', 355, y),
+  tr('VALOR UNIT.', 405, y),
+  tr('VALOR TOTAL', 465, y),
+];
+const linhaItem = (y, n, d, u, q, v, t) => [
+  tr(String(n), 60, y, 5),
+  tr(d, 85, y),
+  tr(u, 305, y),
+  tr(String(q), 355, y),
+  ...(v ? [tr(v, 405, y), tr(t, 465, y)] : []),
+];
+
+test('PDF: cabeçalho em três linhas, papel timbrado e número da página não entram nos itens', () => {
+  const timbre = (n) => [
+    tr('PREFEITURA MUNICIPAL DE VILA INVENTADA', 180, 30),
+    tr('Praça Central, 10 - Centro', 200, 42),
+    tr(`Página ${n} de 3`, 270, 815),
+    tr('www.vilainventada.exemplo', 240, 800),
+  ];
+  const cab = [
+    tr('ITEM', 55, 112),
+    tr('DESCRIÇÃO', 150, 112),
+    tr('UNIDADE', 302, 104),
+    tr('DE', 315, 112),
+    tr('MEDIDA', 304, 120),
+    tr('QUANT.', 355, 112),
+    tr('VALOR', 405, 107),
+    tr('UNIT.', 405, 117),
+    tr('VALOR', 465, 107),
+    tr('TOTAL', 465, 117),
+  ];
+  const p1 = pagina(
+    1,
+    [...timbre(1), ...cab, ...linhaItem(760, 1, 'Mesa escolar com tampo de MDF', 'UN', 10, '100,00', '1.000,00')],
+    grade(98, 780, [98, 126, 740, 780]),
   );
-  assert.deepEqual(d, { orgao: 'Prefeitura Municipal de São João do Teste', pregao: '18/2026', processo: '45/2026', data: '2026-03-05' });
-  assert.equal(orgaoDoTexto('o MUNICÍPIO DE VILA INVENTADA, pessoa jurídica de direito público'), 'Prefeitura Municipal de Vila Inventada');
-  assert.equal(orgaoDoTexto('CÂMARA MUNICIPAL DE CIDADE NOVA Pç. da Matriz, 1'), 'Câmara Municipal de Cidade Nova');
-  assert.equal(orgaoDoTexto('Câmara Municipal de Cidade Nova Objeto Aquisição de material'), 'Câmara Municipal de Cidade Nova');
+  // o item 2 começa no pé da página 2, sem borda embaixo, e o texto termina na página 3
+  const p2 = pagina(
+    2,
+    [
+      ...timbre(2),
+      ...linhaItem(70, 2, 'Cadeira escolar empilhável', 'UN', 20, '50,00', '1.000,00'),
+      ...linhaItem(740, 3, 'Armário de aço com duas portas,', 'UN', 2, '900,00', '1.800,00'),
+    ],
+    grade(55, 780, [55, 85, 725, 780]),
+  );
+  const p3 = pagina(
+    3,
+    [
+      ...timbre(3),
+      tr('chapa 24, cor cinza', 85, 65),
+      ...linhaItem(90, 4, 'Quadro branco 120 x 90 cm', 'UN', 5, '80,00', '400,00'),
+      tr('VALOR TOTAL ESTIMADO', 85, 110),
+      tr('4.200,00', 465, 110),
+    ],
+    grade(55, 120, [75, 100, 120]),
+  );
+  const r = itensDasPaginas([p1, p2, p3]);
+  assert.deepEqual(
+    r.itens.map((i) => [i.numero, i.descricao, i.unidade, i.quantidade, i.valorTotal]),
+    [
+      ['1', 'Mesa escolar com tampo de MDF', 'UN', 10, 1000],
+      ['2', 'Cadeira escolar empilhável', 'UN', 20, 1000],
+      ['3', 'Armário de aço com duas portas, chapa 24, cor cinza', 'UN', 2, 1800],
+      ['4', 'Quadro branco 120 x 90 cm', 'UN', 5, 400],
+    ],
+  );
+  assert.ok(r.declarados.includes(4200), 'o total do documento fica para conferir a soma');
+  assert.match(textoDasPaginas([p1, p2, p3], 1), /VILA INVENTADA/);
+  assert.doesNotMatch(textoDasPaginas([p1, p2, p3], 1), /Página 2/);
+});
+
+test('PDF: descrição que ocupa a página inteira é do item de antes, e o papel timbrado desenhado não corta a tabela', () => {
+  // timbre num quadro com três bordas verticais, igual em todas as páginas
+  const timbre = (n) => [tr('PREFEITURA MUNICIPAL DE VILA INVENTADA', 180, 30), tr('Praça Central, 10 - Centro', 200, 42), tr(`Página ${n} de 3`, 270, 815)];
+  const quadro = (g) => ({
+    vs: [...[50, 170, 520].map((x) => ({ x, y0: 15, y1: 60 })), ...g.vs],
+    hs: [...[15, 60].map((y) => ({ x0: 50, x1: 520, y })), ...g.hs],
+  });
+  const texto = (y, t) => tr(t, 85, y);
+  const p1 = pagina(
+    1,
+    [
+      ...timbre(1),
+      ...CABECALHO(110),
+      ...linhaItem(130, 1, 'Mesa escolar com tampo de MDF', 'UN', 10, '100,00', '1.000,00'),
+      texto(142, 'revestido em laminado,'),
+      texto(154, 'pés em aço.'),
+      ...linhaItem(180, 2, 'Rede de voleibol oficial,', 'UN', 2, '50,00', '100,00'),
+      texto(770, 'com quatro lonas.'),
+    ],
+    quadro(grade(98, 780, [98, 120, 170, 780])),
+  );
+  const p2 = pagina(2, [...timbre(2), texto(100, 'Dimensões: 9,50 m por 1,00 m.'), texto(760, 'Acompanha bolsa.')], quadro(grade(80, 780, [80, 780])));
+  const p3 = pagina(
+    3,
+    [
+      ...timbre(3),
+      // o item 2 acaba junto com a página 2: esta já começa no 3
+      ...linhaItem(95, 3, 'Bola de vôlei', 'UN', 5, '80,00', '400,00'),
+      ...linhaItem(125, 4, 'Apito', 'UN', 3, '10,00', '30,00'),
+    ],
+    quadro(grade(80, 135, [80, 110, 135])),
+  );
+  assert.deepEqual(
+    itensDasPaginas([p1, p2, p3]).itens.map((i) => [i.numero, i.descricao]),
+    [
+      ['1', 'Mesa escolar com tampo de MDF revestido em laminado, pés em aço.'],
+      ['2', 'Rede de voleibol oficial, com quatro lonas. Dimensões: 9,50 m por 1,00 m. Acompanha bolsa.'],
+      ['3', 'Bola de vôlei'],
+      ['4', 'Apito'],
+    ],
+  );
+});
+
+test('PDF: a quantidade grudada na unidade, ou só na conta do total', () => {
+  const cab = CABECALHO(110).map((t) => (t.t === 'QUANT.' ? { ...t, t: 'QNTD' } : t));
+  const p = pagina(
+    1,
+    [
+      ...cab,
+      ...linhaItem(130, 1, 'Arroz agulhinha tipo 1', 'KG 4.500', '', '2,00', '9.000,00'),
+      ...linhaItem(150, 2, 'Feijão carioca', 'KG', '', '3,00', '36,00'),
+      ...linhaItem(170, 3, 'Óleo de soja 900 ml', 'UN', 7, '8,00', '56,00'),
+    ].filter((t) => t.t),
+    grade(98, 180, [98, 120, 140, 160, 180]),
+  );
+  assert.deepEqual(
+    itensDasPaginas([p]).itens.map((i) => [i.numero, i.unidade, i.quantidade, i.valorUnit]),
+    [
+      ['1', 'KG', 4500, 2],
+      ['2', 'KG', 12, 3],
+      ['3', 'UN', 7, 8],
+    ],
+  );
+  assert.equal(campoDoRotulo('QNTD'), 'quantidade');
+});
+
+test('PDF por lotes: linha do lote com o total dela, e a segunda tabela sem cabeçalho', () => {
+  const inteira = (y0, y1) => [50, 520].map((x) => ({ x, y0, y1 }));
+  const p1 = pagina(
+    1,
+    [
+      ...CABECALHO(110),
+      tr('LOTE -> 0001 - SERVIÇOS DE PINTURA', 85, 130),
+      tr('1.500,00', 465, 130),
+      ...linhaItem(150, 1, 'Pintura de parede interna', 'M2', 100, '10,00', '1.000,00'),
+      ...linhaItem(170, 2, 'Pintura de teto', 'M2', 50, '10,00', '500,00'),
+      // outra tabela, colada embaixo, só com o título do lote entre as duas
+      tr('LOTE II - SERVIÇOS DE PEDREIRO', 85, 200),
+      ...linhaItem(230, 1, 'Assentamento de piso', 'M2', 30, '20,00', '600,00'),
+      tr('Total Geral ==> 2.100,00', 85, 300),
+    ],
+    {
+      vs: [...COLS.flatMap((x) => [120, 160, 220].map((y) => ({ x, y0: y === 120 ? 100 : y - 20 + 20, y1: y === 120 ? 120 : y + 20 }))), ...inteira(120, 140)],
+      hs: [100, 120, 140, 160, 180, 220, 240].map((y) => ({ x0: 50, x1: 520, y })),
+    },
+  );
+  // as bordas das linhas 140-180 e 220-240
+  p1.vs = [
+    ...COLS.map((x) => ({ x, y0: 100, y1: 120 })),
+    ...inteira(120, 140),
+    ...COLS.map((x) => ({ x, y0: 140, y1: 180 })),
+    ...COLS.map((x) => ({ x, y0: 220, y1: 240 })),
+  ];
+  const r = itensDasPaginas([p1]);
+  assert.deepEqual(
+    r.itens.map((i) => [i.lote, i.loteNome, i.numero, i.descricao]),
+    [
+      ['1', 'SERVIÇOS DE PINTURA', '1', 'Pintura de parede interna'],
+      ['1', 'SERVIÇOS DE PINTURA', '2', 'Pintura de teto'],
+      ['2', 'SERVIÇOS DE PEDREIRO', '1', 'Assentamento de piso'],
+    ],
+  );
+  assert.deepEqual(r.declarados, [2100]);
+  assert.deepEqual(loteDoTexto('LOTE ÚNICO: Material elétrico'), { lote: '1', nome: 'Material elétrico' });
+  assert.deepEqual(loteDoTexto('LOTE -> 0004 - SERVIÇOS DE JARDINAGEM 67.662,00'), { lote: '4', nome: 'SERVIÇOS DE JARDINAGEM' });
+  assert.equal(loteDoTexto('Loteamento Vila Nova'), null);
+});
+
+test('PDF: a lista parcial do estudo técnico não entra, e a lista só de preços completa a dos itens', () => {
+  const tabela = (numero, linhas, total) =>
+    pagina(
+      numero,
+      [...CABECALHO(110), ...linhas.flatMap((l, k) => linhaItem(130 + k * 20, ...l)), ...(total ? [tr(`VALOR TOTAL ESTIMADO: R$ ${total}`, 85, 400)] : [])],
+      grade(100, 120 + linhas.length * 20, [100, ...linhas.map((_, k) => 120 + k * 20), 120 + linhas.length * 20]),
+    );
+  const completa = tabela(
+    7,
+    [
+      [1, 'Caneta azul esferográfica', 'CX', 10, '40,00', '400,00'],
+      [2, 'Caderno brochura', 'UN', 20, '5,00', '100,00'],
+      [3, 'Cola branca 90 g', 'UN', 30, '2,00', '60,00'],
+    ],
+    '560,00',
+  );
+  // quantidades de uma secretaria, com outra numeração e sem os valores
+  const parcial = tabela(2, [
+    [1, 'Tesoura sem ponta para uso infantil', 'UN', 4],
+    [2, 'Caderno brochura', 'UN', 6],
+  ]);
+  const r = itensDasPaginas([parcial, completa]);
+  assert.deepEqual(
+    r.itens.map((i) => i.descricao),
+    ['Caneta azul esferográfica', 'Caderno brochura', 'Cola branca 90 g'],
+  );
+  // "ITEM | ESPECIFICAÇÃO | VALOR UNITÁRIO", sem quantidade: só completa
+  const precos = itensDaMatriz([
+    ['ITEM', 'ESPECIFICAÇÃO', 'VALOR UNITÁRIO MÉDIO'],
+    ['1', 'Caneta azul esferográfica', 'R$ 41,50'],
+  ]).itens;
+  assert.deepEqual([precos[0].quantidade, precos[0].valorUnit], [null, 41.5]);
+  assert.ok(mesmoItem(precos[0], r.itens[0]));
+  assert.ok(!mesmoItem(r.itens[0], r.itens[1]));
+});
+
+test('planilha de itens do portal: um item por lote, por lotes com vários itens, ID do pregão e colunas de controle', () => {
+  const CAB = ['Número do lote', 'Descrição do Lote', 'Descrição do item', 'Quantidade', 'Unidade de medida', 'Unitário referência', 'Valor proposto'];
+  // as colunas escondidas que o portal deixa no fim (e o ID do pregão solto no cabeçalho)
+  const controle = ['lotId', 'itemId', 'sameDescription', 'requireDocuments', 'markIsRequired', 'itemSkits', 900123];
+  const fim = [1, 2, 'Texto repetido da descrição', 'false', 'false', ''];
+  const porItem = itensDaMatriz([
+    [...CAB, ...controle],
+    [1, 'Lote 1', 'Caneta azul esferográfica', 10, 'CX', 40, '', ...fim],
+    [2, 'Lote 2', 'Caderno brochura', 20, 'UN', '5,00', '', ...fim],
+    [3, 'Cola branca 90 g', '-', 30, 'UN', 2, '', ...fim],
+  ]);
+  assert.deepEqual([porItem.portal, porItem.idPortal], [true, '900123']);
+  assert.deepEqual(
+    porItem.itens.map((i) => [i.lote, i.numero, i.descricao, i.quantidade, i.valorUnit]),
+    [
+      ['', '1', 'Caneta azul esferográfica', 10, 40],
+      ['', '2', 'Caderno brochura', 20, 5],
+      ['', '3', 'Cola branca 90 g', 30, 2],
+    ],
+    'disputa por item: o número do lote é o número do item',
+  );
+  const porLote = itensDaMatriz([
+    [...CAB, ...controle],
+    [1, 'SERVIÇOS DE PINTURA', 'Pintura de parede', 100, 'M2', 10, '', ...fim],
+    [1, 'SERVIÇOS DE PINTURA', 'Pintura de teto', 50, 'M2', 10, '', ...fim],
+    [2, 'SERVIÇOS DE PEDREIRO', 'Assentamento de piso', 30, 'M2', 20, '', ...fim],
+  ]);
+  assert.deepEqual(
+    porLote.itens.map((i) => [i.lote, i.loteNome, i.numero, i.descricao]),
+    [
+      ['1', 'SERVIÇOS DE PINTURA', '1', 'Pintura de parede'],
+      ['1', 'SERVIÇOS DE PINTURA', '2', 'Pintura de teto'],
+      ['2', 'SERVIÇOS DE PEDREIRO', '1', 'Assentamento de piso'],
+    ],
+  );
+  assert.equal(campoDoRotulo('sameDescription'), null);
+  assert.equal(campoDoRotulo('Número do lote'), 'lote');
+  assert.equal(campoDoRotulo('Descrição do Lote'), 'loteNome');
 });
 
 test('planilha gerada: nome com o pregão, pregão na primeira linha, lance inicial e marca de referência', async () => {
@@ -314,4 +581,48 @@ test('planilha gerada: nome com o pregão, pregão na primeira linha, lance inic
   );
   const [aba2] = await lerXlsxAbas(amarela);
   assert.match(aba2.linhas[0][7], /Preencha as células amarelas/);
+});
+
+test('planilha gerada de credenciamento por lotes: modalidade, hora e o número do item numa coluna a mais', async () => {
+  assert.equal(
+    nomePlanilha({ orgao: 'Prefeitura Municipal de Vila Inventada', pregao: '04/2026', modalidade: 'Credenciamento' }),
+    'Credenciamento 04-2026 - Vila Inventada',
+  );
+  const bytes = criarPlanilhaCustos({
+    orgao: 'Prefeitura Municipal de Vila Inventada',
+    processo: '118/2026',
+    data: '2026-03-05',
+    hora: '09:30',
+    pregao: '04/2026',
+    modalidade: 'Credenciamento',
+    idPortal: '900004',
+    itens: [
+      { numero: '1', itemDoLote: '1', produto: 'SERVIÇOS DE PINTURA', especificacao: 'Pintura de parede', quantidade: 100, unidade: 'M2', valorTermo: 10 },
+      { numero: '1', itemDoLote: '2', produto: 'SERVIÇOS DE PINTURA', especificacao: 'Pintura de teto', quantidade: 50, unidade: 'M2', valorTermo: 10 },
+      { numero: '2', itemDoLote: '1', produto: 'SERVIÇOS DE PEDREIRO', especificacao: 'Assentamento de piso', quantidade: 30, unidade: 'M2', valorTermo: 20 },
+    ],
+  });
+  const [aba] = await lerXlsxAbas(bytes);
+  assert.deepEqual(aba.linhas[0].slice(0, 4), [
+    'ID: 900004',
+    'Órgão: Prefeitura Municipal de Vila Inventada',
+    'Processo: 118/2026 · Credenciamento: 04/2026',
+    'Data da disputa: 05/03/2026 às 09:30',
+  ]);
+  const col = aba.linhas[1].indexOf('Nº do item no lote');
+  assert.ok(col > 33);
+  assert.deepEqual(
+    aba.linhas.slice(2, 5).map((l) => [String(l[0]), l[1], String(l[col])]),
+    [
+      ['1', 'SERVIÇOS DE PINTURA', '1'],
+      ['1', 'SERVIÇOS DE PINTURA', '2'],
+      ['2', 'SERVIÇOS DE PEDREIRO', '1'],
+    ],
+  );
+  // a central acha o pregão pela primeira linha, também em credenciamento e com a hora junto da data
+  const id = identificarAba('Credenciamento 04-2026 - Vila Inventada', aba.nome, aba.linhas);
+  assert.deepEqual([id.ids, id.processos, id.pregoes, id.datas], [['900004'], ['118/2026'], ['4/2026'], ['2026-03-05']]);
+  // e a planilha gerada pode voltar como arquivo: os lotes e os itens são lidos de novo
+  const volta = itensDaMatriz(aba.linhas);
+  assert.equal(volta.itens.length, 3);
 });

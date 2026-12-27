@@ -11,6 +11,49 @@ const dec = (s) =>
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
     .replace(/&amp;/g, '&');
 
+// 0x80 a 0x9F no Windows-1252 (as posições sem letra ficam com o próprio código)
+const CP1252 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
+const byteDe = (c) => (c.charCodeAt(0) <= 0xff ? c.charCodeAt(0) : 0x80 + CP1252.indexOf(c));
+// UTF-8 lido como se cada byte fosse uma letra: "Ã" + um byte (letra acentuada), "Â" + um (°, º, ²), "â" + dois (aspas, –, €).
+// "AVELÃ– 1 KG" está certo: travessão e reticências depois de "Ã" são do texto
+const BYTE = `[\\u0080-\\u00bf${CP1252.replace(/[\u0080-\u009f]/g, '')}]`;
+const QUEBRADO = new RegExp(`Ã(?![…–—])${BYTE}|Â[\\u00a0-\\u00bf]|â[\\u0080\\u0082€‚]${BYTE}`, 'g');
+const utf8 = new TextDecoder();
+
+/**
+ * Texto de célula como foi escrito: o portal exporta planilha com o acento quebrado ("COLCHÃƒO", "FrancÃªs") e o Excel guarda
+ * alguns caracteres como código ("_x0083_").
+ */
+export function textoCerto(v) {
+  return String(v ?? '')
+    .replace(/_x([0-9a-f]{4})_/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(QUEBRADO, (m) => utf8.decode(Uint8Array.from([...m], byteDe)))
+    .replace(/[\u0080-\u009f]/g, (c) => CP1252[c.charCodeAt(0) - 0x80]);
+}
+
+// letras acentuadas do DOS (CP850), que o Windows ainda usa no nome dos arquivos do .zip: 0x80 a 0xA7 e as que vêm soltas depois
+const CP850 = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº';
+const CP850_SOLTAS = {
+  0xb5: 'Á',
+  0xb6: 'Â',
+  0xb7: 'À',
+  0xc6: 'ã',
+  0xc7: 'Ã',
+  0xd2: 'Ê',
+  0xd4: 'È',
+  0xd6: 'Í',
+  0xe0: 'Ó',
+  0xe2: 'Ô',
+  0xe4: 'õ',
+  0xe5: 'Õ',
+  0xe9: 'Ú',
+};
+function nomeNoZip(bytes) {
+  const s = utf8.decode(bytes);
+  if (!s.includes('\ufffd')) return s;
+  return [...bytes].map((b) => (b < 0x80 ? String.fromCharCode(b) : CP850[b - 0x80] || CP850_SOLTAS[b] || '_')).join('');
+}
+
 /**
  * Arquivos de um .zip: { nome: Uint8Array } (só os pedidos em `quero`, para não descompactar tudo).
  * @param {ArrayBuffer | Uint8Array} buf
@@ -31,7 +74,6 @@ export async function lerZip(buf, quero, erro = 'Arquivo não é um Excel (.xlsx
   if (eocd < 0) throw new Error(erro);
   const total = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
-  const td = new TextDecoder();
   /** @type {Record<string, Uint8Array>} */
   const out = {};
   for (let k = 0; k < total; k++) {
@@ -42,7 +84,7 @@ export async function lerZip(buf, quero, erro = 'Arquivo não é um Excel (.xlsx
     const eLen = dv.getUint16(p + 30, true);
     const cLen = dv.getUint16(p + 32, true);
     const local = dv.getUint32(p + 42, true);
-    const nome = td.decode(u8.subarray(p + 46, p + 46 + nLen));
+    const nome = nomeNoZip(u8.subarray(p + 46, p + 46 + nLen));
     p += 46 + nLen + eLen + cLen;
     if (!quero(nome)) continue;
     const ini = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
@@ -64,7 +106,7 @@ const colNum = (ref) => {
   return n - 1;
 };
 
-const textos = (xml) => [...xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((m) => dec(m[1])).join('');
+const textos = (xml) => textoCerto([...xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((m) => dec(m[1])).join(''));
 
 const caminhoAlvo = (alvo, base = 'xl/') => (alvo.startsWith('/') ? alvo.slice(1) : `${base}${alvo.replace(/^\.\//, '')}`);
 const relacoes = (xml) => {
@@ -95,7 +137,7 @@ function lerAba(xml, relsXml, compart) {
       let valor = '';
       if (tipo === 's') valor = compart[Number(v)] ?? '';
       else if (tipo === 'inlineStr') valor = textos(corpo);
-      else if (tipo === 'str' || tipo === 'e') valor = dec(v ?? '');
+      else if (tipo === 'str' || tipo === 'e') valor = textoCerto(dec(v ?? ''));
       else if (tipo === 'b') valor = v === '1' ? 'VERDADEIRO' : 'FALSO';
       else if (v != null && v !== '') valor = Number(v);
       const col = ref ? colNum(ref) : linha.length;
@@ -161,7 +203,7 @@ export function lerCsv(buf) {
   } catch {
     s = new TextDecoder('windows-1252').decode(buf);
   }
-  s = s.replace(/^﻿/, '');
+  s = textoCerto(s.replace(/^﻿/, ''));
   const primeira = s.split(/\r?\n/).find((l) => l.trim()) || '';
   const sep = [';', '\t', ','].map((c) => [c, primeira.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
   const linhas = [];

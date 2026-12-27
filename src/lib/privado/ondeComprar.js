@@ -2,6 +2,7 @@
 // pedido, que chega meses depois. As pesquisas estão nas planilhas de cotação do Drive: um arquivo por cidade com uma
 // aba por pregão ("ID 123456- processo 097/2026 - p...") ou uma planilha por pregão (área Planilha de custos).
 // Puro, para rodar igual no navegador e nos testes.
+import { textoCerto } from '../planilhaLeitura.js';
 import { norm, tokens } from '../termoReferencia.js';
 
 const limpa = (s) =>
@@ -71,7 +72,7 @@ export function identificarAba(arquivo, aba, topo = []) {
     const NUM = '(?:\\s*(?:licitat[oó]rio|administrativo|eletr[oô]nico))?\\s*(?:n[º°o.]*\\s*)?[:.\\-_]*\\s*';
     for (const [pref, alvo] of [
       ['pr(?:oc(?:esso)?|c)\\.?', processos],
-      ['(?:preg[aã]o|preg|dispensa)\\.?', pregoes],
+      ['(?:preg[aã]o|preg|dispensa|concorr[eê]ncia|credenciamento|chamamento(?:\\s+p[uú]blico)?|inexigibilidade)\\.?', pregoes],
     ]) {
       achar(new RegExp(`\\b${pref}${NUM}(\\d{1,6})\\s*[/_]\\s*(20[2-3]\\d)`, 'gi'), alvo);
       achar(new RegExp(`\\b${pref}${NUM}(\\d{1,4}?)(20[2-3]\\d)(?!\\d)`, 'gi'), alvo);
@@ -441,12 +442,30 @@ const maisNova = (a, b) =>
   ordemDaData(b).localeCompare(ordemDaData(a)) ||
   String(b.modificado || '').localeCompare(String(a.modificado || ''));
 
+// o que vem na frente da descrição: o código do catálogo ("400798 - TONER...", "13032 Cabo de rede...") ou o número do item
+// ("2. KIT MAQUIAGEM...", "ITEM 6 – FILTRO..."); "3-EM-1" fica
+const NA_FRENTE = [
+  /^(?:item|c[oó]d(?:igo)?)[\s.:nº°-]*\d{1,7}\s*[-–—:.)]?\s*(?=[a-zà-ú]{2})/i,
+  /^\d{1,7}(?:\s+[-–—]\s*|\s*[-–—]\s+|\s*[:.)]\s*)(?=[a-zà-ú]{2})/i,
+  /^\d{4,7}[-–—](?=[a-zà-ú]{2})/i,
+  /^\d{5,7}\s+(?=[a-zà-ú]{3})/i,
+];
+/** Descrição para comparar: o mesmo produto aparece com e sem o código na frente, conforme o portal e o edital. */
+const paraComparar = (d) => {
+  const t = textoCerto(d).trim();
+  const re = NA_FRENTE.find((r) => r.test(t));
+  return re ? t.replace(re, '') : t;
+};
+
 /** Prepara as pesquisas para procurar (uma vez por leitura da base). */
 export function indexarPesquisas(planilhas) {
   return planilhas.flatMap((a) =>
     a.itens
       .filter((q) => q.link || q.referencia || q.compra != null)
-      .map((q) => ({ ...comOrigem(q, a), tk: palavras(q.descricao), med: medidasDe(q.descricao), cod: codigosDe(q.descricao), txt: soTexto(q.descricao) })),
+      .map((q) => {
+        const d = paraComparar(q.descricao);
+        return { ...comOrigem(q, a), descricao: textoCerto(q.descricao), tk: palavras(d), med: medidasDe(d), cod: codigosDe(d), txt: soTexto(d) };
+      }),
   );
 }
 
@@ -459,6 +478,7 @@ export function indexarPesquisas(planilhas) {
  * @param {string} [unidade]  unidade do termo: pesquisa feita em outra (caixa x unidade) não entra sozinha
  */
 export function pesquisaDoItem(descricao, indice, unidade = '') {
+  descricao = paraComparar(descricao);
   const txt = soTexto(descricao);
   const tk = palavras(descricao);
   const med = medidasDe(descricao);

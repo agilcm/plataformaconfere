@@ -5,7 +5,10 @@
 // às vezes leva um minuto por consulta: cada execução consulta só o que cabe no tempo.
 import { readFileSync } from 'node:fs';
 import { slug } from '../src/lib/privado/plano.js';
+import { mesmoOrgao, tipoECidade } from '../src/lib/privado/pncpDoPregao.js';
 import { consertarAcentos } from '../src/lib/privado/texto.js';
+
+export { tipoECidade };
 
 const ler = (arquivo) => JSON.parse(readFileSync(new URL(arquivo, import.meta.url), 'utf8'));
 const MAPA = ler('../src/data/orgaosCnpj.json');
@@ -46,31 +49,11 @@ async function json(url, ate, tentativas = 2) {
   }
 }
 
-/** "Prefeitura Municipal de Ubá" -> { tipo: 'prefeitura', cidade: 'UBA' } */
-export function tipoECidade(orgao) {
-  const s = sem(orgao);
-  const m = s.match(/^(PREFEITURA MUNICIPAL|CAMARA MUNICIPAL|SAAE|SERVICO AUTONOMO DE AGUA E ESGOTO)\s+(?:DE |DO |DA |DOS |DAS )?(.+)$/);
-  if (!m) return null;
-  const tipo = /^PREFEITURA/.test(m[1]) ? 'prefeitura' : /^CAMARA/.test(m[1]) ? 'camara' : 'saae';
-  return { tipo, cidade: m[2].replace(/\s*[-/]\s*[A-Z]{2}$/, '').trim() };
-}
-
 /** CNPJ do município (a prefeitura) pelo cadastro de entes do Tesouro; em Minas quando houver nome repetido */
 export function cnpjDoMunicipio(entes, cidade) {
   const achados = (entes || []).filter((e) => e.esfera === 'M' && sem(e.ente) === sem(cidade));
   const e = achados.find((x) => x.uf === 'MG') || (achados.length === 1 ? achados[0] : null);
   return e?.cnpj ? formatarCnpj(e.cnpj) : null;
-}
-
-/** O órgão do PNCP é o mesmo do termo? (o PNCP chama a prefeitura de "MUNICIPIO DE ...") */
-function mesmoOrgao(item, orgao) {
-  const alvo = tipoECidade(orgao);
-  const nome = sem(item.orgao_nome || '');
-  if (!alvo) return nome === sem(orgao);
-  if (item.municipio_nome && sem(item.municipio_nome) !== alvo.cidade) return false;
-  if (alvo.tipo === 'prefeitura') return /^(MUNICIPIO|PREFEITURA)/.test(nome) && nome.endsWith(alvo.cidade);
-  if (alvo.tipo === 'camara') return /^CAMARA/.test(nome) && nome.endsWith(alvo.cidade);
-  return /^(SAAE|SERVICO AUTONOMO)/.test(nome) && nome.endsWith(alvo.cidade);
 }
 
 /** CNPJ de câmara ou autarquia pela busca do PNCP (editais publicados pelo órgão) */

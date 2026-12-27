@@ -1,60 +1,49 @@
-// Planilha de custos (/privado/#planilha-de-custos): importa o termo de referência (PDF, Word ou Excel), mostra os
-// itens para conferir e gera a planilha de cotação no molde da Ágil (link do produto, valor de compra e as contas),
-// com o número do pregão no nome. O que já foi pesquisado entra sozinho, pela pesquisa mais recente, com o login do
-// Privado (OndeComprar.tsx, usePesquisas); com o Google conectado, entra também o que mudou nas planilhas depois da
-// lista publicada. A planilha vai para o Google Drive (PLANILHAS PARA LICITAÇÕES › cloud, pelo login Google de quem tem
-// acesso à pasta) ou sai em Excel; o que falta preencher sai em amarelo. O termo é lido no navegador. Quando o pregão é
-// ganho e o pedido chega, o link salvo aparece no pedido, em Licitações Ágil.
+// Planilha de custos (/privado/#planilha-de-custos): recebe o termo de referência, o edital e a planilha de itens do portal
+// (PDF, Word ou Excel; juntos ou um de cada vez), junta num pregão só (montagem.js) e gera a planilha de cotação no molde da
+// Ágil (link do produto, valor de compra e as contas), com o número do pregão no nome. Os passos 1 e 2 estão em
+// PlanilhaCustosDados.tsx. O que já foi pesquisado entra sozinho, pela pesquisa mais recente, com o login do Privado
+// (OndeComprar.tsx, usePesquisas); com o Google conectado, entra também o que mudou nas planilhas depois da lista publicada.
+// A planilha vai para o Google Drive (PLANILHAS PARA LICITAÇÕES › cloud, pelo login Google de quem tem acesso à pasta) ou sai
+// em Excel; o que falta preencher sai em amarelo. Os arquivos são lidos no navegador. Quando o pregão é ganho e o pedido
+// chega, o link salvo aparece no pedido, em Licitações Ágil.
 // O trabalho em andamento fica guardado na aba (sessionStorage): dá para abrir outra área e voltar.
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Container, Icon } from '../components/ui.tsx';
 import { PASTA_COTACOES_NOME, PASTA_PLANILHAS_ID } from '../data/privadoConfig.ts';
 import { ROUTES } from '../lib/routes.ts';
 import type { Pesquisa } from '../lib/privado/cotacao.ts';
 import { conectado, enviarComoPlanilhaGoogle, pastaFilha } from '../lib/privado/drive.ts';
 import { garantirGoogle } from '../lib/privado/googleLogin.ts';
-import { lerTermo, type DadosPregao, type ItemTermo } from '../lib/privado/lerTermo.ts';
+import { abrirZip, lerTermo, type ItemTermo } from '../lib/privado/lerTermo.ts';
+import {
+  LISTA_DO_PNCP,
+  TRABALHO_NOVO,
+  apagarItem,
+  compararComPncp,
+  juntarItensDoPncp,
+  mudarItem,
+  novoItem,
+  receberArquivo,
+  resolverPendente,
+} from '../lib/privado/montagem.js';
 import { buscaDoProduto, contaDaCompra, indexarPesquisas, lojaDoLink, pesquisaDoItem, quandoPesquisou } from '../lib/privado/ondeComprar.js';
 import { criarPlanilhaCustos, nomePlanilha } from '../lib/privado/planilhaCustos.js';
 import { dataBR } from '../lib/privado/relatorios.js';
 import { avisosDosItens, numBr } from '../lib/privado/termoItens.js';
 import { usePesquisas } from './OndeComprar.tsx';
-
-interface Linha extends ItemTermo {
-  id: number;
-  /** pesquisa que entra na planilha (link, marca e valor de compra) */
-  base: Pesquisa | null;
-  /** a pesquisa é da mesma descrição (senão, de uma quase igual ou da que a pessoa escolheu) */
-  igual?: boolean;
-  /** outras pesquisas do mesmo item ou de um parecido, para a pessoa decidir */
-  parecidas: Pesquisa[];
-  /** a pessoa escolheu ("usar este", "não usar"): a busca automática não mexe mais */
-  decidido?: boolean;
-}
+import { Arquivos, DadosDoPregao, card, moeda, primario, secundario, usePncp, type Linha, type Trabalho } from './PlanilhaCustosDados.tsx';
 
 type Filtro = 'todos' | 'falta' | 'pesquisado' | 'parecido' | 'lucro' | 'semqtd';
-type Dados = DadosPregao & { idPortal: string };
-type Campo = keyof Dados;
 
-const moeda = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
 const numTexto = (v: number | null | undefined) => (v == null ? '' : v.toLocaleString('pt-BR', { maximumFractionDigits: 4 }));
 const valorTexto = (v: number | null | undefined) => (v == null ? '' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }));
-const botao = 'inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
-const primario = `${botao} bg-[#0478CA] hover:bg-[#03609F] text-white`;
-const secundario = `${botao} border-2 border-slate-200 bg-white text-[#0F2053] hover:border-[#0478CA]`;
-const card = 'p-4 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-sm';
-const campo = 'w-full px-3 py-2 rounded-lg border-2 border-slate-200 focus:border-[#0478CA] outline-none text-[15px] bg-white';
 // célula da tabela com cara de texto: a borda aparece ao passar o mouse e ao editar
 const celula =
   'w-full px-2 py-1 rounded-md border border-transparent hover:border-slate-200 focus:border-[#0478CA] focus:bg-white outline-none text-sm bg-transparent';
-const VAZIO: Dados = { orgao: '', pregao: '', processo: '', data: '', idPortal: '' };
-const GUARDA = 'agilcm:planilha-de-custos';
+const NOVO = TRABALHO_NOVO as Trabalho;
+const GUARDA = 'agilcm:planilha-de-custos-2';
 
-let proximoId = 1;
-const comId = (it: ItemTermo): Linha => ({ ...it, id: proximoId++, base: null, parecidas: [] });
 const situacao = (it: Linha): 'pesquisado' | 'parecido' | 'falta' => (it.base ? 'pesquisado' : it.parecidas.length ? 'parecido' : 'falta');
-/** Planilha de itens exportada do portal ("123456_1700000000.xlsx"): o número da frente é o ID do pregão lá */
-const idDoArquivo = (nome: string) => nome.match(/^(\d{5,6})_\d{9,}/)?.[1] || '';
 /** Pesquisa de mais de seis meses: o link ajuda, mas o preço deve ter mudado */
 const antiga = (q: Pesquisa) => !!q.data && Date.now() - Date.parse(q.data) > 183 * 864e5;
 const conferir = (q: Pesquisa) => (antiga(q) ? 'pesquisa antiga: confira o preço' : q.ate ? 'a planilha não diz a data: confira o preço' : '');
@@ -70,40 +59,29 @@ const comPesquisas = (lista: Linha[], indice: any[]): Linha[] =>
   });
 
 /** Trabalho guardado na aba (volta quando a pessoa abre outra área e retorna). */
-function guardado(): any {
+function guardado(): Trabalho {
   try {
-    const g = JSON.parse(sessionStorage.getItem(GUARDA) || 'null');
-    if (g?.itens?.length) {
-      proximoId = Math.max(proximoId, ...g.itens.map((i: Linha) => i.id + 1));
-      g.itens = g.itens.map((i: Linha) => ({ ...i, parecidas: i.parecidas || [] }));
-    }
-    return g;
+    return { ...NOVO, ...JSON.parse(sessionStorage.getItem(GUARDA) || 'null') };
   } catch {
-    return null;
+    return NOVO;
   }
 }
 
 export default function PlanilhaCustosArea() {
-  const g = useMemo(guardado, []);
   const entrada = useRef<HTMLInputElement>(null);
-  const [arquivo, setArquivo] = useState<string>(g?.arquivo || '');
+  const [trab, setTrab] = useState<Trabalho>(guardado);
+  const { arquivos, itens, dados, criado, nomeLivre } = trab;
+  const trocarItens = (f: (xs: Linha[]) => Linha[]) => setTrab((t) => ({ ...t, itens: f(t.itens) }));
   const [lendo, setLendo] = useState('');
   const [erro, setErro] = useState('');
-  const [lido, setLido] = useState<{ origem: string; onde: string; achados: number } | null>(g?.lido || null);
-  const [avisosLeitura, setAvisosLeitura] = useState<string[]>(g?.avisosLeitura || []);
-  const [itens, setItens] = useState<Linha[]>(g?.itens || []);
-  const [dados, setDados] = useState<Dados>({ ...VAZIO, ...g?.dados });
-  const [doTermo, setDoTermo] = useState<Partial<Record<Campo, boolean>>>(g?.doTermo || {});
-  const [nomeLivre, setNomeLivre] = useState<string | null>(g?.nomeLivre ?? null);
-  const [editandoNome, setEditandoNome] = useState(false);
-  const [arrastando, setArrastando] = useState(false);
+  const [erroArquivo, setErroArquivo] = useState('');
+  const [notaArquivo, setNotaArquivo] = useState('');
   const [ocupado, setOcupado] = useState('');
   const pesquisas = usePesquisas();
   const temPesquisas = pesquisas.pronto && pesquisas.abas.length > 0;
-  // a leitura do termo demora: na hora de procurar, vale a lista que já tiver aberto enquanto isso
+  // a leitura dos arquivos demora: na hora de procurar, vale a lista que já tiver aberto enquanto isso
   const agora = useRef({ pesquisas, temPesquisas });
   agora.current = { pesquisas, temPesquisas };
-  const [criado, setCriado] = useState<{ nome: string; link: string } | null>(g?.criado || null);
   const [aviso, setAviso] = useState('');
   const [filtro, setFiltro] = useState<Filtro>('todos');
 
@@ -113,6 +91,7 @@ export default function PlanilhaCustosArea() {
   const avisos = useMemo(() => (itens.length ? avisosDosItens(itens) : []), [itens]);
   const lotes = useMemo(() => new Set(itens.map((i) => i.lote).filter(Boolean)).size, [itens]);
   const comMarca = useMemo(() => itens.some((i) => i.marcaRef), [itens]);
+  const colunas = 7 + Number(temPesquisas) + Number(lotes > 0) + Number(comMarca);
   const contagem = useMemo(
     () => ({
       todos: itens.length,
@@ -140,12 +119,12 @@ export default function PlanilhaCustosArea() {
   // guarda o trabalho na aba e avisa antes de fechar com a planilha ainda não criada
   useEffect(() => {
     try {
-      if (!itens.length && !arquivo) sessionStorage.removeItem(GUARDA);
-      else sessionStorage.setItem(GUARDA, JSON.stringify({ arquivo, lido, avisosLeitura, itens, dados, doTermo, nomeLivre, criado }));
+      if (!itens.length && !arquivos.length) sessionStorage.removeItem(GUARDA);
+      else sessionStorage.setItem(GUARDA, JSON.stringify(trab));
     } catch {
       /* sem espaço na aba: segue sem guardar */
     }
-  }, [arquivo, lido, avisosLeitura, itens, dados, doTermo, nomeLivre, criado]);
+  }, [trab]);
   useEffect(() => {
     if (!itens.length || criado) return;
     const avisar = (e: BeforeUnloadEvent) => {
@@ -158,59 +137,90 @@ export default function PlanilhaCustosArea() {
 
   // a lista do que já foi pesquisado abriu, ou mudou (leu o Drive): procura de novo nos itens que a pessoa não decidiu
   useEffect(() => {
-    if (temPesquisas) setItens((xs) => (xs.length ? comPesquisas(xs, pesquisas.indice()) : xs));
+    if (temPesquisas) trocarItens((xs) => (xs.length ? comPesquisas(xs, pesquisas.indice()) : xs));
   }, [temPesquisas, pesquisas.indice]);
 
   /** Lê no Google o que mudou nas planilhas e devolve a lista com as pesquisas em dia. */
   const lerDoGoogle = async (lista: Linha[]): Promise<Linha[]> => comPesquisas(lista, indexarPesquisas(await pesquisas.atualizar()));
 
-  const importar = async (f: File) => {
-    setErro('');
+  /** Linha que acabou de chegar de um arquivo: já procura o que foi pesquisado antes. */
+  const comPrecos = (t: Trabalho): Trabalho => {
+    const novos = t.itens.map((i) => (i.parecidas ? i : { ...i, base: null, parecidas: [] }));
+    return { ...t, itens: agora.current.temPesquisas ? comPesquisas(novos, agora.current.pesquisas.indice()) : novos };
+  };
+
+  // os itens publicados no PNCP: entram quando os arquivos não trazem a tabela ou os valores
+  const receberItens = (doPncp: ItemTermo[], comparar: boolean) =>
+    setTrab((t) => comPrecos((comparar ? compararComPncp(t, doPncp) : juntarItensDoPncp(t, doPncp)) as Trabalho));
+  const pncp = usePncp(trab, setTrab, receberItens);
+
+  // "Começar de novo" no meio da leitura: o que ainda estava sendo lido não entra no pregão seguinte
+  const leitura = useRef(0);
+  const importar = async (soltos: File[]) => {
+    if (!soltos.length || lendo) return;
+    const esta = ++leitura.current;
+    setErroArquivo('');
+    setNotaArquivo('');
     setAviso('');
-    setCriado(null);
     setFiltro('todos');
-    setArquivo(f.name);
-    setLendo('Abrindo o arquivo');
-    try {
-      const r = await lerTermo(f, setLendo);
-      const lista = r.itens.map(comId);
-      setItens(agora.current.temPesquisas ? comPesquisas(lista, agora.current.pesquisas.indice()) : lista);
-      setAvisosLeitura(r.avisos.filter((a) => /escaneado/.test(a)));
-      setLido({ origem: r.origem, onde: r.onde, achados: r.itens.length });
-      // o que veio do termo preenche o que ainda está vazio (e fica marcado "do termo" para conferir)
-      const veio: Partial<Record<Campo, boolean>> = {};
-      const novos = { ...dados };
-      const achados: Dados = { ...r.dados, idPortal: idDoArquivo(f.name) };
-      for (const k of Object.keys(VAZIO) as Campo[])
-        if (!novos[k] && achados[k]) {
-          novos[k] = achados[k];
-          veio[k] = true;
-        }
-      setDados(novos);
-      setDoTermo(veio);
-      setLendo('');
-      // Google já conectado nesta aba: lê também o que mudou nas planilhas desde a última leitura (sem janela de login)
-      if (lista.length && conectado()) agora.current.pesquisas.atualizar().catch(() => {});
-    } catch (e) {
-      setErro((e as Error).message || 'Não consegui ler o arquivo.');
-      setItens([]);
-      setLido(null);
-    } finally {
-      setLendo('');
+    const falhas: string[] = [];
+    const fs: File[] = [];
+    const antigos: string[] = [];
+    for (const f of soltos) {
+      if (!/\.zip$/i.test(f.name)) {
+        fs.push(f);
+        continue;
+      }
+      setLendo(`Abrindo ${f.name}`);
+      try {
+        const z = await abrirZip(f);
+        fs.push(...z.arquivos);
+        antigos.push(...z.antigos);
+        if (!z.arquivos.length) falhas.push(`${f.name}: não achei PDF, Word (.docx) ou Excel dentro do .zip.`);
+      } catch (e) {
+        falhas.push(`${f.name}: ${(e as Error).message}`);
+      }
+      if (esta !== leitura.current) return;
     }
+    for (const [k, f] of fs.entries()) {
+      const qual = fs.length > 1 ? `Arquivo ${k + 1} de ${fs.length}, ${f.name}` : f.name;
+      setLendo(qual);
+      try {
+        const lido = await lerTermo(f, (etapa) => esta === leitura.current && setLendo(`${qual}: ${etapa.charAt(0).toLowerCase()}${etapa.slice(1)}`));
+        if (esta !== leitura.current) return;
+        setTrab((t) => comPrecos(receberArquivo(t, lido) as Trabalho));
+      } catch (e) {
+        if (esta !== leitura.current) return;
+        falhas.push(`${f.name}: ${(e as Error).message || 'não consegui ler o arquivo.'}`);
+      }
+    }
+    setLendo('');
+    setErroArquivo(falhas.join('\n'));
+    if (antigos.length)
+      setNotaArquivo(
+        `Do .zip, não dá para ler ${antigos.map((n) => `“${n}”`).join(' e ')}, em formato antigo do Word ou do Excel. Se faltar algum dado, abra no computador, salve como .docx ou .xlsx e solte aqui.`,
+      );
+    // o mesmo arquivo pode ser escolhido de novo
+    if (entrada.current) entrada.current.value = '';
+    pncp.procurar();
+    // Google já conectado nesta aba: lê também o que mudou nas planilhas desde a última leitura (sem janela de login)
+    if (conectado()) agora.current.pesquisas.atualizar().catch(() => {});
+  };
+
+  const resolver = (nomeArquivo: string, decisao: string) => {
+    if (decisao === 'novo' && itens.length && !criado && !window.confirm('A planilha deste pregão ainda não foi criada. Começar a nova mesmo assim?')) return;
+    setTrab((t) => comPrecos(resolverPendente(t, nomeArquivo, decisao) as Trabalho));
+    if (nomeArquivo !== LISTA_DO_PNCP && decisao !== 'ignorar') pncp.procurar();
   };
 
   const recomecar = () => {
-    setArquivo('');
-    setItens([]);
-    setLido(null);
-    setAvisosLeitura([]);
-    setDados(VAZIO);
-    setDoTermo({});
-    setNomeLivre(null);
-    setEditandoNome(false);
-    setCriado(null);
+    leitura.current++;
+    setLendo('');
+    setTrab(NOVO);
+    pncp.parar();
     setErro('');
+    setErroArquivo('');
+    setNotaArquivo('');
     setAviso('');
     setFiltro('todos');
     if (entrada.current) entrada.current.value = '';
@@ -222,51 +232,22 @@ export default function PlanilhaCustosArea() {
     setTimeout(() => entrada.current?.click(), 300);
   };
 
-  const soltar = (e: DragEvent) => {
-    e.preventDefault();
-    setArrastando(false);
-    const f = e.dataTransfer.files?.[0];
-    if (f) importar(f);
-  };
-
-  const mudarDado = (k: Campo, v: string) => {
-    setDados({ ...dados, [k]: v });
-    setDoTermo({ ...doTermo, [k]: false });
-  };
   const mudar = (id: number, c: keyof Linha, valor: string) =>
-    setItens((xs) =>
-      xs.map((it) => {
-        if (it.id !== id) return it;
-        if (c === 'quantidade' || c === 'valorUnit') return { ...it, [c]: numBr(valor) };
-        return { ...it, [c]: valor };
-      }),
-    );
-  const remover = (id: number) => setItens((xs) => xs.filter((it) => it.id !== id));
+    setTrab((t) => mudarItem(t, id, c, c === 'quantidade' || c === 'valorUnit' ? numBr(valor) : valor) as Trabalho);
+  const remover = (id: number) => setTrab((t) => apagarItem(t, id) as Trabalho);
   const adicionar = () => {
-    const ult = itens[itens.length - 1];
-    const n = ult && /^\d+$/.test(ult.numero) ? String(Number(ult.numero) + 1) : String(itens.length + 1);
     setFiltro('todos');
-    setItens((xs) => [
-      ...xs,
-      comId({
-        lote: ult?.lote || '',
-        loteNome: ult?.loteNome || '',
-        numero: n,
-        descricao: '',
-        unidade: 'UN',
-        quantidade: null,
-        valorUnit: null,
-        valorTotal: null,
-        marcaRef: '',
-        codigo: '',
-      }),
-    ]);
+    setTrab((t) => comPrecos(novoItem(t) as Trabalho));
   };
 
-  const linhasDaPlanilha = (lista: Linha[] = itens) =>
-    lista.map((it) => ({
-      numero: it.numero,
-      produto: it.lote ? `Lote ${it.lote}${it.loteNome ? ` - ${it.loteNome}` : ''}` : `Lote ${it.numero}`,
+  const linhasDaPlanilha = (lista: Linha[] = itens) => {
+    // disputa por lote: a coluna A é o lote, como na planilha do portal, e o número do item vai numa coluna a mais
+    const porLote = new Set(lista.map((it) => it.lote)).size > 1;
+    return lista.map((it) => ({
+      numero: (porLote && it.lote) || it.numero,
+      itemDoLote: porLote ? it.numero : '',
+      produto:
+        porLote && it.lote ? it.loteNome || `Lote ${it.lote}` : it.lote ? `Lote ${it.lote}${it.loteNome ? ` - ${it.loteNome}` : ''}` : `Lote ${it.numero}`,
       especificacao: it.descricao,
       descricao: it.descricao,
       quantidade: it.quantidade,
@@ -277,10 +258,16 @@ export default function PlanilhaCustosArea() {
       codigo: it.codigo,
       base: it.base,
     }));
+  };
 
   const pronto = () => {
     if (!itens.length) {
       setAviso('Importe o termo (ou adicione os itens) antes de criar a planilha.');
+      return false;
+    }
+    if (trab.pendentes.length) {
+      setAviso('Antes de criar, decida o que fazer com o arquivo do passo 1.');
+      document.getElementById('t-arquivos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return false;
     }
     if (!dados.pregao.trim()) {
@@ -343,13 +330,15 @@ export default function PlanilhaCustosArea() {
         propriedades: {
           agilcm_tipo: 'planilha-de-custos',
           agilcm_pregao: dados.pregao.trim().slice(0, 30),
+          agilcm_modalidade: dados.modalidade || 'Pregão',
           agilcm_processo: dados.processo.trim().slice(0, 30),
           agilcm_id: dados.idPortal.trim(),
           agilcm_orgao: dados.orgao.trim().slice(0, 90),
         },
-        descricao: `Planilha de custos do Pregão ${dados.pregao.trim()}${dados.orgao ? ` · ${dados.orgao.trim()}` : ''}, gerada no site a partir do termo de referência.`,
+        descricao: `Planilha de custos: ${dados.modalidade || 'Pregão'} ${dados.pregao.trim()}${dados.orgao ? ` · ${dados.orgao.trim()}` : ''}, gerada no site a partir do termo de referência.`,
       });
-      setCriado({ nome, link: f.webViewLink || `https://docs.google.com/spreadsheets/d/${f.id}/edit` });
+      const link = f.webViewLink || `https://docs.google.com/spreadsheets/d/${f.id}/edit`;
+      setTrab((t) => ({ ...t, criado: { nome, link } }));
       setTimeout(() => document.getElementById('t-gerar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     } catch (e) {
       setErro(`Não consegui criar a planilha no Google Drive: ${(e as Error).message}`);
@@ -359,16 +348,16 @@ export default function PlanilhaCustosArea() {
   };
 
   const usar = (id: number, q: Pesquisa) =>
-    setItens((xs) =>
+    trocarItens((xs) =>
       xs.map((x) =>
         x.id === id ? { ...x, base: q, igual: false, decidido: true, parecidas: [...(x.base ? [x.base] : []), ...x.parecidas.filter((y) => y !== q)] } : x,
       ),
     );
   const naoUsar = (id: number) =>
-    setItens((xs) => xs.map((x) => (x.id === id && x.base ? { ...x, base: null, igual: false, decidido: true, parecidas: [x.base, ...x.parecidas] } : x)));
+    trocarItens((xs) => xs.map((x) => (x.id === id && x.base ? { ...x, base: null, igual: false, decidido: true, parecidas: [x.base, ...x.parecidas] } : x)));
   /** Corrigiu (ou digitou) a descrição: procura de novo só naquele item */
   const procurarDeNovo = (id: number) => {
-    if (temPesquisas) setItens((xs) => xs.map((x) => (x.id === id ? comPesquisas([x], pesquisas.indice())[0] : x)));
+    if (temPesquisas) trocarItens((xs) => xs.map((x) => (x.id === id ? comPesquisas([x], pesquisas.indice())[0] : x)));
   };
 
   const filtros: [Filtro, string, number, boolean][] = [
@@ -386,7 +375,7 @@ export default function PlanilhaCustosArea() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold font-display text-[#0F2053]">Planilha de custos</h1>
-            <p className="mt-1 text-[15px] text-slate-600">Do termo de referência à planilha do pregão, já com o que você pesquisou antes.</p>
+            <p className="mt-1 text-[15px] text-slate-600">Do termo e do edital à planilha do pregão, já com o que você pesquisou antes.</p>
           </div>
           <a href="#duvidas" className="text-sm font-bold text-[#0369B3] underline mt-2">
             Dúvidas?
@@ -395,158 +384,15 @@ export default function PlanilhaCustosArea() {
 
         <Passos etapa={etapa} />
 
-        {/* 1. termo */}
-        <section className={`${card} mt-6`} aria-labelledby="t-termo">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="t-termo" className="text-lg font-bold text-[#0F2053]">
-              1. Importe o termo de referência
-            </h2>
-            {(arquivo || itens.length > 0) && (
-              <button type="button" onClick={recomecar} className={`${secundario} text-sm py-2`}>
-                Começar de novo
-              </button>
-            )}
-          </div>
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setArrastando(true);
-            }}
-            onDragLeave={() => setArrastando(false)}
-            onDrop={soltar}
-            className={`mt-4 p-5 sm:p-7 rounded-2xl border-2 border-dashed text-center ${arrastando ? 'border-[#0478CA] bg-sky-50' : 'border-slate-300 bg-slate-50'}`}
-          >
-            <Icon name="doc" className="w-9 h-9 mx-auto text-[#0478CA]" />
-            <p className="mt-2 text-base text-slate-700">
-              Arraste o arquivo aqui ou{' '}
-              <button type="button" onClick={() => entrada.current?.click()} className="font-bold text-[#0369B3] underline cursor-pointer">
-                escolha no computador
-              </button>
-            </p>
-            <p className="mt-1 text-sm text-slate-500">PDF, Word (.docx) ou Excel (.xlsx, .csv). Pode ser o edital inteiro, com o termo anexo.</p>
-            <input
-              ref={entrada}
-              type="file"
-              accept=".pdf,.docx,.xlsx,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-              className="sr-only"
-              aria-label="Arquivo do termo de referência"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) importar(f);
-              }}
-            />
-          </div>
-          {lendo && (
-            <p className="mt-3 text-[15px] text-slate-600 animate-pulse" aria-live="polite">
-              {lendo}…
-            </p>
-          )}
-          {lido && !lendo && (
-            <div className="mt-3 text-[15px]" aria-live="polite">
-              {lido.achados ? (
-                <p className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
-                  <Icon name="check" className="inline w-5 h-5 -mt-0.5 mr-1" />
-                  <strong>{arquivo}</strong>: achei <strong>{lido.achados.toLocaleString('pt-BR')}</strong> {lido.achados === 1 ? 'item' : 'itens'}
-                  {lotes > 1 ? ` em ${lotes} lotes` : ''} ({[lido.origem, lido.onde].filter(Boolean).join(', ')}). Confira os passos 2 e 3.
-                </p>
-              ) : (
-                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
-                  <p className="font-bold">Não achei a tabela de itens em {arquivo}.</p>
-                  <p className="mt-1 text-sm">
-                    Acontece quando o termo vem num anexo separado do edital ou a tabela está como imagem (escaneada). Tente o arquivo do termo de referência
-                    (no portal ou no PNCP) ou a planilha de itens do sistema em Excel. Se preferir, digite os itens.
-                  </p>
-                  <button type="button" onClick={adicionar} className={`${secundario} mt-3 text-sm py-2`}>
-                    Digitar os itens
-                  </button>
-                </div>
-              )}
-              {avisosLeitura.map((a) => (
-                <p key={a} className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm">
-                  {a}
-                </p>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* 2. dados do pregão */}
-        <section className={`${card} mt-5`} aria-labelledby="t-dados">
-          <h2 id="t-dados" className="text-lg font-bold text-[#0F2053]">
-            2. Confira os dados do pregão
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            O que veio do termo está marcado <MarcaTermo />. Só o número do pregão é obrigatório.
+        <Arquivos t={trab} lendo={lendo} entrada={entrada} importar={importar} resolver={resolver} digitar={adicionar} recomecar={recomecar} pncp={pncp} />
+        {erroArquivo && (
+          <p role="alert" className="mt-3 p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-[15px] whitespace-pre-line">
+            {erroArquivo}
           </p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Rotulo texto="Órgão" doTermo={doTermo.orgao} className="lg:col-span-2">
-              <input className={campo} value={dados.orgao} onChange={(e) => mudarDado('orgao', e.target.value)} placeholder="Prefeitura Municipal de …" />
-            </Rotulo>
-            <Rotulo texto="Nº do pregão" obrigatorio doTermo={doTermo.pregao}>
-              <input
-                id="campo-pregao"
-                className={`${campo} ${!dados.pregao && itens.length ? 'border-amber-400 bg-amber-50' : ''}`}
-                value={dados.pregao}
-                onChange={(e) => mudarDado('pregao', e.target.value)}
-                placeholder="18/2026"
-                aria-required="true"
-              />
-            </Rotulo>
-            <Rotulo texto="Processo" doTermo={doTermo.processo}>
-              <input className={campo} value={dados.processo} onChange={(e) => mudarDado('processo', e.target.value)} placeholder="45/2026" />
-            </Rotulo>
-            <Rotulo texto="Data da disputa" doTermo={doTermo.data}>
-              <input type="date" className={campo} value={dados.data} onChange={(e) => mudarDado('data', e.target.value)} />
-            </Rotulo>
-            <Rotulo texto="ID no portal (se tiver)" doTermo={doTermo.idPortal}>
-              <input
-                className={campo}
-                inputMode="numeric"
-                value={dados.idPortal}
-                onChange={(e) => mudarDado('idPortal', e.target.value.replace(/\D/g, '').slice(0, 8))}
-                placeholder="123456"
-              />
-            </Rotulo>
-            <div className="sm:col-span-2 text-[15px] text-slate-700 self-end pb-2">
-              {editandoNome ? (
-                <label className="block text-sm font-bold text-slate-700">
-                  Nome da planilha
-                  <input
-                    className={`${campo} mt-1 font-normal`}
-                    value={nomeLivre ?? nomeSugerido}
-                    onChange={(e) => setNomeLivre(e.target.value)}
-                    placeholder="Pregão 18-2026 - Rodeiro"
-                    autoFocus
-                  />
-                  <span className="mt-1 flex gap-3 text-xs font-bold">
-                    <button type="button" onClick={() => setEditandoNome(false)} className="text-[#0369B3] underline cursor-pointer">
-                      Pronto
-                    </button>
-                    {nomeLivre != null && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNomeLivre(null);
-                          setEditandoNome(false);
-                        }}
-                        className="text-[#0369B3] underline cursor-pointer"
-                      >
-                        Voltar ao nome automático
-                      </button>
-                    )}
-                  </span>
-                </label>
-              ) : (
-                <p>
-                  A planilha vai se chamar <strong className="text-[#0F2053]">{nome || 'Pregão (falta o número) - órgão'}</strong>{' '}
-                  <button type="button" onClick={() => setEditandoNome(true)} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
-                    alterar
-                  </button>
-                </p>
-              )}
-            </div>
-          </div>
-        </section>
+        )}
+        {notaArquivo && <p className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-sm">{notaArquivo}</p>}
+
+        <DadosDoPregao t={trab} mudar={setTrab} pncp={pncp} adicionarEdital={() => entrada.current?.click()} nome={nome} nomeSugerido={nomeSugerido} />
 
         {/* 3. itens */}
         {itens.length > 0 && (
@@ -556,8 +402,8 @@ export default function PlanilhaCustosArea() {
                 3. Confira os itens
               </h2>
               <p className="text-[15px] text-slate-700">
-                {itens.length.toLocaleString('pt-BR')} {itens.length === 1 ? 'item' : 'itens'} · estimado no termo{' '}
-                <strong className="text-[#0F2053]">{moeda(total)}</strong>
+                {itens.length.toLocaleString('pt-BR')} {itens.length === 1 ? 'item' : 'itens'}
+                {lotes > 1 ? ` em ${lotes} lotes` : ''} · valor de referência <strong className="text-[#0F2053]">{moeda(total)}</strong>
               </p>
             </div>
 
@@ -664,91 +510,103 @@ export default function PlanilhaCustosArea() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visiveis.map((it) => (
-                    <tr key={it.id} className="border-b border-slate-100 align-top hover:bg-slate-50/60">
-                      {temPesquisas && (
-                        <td className="py-2 pr-2">
-                          <Situacao s={situacao(it)} />
-                        </td>
+                  {visiveis.map((it, k) => (
+                    <Fragment key={it.id}>
+                      {lotes > 1 && it.lote !== visiveis[k - 1]?.lote && (
+                        <tr className="bg-sky-50/70 border-b border-slate-200">
+                          <td colSpan={colunas} className="py-1.5 px-2 font-bold text-[#0F2053]">
+                            {it.lote ? `Lote ${it.lote}` : 'Sem lote'}
+                            {it.loteNome ? ` · ${it.loteNome}` : ''}
+                          </td>
+                        </tr>
                       )}
-                      {lotes > 0 && (
+                      <tr className="border-b border-slate-100 align-top hover:bg-slate-50/60">
+                        {temPesquisas && (
+                          <td className="py-2 pr-2">
+                            <Situacao s={situacao(it)} />
+                          </td>
+                        )}
+                        {lotes > 0 && (
+                          <td className="py-1 pr-2">
+                            <input
+                              aria-label={`Lote do item ${it.numero}`}
+                              className={celula}
+                              value={it.lote}
+                              onChange={(e) => mudar(it.id, 'lote', e.target.value)}
+                            />
+                          </td>
+                        )}
                         <td className="py-1 pr-2">
                           <input
-                            aria-label={`Lote do item ${it.numero}`}
-                            className={celula}
-                            value={it.lote}
-                            onChange={(e) => mudar(it.id, 'lote', e.target.value)}
+                            aria-label="Número do item"
+                            className={`${celula} font-bold`}
+                            value={it.numero}
+                            onChange={(e) => mudar(it.id, 'numero', e.target.value)}
                           />
                         </td>
-                      )}
-                      <td className="py-1 pr-2">
-                        <input
-                          aria-label="Número do item"
-                          className={`${celula} font-bold`}
-                          value={it.numero}
-                          onChange={(e) => mudar(it.id, 'numero', e.target.value)}
-                        />
-                      </td>
-                      <td className="py-1 pr-2">
-                        <textarea
-                          aria-label={`Descrição do item ${it.numero}`}
-                          className={`${celula} resize-y min-h-[1.9rem] leading-snug`}
-                          rows={it.descricao.length > 220 ? 4 : it.descricao.length > 150 ? 3 : it.descricao.length > 75 ? 2 : 1}
-                          value={it.descricao}
-                          onChange={(e) => mudar(it.id, 'descricao', e.target.value)}
-                          onBlur={() => procurarDeNovo(it.id)}
-                          placeholder="Descrição do item"
-                        />
-                        <JaPesquisado it={it} usar={(q) => usar(it.id, q)} naoUsar={() => naoUsar(it.id)} mostrar={temPesquisas} />
-                      </td>
-                      <td className="py-1 pr-2">
-                        <input aria-label="Unidade" className={celula} value={it.unidade} onChange={(e) => mudar(it.id, 'unidade', e.target.value)} />
-                      </td>
-                      <td className="py-1 pr-2">
-                        <input
-                          aria-label="Quantidade"
-                          inputMode="decimal"
-                          className={`${celula} tabular-nums ${it.quantidade == null ? '!border-amber-400 !bg-amber-50' : ''}`}
-                          defaultValue={numTexto(it.quantidade)}
-                          onBlur={(e) => mudar(it.id, 'quantidade', e.target.value)}
-                          placeholder="?"
-                        />
-                      </td>
-                      <td className="py-1 pr-2">
-                        <input
-                          aria-label="Valor de referência unitário"
-                          inputMode="decimal"
-                          className={`${celula} tabular-nums`}
-                          defaultValue={valorTexto(it.valorUnit)}
-                          onBlur={(e) => mudar(it.id, 'valorUnit', e.target.value)}
-                          placeholder="—"
-                        />
-                      </td>
-                      <td className="py-2 pr-2 text-right tabular-nums text-slate-700">
-                        {it.valorUnit != null && it.quantidade != null ? moeda(it.valorUnit * it.quantidade) : '—'}
-                      </td>
-                      {comMarca && (
+                        <td className="py-1 pr-2">
+                          <textarea
+                            aria-label={`Descrição do item ${it.numero}`}
+                            className={`${celula} resize-y min-h-[1.9rem] leading-snug`}
+                            rows={it.descricao.length > 220 ? 4 : it.descricao.length > 150 ? 3 : it.descricao.length > 75 ? 2 : 1}
+                            value={it.descricao}
+                            onChange={(e) => mudar(it.id, 'descricao', e.target.value)}
+                            onBlur={() => procurarDeNovo(it.id)}
+                            placeholder="Descrição do item"
+                          />
+                          <JaPesquisado it={it} usar={(q) => usar(it.id, q)} naoUsar={() => naoUsar(it.id)} mostrar={temPesquisas} />
+                        </td>
+                        <td className="py-1 pr-2">
+                          <input aria-label="Unidade" className={celula} value={it.unidade} onChange={(e) => mudar(it.id, 'unidade', e.target.value)} />
+                        </td>
                         <td className="py-1 pr-2">
                           <input
-                            aria-label="Marca de referência"
-                            className={celula}
-                            value={it.marcaRef}
-                            onChange={(e) => mudar(it.id, 'marcaRef', e.target.value)}
+                            key={`q${it.quantidade}`}
+                            aria-label="Quantidade"
+                            inputMode="decimal"
+                            className={`${celula} tabular-nums ${it.quantidade == null ? '!border-amber-400 !bg-amber-50' : ''}`}
+                            defaultValue={numTexto(it.quantidade)}
+                            onBlur={(e) => mudar(it.id, 'quantidade', e.target.value)}
+                            placeholder="?"
                           />
                         </td>
-                      )}
-                      <td className="py-1 text-center">
-                        <button
-                          type="button"
-                          onClick={() => remover(it.id)}
-                          aria-label={`Apagar o item ${it.numero}`}
-                          title="Apagar esta linha"
-                          className="w-8 h-8 rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50 cursor-pointer text-lg leading-none"
-                        >
-                          ×
-                        </button>
-                      </td>
-                    </tr>
+                        <td className="py-1 pr-2">
+                          <input
+                            key={`v${it.valorUnit}`}
+                            aria-label="Valor de referência unitário"
+                            inputMode="decimal"
+                            className={`${celula} tabular-nums`}
+                            defaultValue={valorTexto(it.valorUnit)}
+                            onBlur={(e) => mudar(it.id, 'valorUnit', e.target.value)}
+                            placeholder="—"
+                          />
+                        </td>
+                        <td className="py-2 pr-2 text-right tabular-nums text-slate-700">
+                          {it.valorUnit != null && it.quantidade != null ? moeda(it.valorUnit * it.quantidade) : '—'}
+                        </td>
+                        {comMarca && (
+                          <td className="py-1 pr-2">
+                            <input
+                              aria-label="Marca de referência"
+                              className={celula}
+                              value={it.marcaRef}
+                              onChange={(e) => mudar(it.id, 'marcaRef', e.target.value)}
+                            />
+                          </td>
+                        )}
+                        <td className="py-1 text-center">
+                          <button
+                            type="button"
+                            onClick={() => remover(it.id)}
+                            aria-label={`Apagar o item ${it.numero}`}
+                            title="Apagar esta linha"
+                            className="w-8 h-8 rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50 cursor-pointer text-lg leading-none"
+                          >
+                            ×
+                          </button>
+                        </td>
+                      </tr>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -819,7 +677,7 @@ export default function PlanilhaCustosArea() {
                   Abrir a planilha
                 </a>
                 <button type="button" onClick={proximo} className={secundario}>
-                  Importar o próximo termo
+                  Próximo pregão
                 </button>
               </div>
               <p className="mt-3 text-xs text-emerald-900">Daqui o site não mexe mais nessa planilha, para não apagar o que você digitar.</p>
@@ -874,7 +732,7 @@ export default function PlanilhaCustosArea() {
                     Abrir a planilha
                   </a>
                   <button type="button" onClick={proximo} className={`${secundario} py-2`}>
-                    Próximo termo
+                    Próximo pregão
                   </button>
                 </>
               ) : (
@@ -901,8 +759,8 @@ export default function PlanilhaCustosArea() {
 /** Os três passos, com o de agora em destaque. */
 function Passos({ etapa }: { etapa: number }) {
   const passos: [string, string][] = [
-    ['Importe o termo', 'PDF, Word ou Excel. Pode ser o edital inteiro.'],
-    ['Confira', 'Pregão e itens. O que você já pesquisou entra sozinho.'],
+    ['Solte os arquivos', 'Termo e edital juntos. PDF, Word, Excel ou .zip.'],
+    ['Confira', 'Os dados e os itens já vêm preenchidos, com o que você pesquisou antes.'],
     ['Crie a planilha', 'No Google Drive, com o nome do pregão. Pesquise só o amarelo.'],
   ];
   return (
@@ -934,33 +792,6 @@ function Passos({ etapa }: { etapa: number }) {
         );
       })}
     </ol>
-  );
-}
-
-const MarcaTermo = () => <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold align-middle">do termo</span>;
-
-function Rotulo({
-  texto,
-  obrigatorio,
-  doTermo,
-  className = '',
-  children,
-}: {
-  texto: string;
-  obrigatorio?: boolean;
-  doTermo?: boolean;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <label className={`block text-sm font-bold text-slate-700 ${className}`}>
-      <span className="flex items-center gap-1.5">
-        {texto}
-        {obrigatorio && <span className="text-red-700">*</span>}
-        {doTermo && <MarcaTermo />}
-      </span>
-      <span className="mt-1 block font-normal">{children}</span>
-    </label>
   );
 }
 
@@ -1044,17 +875,35 @@ function JaPesquisado({ it, usar, naoUsar, mostrar }: { it: Linha; usar: (q: Pes
 function Duvidas() {
   const itens: [string, ReactNode][] = [
     [
-      'Quais arquivos funcionam?',
+      'Quais arquivos posso soltar?',
       <>
-        PDF com texto (o que dá para selecionar com o mouse), Word .docx e Excel .xlsx ou .csv. Pode ser o edital inteiro: o site acha a tabela de itens do
-        termo e ignora a tabela repetida do modelo de proposta. PDF escaneado (imagem) não dá para ler. Arquivo .doc ou .xls antigo: salve como .docx ou .xlsx.
+        O termo de referência, o edital e a planilha de itens baixada do portal, juntos ou um de cada vez. O site junta tudo num pregão só, sem repetir item: do
+        edital vêm os dados do pregão, do termo vêm os itens e da planilha do portal vêm os lotes e o ID. Se o edital já traz o termo dentro, basta ele.
+        Funciona PDF com texto (o que dá para selecionar com o mouse), Word .docx, Excel .xlsx ou .csv e o .zip que alguns portais dão. PDF escaneado (imagem)
+        não dá para ler: preencha o órgão e o número no passo 2, que os itens vêm do PNCP. Arquivo .doc ou .xls antigo: salve como .docx ou .xlsx.
+      </>,
+    ],
+    [
+      'De onde vêm o número, a data e o ID do portal?',
+      <>
+        Do edital. O ID, e o que mais faltar, o site busca no PNCP pelo órgão, pelo número, pelo processo ou pelo valor total; se tiver mais de uma licitação
+        possível, mostra a lista para você escolher. Cada campo diz de onde veio. Se dois arquivos discordam, aparecem os dois valores e você clica em “usar”.
+        Quando a disputa foi adiada, vale a data nova do PNCP. O que você digita o site não troca.
       </>,
     ],
     [
       'E se ele não achar os itens, ou achar errado?',
       <>
-        Corrija direto na tabela do passo 3: clique no texto e digite, use o × para apagar uma linha e “Adicionar item” para o que faltou. Quando o termo vem
-        num anexo separado, importe esse anexo (fica no portal da licitação ou no PNCP).
+        O passo 1 diz se a soma dos itens bate com o total do documento ou com o valor publicado no PNCP: se bate, a lista está completa. Quando o edital vem
+        sem a tabela, ou sem os valores de referência, o site usa os itens que o órgão publicou no PNCP; se depois você soltar o termo, vale a lista dele. Para
+        corrigir, clique no texto da tabela do passo 3 e digite, use o × para apagar uma linha e “Adicionar item” para o que faltou.
+      </>,
+    ],
+    [
+      'E quando a licitação é por lote?',
+      <>
+        A planilha sai como a do portal: na primeira coluna, o número do lote; na segunda, o nome dele. O número do item dentro do lote fica numa coluna no fim
+        da planilha.
       </>,
     ],
     [
@@ -1068,8 +917,8 @@ function Duvidas() {
     [
       'Onde a planilha fica e qual o nome?',
       <>
-        No Google Drive, em PLANILHAS PARA LICITAÇÕES › {PASTA_COTACOES_NOME}, com o nome “Pregão 18-2026 - Cidade”. Se preferir, “Baixar em Excel” salva no
-        computador do mesmo jeito.
+        No Google Drive, em PLANILHAS PARA LICITAÇÕES › {PASTA_COTACOES_NOME}, com o nome “Pregão 18-2026 - Cidade” (ou Dispensa, Credenciamento, conforme o
+        edital). Se preferir, “Baixar em Excel” salva no computador do mesmo jeito.
       </>,
     ],
     [

@@ -531,7 +531,7 @@ async function publicar() {
   if (!grandes) return console.log('Empresas com mais de 50 funcionários: sem o cruzamento com a RAIS (workflow "RAIS").');
   const g = listaDeGrandes({ ...dados, grandes, rais });
   fs.writeFileSync(destinoGrandes, await cifrar(zlib.gzipSync(JSON.stringify({ ...g, publicadoEm: dados.publicadoEm })), chave));
-  console.log(`Empresas com mais de 50 funcionários: ${g.totais.empresas} publicadas (cifradas).`);
+  console.log(`Empresas com mais de 50 funcionários: ${g.totais.empresas} publicadas (cifradas), ${g.totais.vinculos} funcionários no total.`);
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop())) {

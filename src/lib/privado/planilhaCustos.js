@@ -84,15 +84,16 @@ export function orgaoCurto(orgao) {
 }
 
 /**
- * Nome do arquivo: "Pregão 18-2025 - Rodeiro" quando tem pregão; senão "Órgão - Processo - Data" (data dd-mm-aaaa).
- * @param {{ orgao?: string, processo?: string, data?: string, pregao?: string }} d
+ * Nome do arquivo: "Pregão 18-2025 - Rodeiro" quando tem o número; senão "Órgão - Processo - Data" (data dd-mm-aaaa).
+ * @param {{ orgao?: string, processo?: string, data?: string, pregao?: string, modalidade?: string }} d
+ *   modalidade: "Credenciamento", "Dispensa"... (sem ela, Pregão)
  */
-export function nomePlanilha({ orgao, processo, data, pregao }) {
+export function nomePlanilha({ orgao, processo, data, pregao, modalidade }) {
   const seguro = (s) =>
     String(s || '')
       .trim()
       .replace(/[\\/:*?"<>|]+/g, '-');
-  if (String(pregao || '').trim()) return [`Pregão ${seguro(pregao)}`, seguro(orgaoCurto(orgao))].filter(Boolean).join(' - ');
+  if (String(pregao || '').trim()) return [`${seguro(modalidade) || 'Pregão'} ${seguro(pregao)}`, seguro(orgaoCurto(orgao))].filter(Boolean).join(' - ');
   const d = String(data || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   const dataBR = d ? `${d[3]}-${d[2]}-${d[1]}` : String(data || '').replace(/\//g, '-');
   return [orgao, processo, dataBR]
@@ -107,26 +108,41 @@ export function nomePlanilha({ orgao, processo, data, pregao }) {
 
 /**
  * Monta o .xlsx.
- * @param {{ orgao: string, processo: string, data: string, pregao?: string, idPortal?: string, itens: any[], comContratos?: boolean, destacarVazios?: boolean }} o
- *   itens: { numero, produto, especificacao, descricao, quantidade, unidade, valorTermo,
+ * @param {{ orgao: string, processo: string, data: string, hora?: string, pregao?: string, modalidade?: string, idPortal?: string, itens: any[], comContratos?: boolean, destacarVazios?: boolean }} o
+ *   itens: { numero (do lote, quando a disputa é por lote), itemDoLote?, produto, especificacao, descricao, quantidade, unidade, valorTermo,
  *            base?: { marca, modelo, referencia, link, compra, compraEhLance, arquivo, aba, data },
  *            contrato?: { valorUnitario, municipio, orgao, data, fornecedor, link } }
  * @returns {Uint8Array}
  */
-export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', idPortal = '', itens, comContratos = false, destacarVazios = false }) {
+export function criarPlanilhaCustos({
+  orgao,
+  processo,
+  data,
+  hora = '',
+  pregao = '',
+  modalidade = '',
+  idPortal = '',
+  itens,
+  comContratos = false,
+  destacarVazios = false,
+}) {
   const d = String(data || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-  const dataBR = d ? `${d[3]}/${d[2]}/${d[1]}` : String(data || '');
+  const dataBR = d ? `${d[3]}/${d[2]}/${d[1]}${hora ? ` às ${hora}` : ''}` : String(data || '');
   // marca de referência e código que o termo traz (planilha de custos a partir do termo)
   const comMarcaRef = itens.some((it) => it.marcaRef);
   const comCodigo = itens.some((it) => it.codigo);
+  // disputa por lote: a coluna A leva o número do lote, como no portal, e o número do item fica numa coluna a mais
+  const comItemDoLote = itens.some((it) => it.itemDoLote);
   const extras = [
     'Origem da cotação (planilha · aba)',
     ...(comContratos ? ['PNCP: menor preço ganho', 'PNCP: onde e quando', 'PNCP: fornecedor', 'PNCP: link'] : []),
     ...(comMarcaRef ? ['Marca de referência (termo)'] : []),
     ...(comCodigo ? ['Código no termo (CATMAT/SIAD)'] : []),
+    ...(comItemDoLote ? ['Nº do item no lote'] : []),
   ];
   const colMarcaRef = extras.indexOf('Marca de referência (termo)');
   const colCodigo = extras.indexOf('Código no termo (CATMAT/SIAD)');
+  const colItemDoLote = extras.indexOf('Nº do item no lote');
   const colExtra = (i) => letra(COL_EXTRAS + i);
 
   const linhas = [];
@@ -148,7 +164,7 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', idPort
   // pregão é a pesquisa; src/lib/privado/ondeComprar.js, identificarAba)
   linhas.push(
     String(pregao || '').trim()
-      ? `<row r="1">${texto('A1', idPortal ? `ID: ${idPortal}` : '')}${texto('B1', orgao ? `Órgão: ${orgao}` : '')}${texto('C1', `Processo: ${processo || 'a confirmar'} · Pregão: ${pregao}`)}${texto('D1', `Data da disputa: ${dataBR || 'a confirmar'}`)}${
+      ? `<row r="1">${texto('A1', idPortal ? `ID: ${idPortal}` : '')}${texto('B1', orgao ? `Órgão: ${orgao}` : '')}${texto('C1', `Processo: ${processo || 'a confirmar'} · ${modalidade || 'Pregão'}: ${pregao}`)}${texto('D1', `Data da disputa: ${dataBR || 'a confirmar'}`)}${
           destacarVazios
             ? texto(
                 'H1',
@@ -203,6 +219,7 @@ export function criarPlanilhaCustos({ orgao, processo, data, pregao = '', idPort
     }
     if (colMarcaRef >= 0) c.push(texto(`${colExtra(colMarcaRef)}${r}`, it.marcaRef || ''));
     if (colCodigo >= 0) c.push(texto(`${colExtra(colCodigo)}${r}`, it.codigo || ''));
+    if (colItemDoLote >= 0) c.push(texto(`${colExtra(colItemDoLote)}${r}`, it.itemDoLote || ''));
     linhas.push(`<row r="${r}">${c.join('')}</row>`);
   });
 
