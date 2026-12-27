@@ -139,6 +139,12 @@ Os dados ficam em `public/dados-eleicao/eleicoes-mg.dat` (JSON em gzip). Para at
 
 O build inclui o Cloudflare Web Analytics (sem cookies) quando a variável `CF_WEB_ANALYTICS_TOKEN` está definida em **Settings → Secrets and variables → Actions → Variables**. Ele entra nas páginas públicas (início, Licitações, serviços, Onde já atuamos e Diagnóstico); Privado, Dados, Eleição e DocPref ficam de fora. Sem a variável, nada é incluído.
 
+## Formulários do site (e-mail)
+
+"Peça seu orçamento" e o simulador de orçamento mandam a mensagem pelo [FormSubmit](https://formsubmit.co) (`src/lib/sendEmail.ts`) para contato@agilcm.com.br, com cópia para o visitante. **Só funciona depois de ativado:** no primeiro envio o FormSubmit manda um e-mail com o link "Activate Form", que costuma cair no Spam. Uma ativação vale para todas as páginas. No Gmail, marque o e-mail como "Não é spam" e crie um filtro para `from:formsubmit.co` com "Nunca enviar para Spam", senão as mensagens dos visitantes podem cair lá.
+
+A tela só diz "enviada" quando o serviço confirma. Se ele recusa (falta ativar) ou não responde em 20 segundos, o visitante vê o aviso com o WhatsApp e o próprio e-mail, sem perder o que digitou. Testes: `tests/sendEmail.test.mjs`.
+
 ## De onde veio o contato (divulgação)
 
 Para saber qual divulgação trouxe cada contato, use links marcados: `https://www.agilcm.com.br/?origem=instagram`,

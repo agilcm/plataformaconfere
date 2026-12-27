@@ -16,26 +16,35 @@ export interface EmailPayload {
   fields?: Record<string, string>;
 }
 
-export async function sendEmail({ subject, name, email, message, fields = {} }: EmailPayload) {
-  const res = await fetch(ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({
-      _subject: subject,
-      _template: 'table',
-      _captcha: 'false',
-      _cc: email,
-      _replyto: email,
-      Nome: name,
-      'E-mail': email,
-      ...fields,
-      ...(origemTexto() ? { Origem: origemTexto() } : {}),
-      Mensagem: message,
-    }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.success === false || data.success === 'false') {
-    throw new Error(data.message || 'Falha no envio');
+/** Sem resposta neste tempo, a tela mostra o plano B (WhatsApp ou o e-mail do visitante) em vez de ficar em "Enviando…" */
+const ESPERA_MAX = 20_000;
+
+/** Envia ou dá erro: só conta como enviada quando o FormSubmit confirma (sem a ativação ele responde "false" ou nem responde) */
+export async function sendEmail({ subject, name, email, message, fields = {} }: EmailPayload, espera = ESPERA_MAX) {
+  const corta = new AbortController();
+  const relogio = setTimeout(() => corta.abort(), espera);
+  try {
+    const res = await fetch(ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        _subject: subject,
+        _template: 'table',
+        _captcha: 'false',
+        _cc: email,
+        _replyto: email,
+        Nome: name,
+        'E-mail': email,
+        ...fields,
+        ...(origemTexto() ? { Origem: origemTexto() } : {}),
+        Mensagem: message,
+      }),
+      signal: corta.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || String(data.success) !== 'true') throw new Error(data.message || 'Falha no envio');
+  } finally {
+    clearTimeout(relogio);
   }
 }
 
