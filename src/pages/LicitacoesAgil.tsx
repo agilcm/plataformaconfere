@@ -1052,7 +1052,7 @@ function Inicial({
         ).map(([k, v, extra]) => (
           <div key={k} className={`p-4 rounded-2xl bg-white border border-slate-200 ${extra}`}>
             <p className="text-sm text-slate-500">{k}</p>
-            <p className="mt-1 text-xl font-bold tabular-nums text-[#0F2053] whitespace-nowrap">{v}</p>
+            <p className="mt-1 text-lg sm:text-xl font-bold tabular-nums text-[#0F2053] sm:whitespace-nowrap">{v}</p>
           </div>
         ))}
       </div>
@@ -2271,7 +2271,7 @@ function Acompanhamento({
         ).map(([k, v, cor]) => (
           <div key={k} className="p-4 rounded-2xl bg-white border border-slate-200">
             <p className="text-sm text-slate-500">{k}</p>
-            <p className={`mt-1 text-lg xl:text-xl font-bold tabular-nums whitespace-nowrap ${cor || 'text-[#0F2053]'}`}>{v}</p>
+            <p className={`mt-1 text-lg xl:text-xl font-bold tabular-nums sm:whitespace-nowrap ${cor || 'text-[#0F2053]'}`}>{v}</p>
           </div>
         ))}
       </div>
@@ -2311,7 +2311,8 @@ function Acompanhamento({
 
       <div>
         <h2 className="text-lg font-bold text-[#0F2053]">Atas valendo</h2>
-        <div className="mt-2 overflow-x-auto rounded-2xl bg-white border border-slate-200">
+        {/* relative: segura o texto de leitor de tela da última coluna, que sem isso alargava a página no celular */}
+        <div className="relative mt-2 overflow-x-auto rounded-2xl bg-white border border-slate-200">
           <table className="w-full min-w-[60rem] text-sm">
             <thead>
               <tr className="text-left text-slate-500 border-b border-slate-200 bg-slate-50/70">

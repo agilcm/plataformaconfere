@@ -253,7 +253,7 @@ export default function GrandesZonaDaMata() {
               )}
             </div>
 
-            <div className="mt-5 flex flex-col lg:flex-row gap-3">
+            <div className="mt-5 flex flex-col lg:flex-row gap-3 [&>label]:max-w-full">
               <label className="relative flex-1 min-w-[14rem]">
                 <span className="sr-only">Procurar empresa</span>
                 <Icon name="search" className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
@@ -306,7 +306,7 @@ export default function GrandesZonaDaMata() {
                 </select>
               </label>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-3">
+            <div className="mt-3 flex flex-wrap items-center gap-3 [&>label]:max-w-full">
               <label>
                 <span className="sr-only">Setor</span>
                 <select
