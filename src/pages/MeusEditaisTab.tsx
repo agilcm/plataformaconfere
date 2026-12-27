@@ -80,8 +80,8 @@ export default function MeusEditaisTab() {
             <div className="max-w-2xl">
               <h2 className="text-2xl font-bold text-[#0F2053]">Meus editais</h2>
               <p className="mt-1 text-[15px] text-slate-600 leading-relaxed">
-                Os editais que você salvou com a estrela <Icon name="star" className="inline w-4 h-4 -mt-0.5 text-[#F5A623] fill-current" /> em Editais abertos.
-                Marque a etapa de cada um, anote o que precisa e leve os prazos para a sua agenda.{' '}
+                Os editais que você salvou com a estrela <Icon name="star" className="inline w-4 h-4 -mt-0.5 text-[#F5A623] fill-current" /> em Editais abertos
+                e os que já têm planilha de custos. Marque a etapa de cada um, anote o que precisa e leve os prazos para a sua agenda.{' '}
                 {equipe() ? 'Fica na planilha da equipe: todos veem a mesma lista.' : 'Fica guardado neste navegador.'}
               </p>
             </div>
@@ -254,14 +254,26 @@ function Cartao({ m }: { m: MeuEdital }) {
         />
       </label>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <a
-          href={e.link}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0478CA] hover:bg-[#03609F] text-white text-[15px] font-bold"
-        >
-          Ver edital no PNCP <Icon name="arrow" className="w-4 h-4" />
-        </a>
+        {e.link && (
+          <a
+            href={e.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0478CA] hover:bg-[#03609F] text-white text-[15px] font-bold"
+          >
+            {/pncp\.gov\.br/.test(e.link) ? 'Ver edital no PNCP' : 'Ver no portal'} <Icon name="arrow" className="w-4 h-4" />
+          </a>
+        )}
+        {e.planilha && (
+          <a
+            href={e.planilha}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border-2 border-slate-200 hover:border-[#0478CA] text-[#0F2053] text-[15px] font-bold"
+          >
+            <Icon name="sheet" className="w-4 h-4" /> Planilha de custos
+          </a>
+        )}
         {e.propostasAte && (
           <button
             type="button"

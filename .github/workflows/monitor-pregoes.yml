@@ -1,10 +1,11 @@
 name: Monitorar pregões
 
-# Consulta o PNCP e avisa pelo Telegram (scripts/monitor-pregoes.mjs). O horário pede de 5 em 5 minutos, mas o GitHub não
-# garante: na prática são algumas vezes por dia.
+# Consulta no PNCP as licitações em que a Ágil vai entrar e avisa pelo Telegram o que mudou: data, suspensão, documento novo,
+# resultado (scripts/monitor-pregoes.mjs). O horário pede de 5 em 5 minutos, mas o GitHub não garante: na prática são algumas
+# vezes por dia.
 # Configure em Settings → Secrets and variables → Actions:
-#   Variables: MONITOR_PREGOES (um pregão por linha)
-#   Secrets:   TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID
+#   Secrets:   MEUS_EDITAIS_SENHA (a lista vem da planilha da equipe), PRIVADO_SENHA, TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID
+#   Variables: MONITOR_PREGOES (opcional: outros pregões, um por linha)
 on:
   schedule:
     - cron: '*/5 * * * *'
@@ -25,7 +26,7 @@ concurrency:
 jobs:
   monitorar:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -34,18 +35,20 @@ jobs:
       - name: Recuperar o que já foi visto
         uses: actions/cache/restore@v5
         with:
-          path: monitor-estado.json
+          path: monitor-estado.bin
           key: monitor-estado-${{ github.run_id }}
           restore-keys: monitor-estado-
       - name: Consultar os pregões
         run: node scripts/monitor-pregoes.mjs ${{ inputs.teste && '--teste' || '' }}
         env:
           MONITOR_PREGOES: ${{ vars.MONITOR_PREGOES }}
+          MEUS_EDITAIS_SENHA: ${{ secrets.MEUS_EDITAIS_SENHA }}
+          PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - name: Guardar o que foi visto
-        if: always() && hashFiles('monitor-estado.json') != ''
+        if: always() && hashFiles('monitor-estado.bin') != ''
         uses: actions/cache/save@v5
         with:
-          path: monitor-estado.json
+          path: monitor-estado.bin
           key: monitor-estado-${{ github.run_id }}

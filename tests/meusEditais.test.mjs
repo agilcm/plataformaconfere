@@ -49,3 +49,34 @@ test('mesclar: vale a mudança mais recente, remoções viajam e o que falta é 
   assert.ok(!m.locais.E && m.removidos.E);
   assert.deepEqual(m.enviar.map((r) => [r.id, !!r.removido]).sort(), [['B', false], ['C', true]]);
 });
+
+test('planilha de custos criada: entra em "Vamos participar" sem duplicar nem voltar etapa', async () => {
+  const guardado = new Map();
+  globalThis.localStorage = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => guardado.set(k, String(v)), removeItem: (k) => guardado.delete(k) };
+  globalThis.window = { dispatchEvent: () => true };
+  try {
+    const m = await import('../src/lib/meusEditais.ts?planilha');
+    const lista = () => JSON.parse(guardado.get('agilcm:meus-editais') || '{}');
+    const tirados = () => Object.keys(JSON.parse(guardado.get('agilcm:meus-editais:removidos') || '{}'));
+    const e = (o) => ({ ...ed('x'), titulo: 'Pregão 18/2026', provisorio: 'planilha:uba|pregão|18/2026', planilha: 'https://planilha/1', propostasAte: '2026-12-30T09:00', ...o });
+    // antes de aparecer no PNCP, com um número provisório; depois, a mesma linha com o número de lá
+    m.guardarParticipacao(e({ id: 'planilha:uba|pregão|18/2026' }));
+    m.atualizarMeuEdital('planilha:uba|pregão|18/2026', { nota: 'pedir cotação' });
+    m.guardarParticipacao(e({ id: 'A', objeto: '' }));
+    assert.deepEqual(Object.keys(lista()), ['A']);
+    assert.deepEqual(tirados(), ['planilha:uba|pregão|18/2026']);
+    assert.deepEqual([lista().A.etapa, lista().A.nota, lista().A.edital.objeto], ['participar', 'pedir cotação', 'Aquisição de toner']);
+    assert.equal('provisorio' in lista().A.edital, false);
+    // a proposta já foi enviada e a disputa mudou de dia: muda a data, não a etapa
+    m.atualizarMeuEdital('A', { etapa: 'enviada' });
+    m.guardarParticipacao(e({ id: 'A', propostasAte: '2027-01-05T09:00' }));
+    assert.deepEqual([lista().A.etapa, lista().A.edital.propostasAte], ['enviada', '2027-01-05T09:00']);
+    // tinha desistido (ou só marcado com a estrela) e fez a planilha: voltou a participar
+    m.atualizarMeuEdital('A', { etapa: 'desistimos' });
+    m.guardarParticipacao(e({ id: 'A' }));
+    assert.equal(lista().A.etapa, 'participar');
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.window;
+  }
+});

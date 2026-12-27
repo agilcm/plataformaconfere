@@ -2,6 +2,7 @@
 // sobre de onde vêm os dados.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { chaveDoTexto, decifrar } from '../lib/cofre.js';
+import { conectarEquipe, equipe } from '../lib/meusEditais.ts';
 import { CHAVE_PROSPECCAO, chavePeloLogin } from '../lib/privado/auth.ts';
 import { Icon } from '../components/ui.tsx';
 import { CodigoDasListas } from '../components/CodigoListas.tsx';
@@ -106,7 +107,8 @@ export function useClientesCifrados<T>(
     | 'custos'
     | 'pesquisas'
     | 'mercados'
-    | 'grandes' = 'clientes',
+    | 'grandes'
+    | 'meus-editais' = 'clientes',
 ) {
   const [dados, setDados] = useState<T | null>(null);
   const [estado, setEstado] = useState<EstadoCofre>('abrindo');
@@ -173,6 +175,17 @@ export function useClientesCifrados<T>(
     })().catch(() => setEstado('bloqueado'));
   }, [abrirCom]);
   return { dados, estado };
+}
+
+/**
+ * Liga a planilha da equipe (Meus editais) com o login do Privado, sem outra senha. É por ela que a agenda das licitações chega
+ * aos outros computadores e ao Telegram. Quem já tinha ligado com a senha continua como estava.
+ */
+export function useEquipeDoLogin() {
+  const { dados } = useClientesCifrados<{ senha: string }>('meus-editais');
+  useEffect(() => {
+    if (dados?.senha && !equipe()) conectarEquipe({ url: '', senha: dados.senha, nome: '' }, true).catch(() => {});
+  }, [dados]);
 }
 
 /** A lista só da equipe não abriu com o login desta aba: o código que libera o login (uma vez só, vale em qualquer computador) */

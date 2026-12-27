@@ -1,9 +1,12 @@
 // Agenda da licitação (aba Agenda da Licitações Ágil e aviso da véspera no Telegram): tudo que tem data marcada.
 //   prazo    o que o portal mandou fazer até uma hora (documentos complementares, intenção de recurso, convocação)
-//   disputa  data da disputa (sessão) marcada ou remarcada pelo portal
+//   disputa  data da disputa (sessão): a que o portal marcou ou remarcou e a das licitações em que a Ágil vai entrar, como as
+//            que já têm planilha de custos (participacoes.js)
 //   entrega  prazo de entrega de um pedido (empenho, AF, OF) ainda sem nota
 //   ata      fim da validade de uma ata que ainda tem saldo a pedir
 // Fica fora o que já passou há mais de 7 dias (entrega atrasada continua, até a nota sair).
+import { mesmoValor } from './montagem.js';
+import { quandoDisputa } from './participacoes.js';
 import { EVENTOS_PORTAL } from './portal.js';
 
 const dia = (iso) => String(iso || '').slice(0, 10);
@@ -11,13 +14,22 @@ const dia = (iso) => String(iso || '').slice(0, 10);
 const quando = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) ? `${s}T12:00:00-03:00` : String(s || ''));
 const diaBrasilia = (d) => new Date(new Date(d).getTime() - 3 * 3600e3).toISOString().slice(0, 10);
 const moeda = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+/** A disputa que o portal avisou é a desta licitação? Pelo ID do portal; sem ele, pelo órgão e o número do processo ou do pregão. */
+function mesmaDisputa(d, e) {
+  if (d.idPortal && e.idPortal) return d.idPortal === e.idPortal;
+  const pregao = String(e.titulo || '').match(/\d+\/\d{4}/)?.[0];
+  const igual = (a, b) => !!a && !!b && mesmoValor('processo', a, b);
+  return !!d.orgao && mesmoValor('orgao', d.orgao, e.orgao) && (igual(d.processo, e.processo) || igual(d.pregao, pregao));
+}
 
 /**
- * @param {{ disputas?: any[], pedidos?: any[], central?: any, processos?: any[] }} fontes
+ * @param {{ disputas?: any[], pedidos?: any[], central?: any, processos?: any[], participacoes?: any[] }} fontes
+ *   participacoes: licitações em que a Ágil vai entrar (participacoes.js)
  * @param {Date} [agora]
- * @returns {{ data: string, dia: string, tipo: 'prazo'|'disputa'|'entrega'|'ata', titulo: string, detalhe: string, orgao: string, processo: string, chave: string, link: string, atrasado: boolean }[]}
+ * @returns {{ data: string, dia: string, tipo: 'prazo'|'disputa'|'entrega'|'ata', titulo: string, detalhe: string, orgao: string, processo: string, chave: string, link: string, atrasado: boolean, participacao?: string, etapa?: string, planilha?: string, doPortal?: boolean }[]}
+ *   participacao: o id em Meus editais, com a etapa e o link da planilha de custos; doPortal: o portal também avisou esta disputa
  */
-export function montarAgenda({ disputas = [], pedidos = [], central = null, processos = [] } = {}, agora = new Date()) {
+export function montarAgenda({ disputas = [], pedidos = [], central = null, processos = [], participacoes = [] } = {}, agora = new Date()) {
   const hoje = diaBrasilia(agora);
   const limite = diaBrasilia(new Date(agora.getTime() - 7 * 864e5));
   const out = [];
@@ -58,6 +70,32 @@ export function montarAgenda({ disputas = [], pedidos = [], central = null, proc
           atrasado: false,
         });
     }
+  }
+  for (const m of participacoes) {
+    const e = m.edital;
+    const data = quandoDisputa(e.propostasAte);
+    if (!data || dia(data) < limite) continue;
+    const dela = { participacao: m.id, etapa: m.etapa, planilha: e.planilha || '' };
+    // o portal já avisou esta disputa para o mesmo dia: fica um compromisso só, na hora que ele disse
+    const d = disputas.find((x) => mesmaDisputa(x, e));
+    const doPortal = d && out.find((x) => x.tipo === 'disputa' && x.chave === d.chave && x.dia === dia(data));
+    if (doPortal) {
+      Object.assign(doPortal, dela, { titulo: e.titulo, doPortal: true });
+      continue;
+    }
+    por({
+      data: quando(data),
+      dia: dia(data),
+      tipo: 'disputa',
+      titulo: e.titulo || 'Disputa',
+      detalhe: [e.itens && `${e.itens} ${e.itens === 1 ? 'item' : 'itens'}`, e.valor && `referência ${moeda(e.valor)}`, e.local].filter(Boolean).join(' · '),
+      orgao: e.orgao || e.municipio || '',
+      processo: e.processo ? `processo ${e.processo}` : '',
+      chave: m.id,
+      link: e.linkLocal || e.linkOrigem || e.link || '',
+      atrasado: false,
+      ...dela,
+    });
   }
   for (const pd of pedidos) {
     const s = central?.pedidos?.get(pd.id);
@@ -115,3 +153,9 @@ export function daVespera(agenda, hoje, feriado = () => false) {
   const ate = proximoDiaUtil(hoje, feriado);
   return agenda.filter((e) => !e.atrasado && e.dia > hoje && e.dia <= ate);
 }
+
+/** O que ainda acontece hoje com data marcada: quem criou a planilha depois do aviso da véspera também é lembrado */
+export const deHoje = (agenda, hoje, agora = new Date()) =>
+  agenda.filter(
+    (e) => e.dia === hoje && !e.atrasado && (e.tipo === 'disputa' || e.tipo === 'prazo') && (/T12:00:00-03:00$/.test(e.data) || new Date(e.data) > agora),
+  );

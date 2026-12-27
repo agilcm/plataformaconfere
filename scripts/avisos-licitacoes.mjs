@@ -1,20 +1,24 @@
 // Avisos da Licitações Ágil pelo Telegram (workflow "Avisos das licitações", dias úteis de manhã):
-//   todo dia útil   a agenda da véspera: o que tem data de amanhã até o próximo dia útil (disputa marcada, prazo do
-//                   portal, entrega de pedido, ata que vence), mais quantas entregas estão atrasadas
+//   todo dia útil   a agenda: as disputas e os prazos de hoje e o que tem data de amanhã até o próximo dia útil (disputa,
+//                   prazo do portal, entrega de pedido, ata que vence), mais quantas entregas estão atrasadas
 //   segunda-feira   as atas que vencem em até 60 dias e ainda têm saldo, para ligar para o órgão antes de perder
 // Lê do site o que a central usa: privado/leitura.json (público) e as listas cifradas (notas, pedidos, planilha de
-// controle, alertas), que abre com a senha das listas (segredo PRIVADO_SENHA). O log do Actions é público: só mostra
-// quantidades, nunca o conteúdo.
+// controle, alertas), que abre com a senha das listas (segredo PRIVADO_SENHA). As disputas das planilhas de custo criadas vêm
+// da planilha da equipe (Meus editais, segredo MEUS_EDITAIS_SENHA). O log do Actions é público: só mostra quantidades, nunca o
+// conteúdo.
 //
-//   node scripts/avisos-licitacoes.mjs [--semanal] [--teste]
+//   node scripts/avisos-licitacoes.mjs [--semanal] [--teste] [--so-ver]
 //     --semanal  manda também o aviso das atas (sem isso, só na segunda-feira)
 //     --teste    monta tudo e manda só "teste" (confere a senha e o Telegram)
+//     --so-ver   monta tudo e não manda nada (o log mostra as quantidades)
 import { gunzipSync } from 'node:zlib';
 import { chaveDaSenha, decifrar } from '../src/lib/cofre.js';
 import { diaUtil } from '../src/lib/docpref.js';
-import { daVespera, montarAgenda } from '../src/lib/privado/agenda.js';
+import { daVespera, deHoje, montarAgenda } from '../src/lib/privado/agenda.js';
 import { montarCentral } from '../src/lib/privado/central.js';
+import { participacoes } from '../src/lib/privado/participacoes.js';
 import { montarDisputas } from '../src/lib/privado/portal.js';
+import { meusEditais } from './meus-editais.mjs';
 import { esc, telegram } from './telegram.mjs';
 
 const SITE = process.env.SITE_URL || 'https://www.agilcm.com.br';
@@ -58,7 +62,7 @@ export function atasVencendo(processos, central, dias = DIAS_ATAS) {
     }));
 }
 
-/** Texto do aviso da véspera (HTML do Telegram) ou '' se não houver nada */
+/** Texto do aviso de hoje e da véspera (HTML do Telegram) ou '' se não houver nada */
 export function textoVespera(eventos, atrasadas, hoje) {
   if (!eventos.length) return '';
   const porDia = new Map();
@@ -109,7 +113,8 @@ async function main() {
   const args = process.argv.slice(2);
   const agora = new Date();
   const hoje = new Date(agora.getTime() - 3 * 3600e3).toISOString().slice(0, 10);
-  if (!diaUtil(hoje) && !args.includes('--teste') && !args.includes('--semanal')) return console.log('Avisos: hoje não é dia útil.');
+  const soVer = args.includes('--so-ver');
+  if (!diaUtil(hoje) && !args.includes('--teste') && !args.includes('--semanal') && !soVer) return console.log('Avisos: hoje não é dia útil.');
   if (!process.env.PRIVADO_SENHA) throw new Error('falta o segredo PRIVADO_SENHA');
   const chave = await chaveDaSenha(process.env.PRIVADO_SENHA);
   const leitura = JSON.parse(new TextDecoder().decode(await baixar('privado/leitura.json')));
@@ -117,15 +122,20 @@ async function main() {
   const [notas, pedidos, controle, alertas] = await Promise.all(['notas', 'pedidos', 'controle', 'alertas'].map((n) => lista(n, chave)));
   const central = montarCentral(processos, notas?.notas || [], pedidos?.pedidos || [], agora, controle);
   const disputas = montarDisputas(alertas?.alertas || [], processos, agora);
-  const agenda = montarAgenda({ disputas, pedidos: pedidos?.pedidos || [], central, processos }, agora);
-  const vespera = daVespera(agenda, hoje, (d) => !diaUtil(d) && new Date(`${d}T12:00:00Z`).getUTCDay() % 6 !== 0);
+  // sem a planilha da equipe, o resto da agenda sai assim mesmo
+  const editais = await meusEditais().catch((e) => console.log(`::warning::Avisos: ${e.message}`));
+  const vaiEntrar = participacoes(editais);
+  const agenda = montarAgenda({ disputas, pedidos: pedidos?.pedidos || [], central, processos, participacoes: vaiEntrar }, agora);
+  const vespera = [...deHoje(agenda, hoje, agora), ...daVespera(agenda, hoje, (d) => !diaUtil(d) && new Date(`${d}T12:00:00Z`).getUTCDay() % 6 !== 0)];
   const atrasadas = agenda.filter((e) => e.tipo === 'entrega' && e.atrasado);
   const atas = atasVencendo(processos, central);
   const semanal = args.includes('--semanal') || new Date(`${hoje}T12:00:00Z`).getUTCDay() === 1;
   console.log(
-    `Avisos: ${processos.length} licitações, ${agenda.length} compromissos na agenda, ${vespera.length} para avisar na véspera, ` +
+    `Avisos: ${processos.length} licitações, ${vaiEntrar.length} em que a Ágil vai entrar, ${agenda.length} compromissos na agenda, ` +
+      `${vespera.length} para avisar (hoje e véspera), ` +
       `${atrasadas.length} entregas atrasadas, ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
   );
+  if (soVer) return;
   if (args.includes('--teste')) return enviar(`✅ Teste dos avisos da Licitações Ágil: ${agenda.length} compromissos na agenda.`);
   const v = textoVespera(vespera, atrasadas, hoje);
   if (v) await enviar(v);

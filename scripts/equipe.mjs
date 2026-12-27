@@ -4,7 +4,8 @@
 // (public/prospeccao/<nome>.bin), e o navegador abre com a senha digitada no login do Privado.
 //
 //   node scripts/equipe.mjs publicar
-//       (Actions, com PRIVADO_SENHA) grava public/privado/equipe.json (chave pública) e um .bin por selo
+//       (Actions, com PRIVADO_SENHA) grava public/privado/equipe.json (chave pública) e um .bin por selo; com
+//       MEUS_EDITAIS_SENHA, também o acesso à planilha da equipe (prospeccao/meus-editais.bin)
 //   node scripts/equipe.mjs selar <arquivo.json> <nome> [equipe.json | URL]
 //       (quem prepara os dados) grava dados/privado/<nome>.equipe; não precisa da senha
 //   node scripts/equipe.mjs liberar <código>
@@ -102,6 +103,13 @@ async function publicar() {
   }
   mkdirSync('public/prospeccao', { recursive: true });
   const chaveDaLista = await chaveDoTexto(brutaAes.toString('hex'));
+  // a planilha da equipe (Meus editais) abre com o login do Privado, sem pedir a senha dela
+  const daPlanilha = process.env.MEUS_EDITAIS_SENHA;
+  if (daPlanilha) {
+    const json = Buffer.from(JSON.stringify({ senha: daPlanilha }));
+    writeFileSync('public/prospeccao/meus-editais.bin', await cifrar(gzipSync(json), chaveDaLista));
+    console.log('Chave da equipe: acesso à planilha Meus editais publicado (cifrado com a senha do Privado).');
+  }
   // "pedidos--2026-12-24.equipe", "pedidos--2026-12-25.equipe"...: lotes que viram um pedidos.bin só
   const lotes = new Map();
   // em ordem de criação: "pedidos--2026-12-24" antes de "pedidos--2026-12-24-2" e de "pedidos--2026-12-24-10"

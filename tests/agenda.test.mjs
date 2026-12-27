@@ -1,13 +1,14 @@
 // Agenda da licitação e textos dos avisos do Telegram (dados sintéticos)
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { daVespera, montarAgenda, proximoDiaUtil } from '../src/lib/privado/agenda.js';
+import { daVespera, deHoje, montarAgenda, proximoDiaUtil } from '../src/lib/privado/agenda.js';
 import { atasVencendo, textoAtas, textoVespera } from '../scripts/avisos-licitacoes.mjs';
 
 const agora = new Date('2026-12-18T10:00:00-03:00'); // sexta-feira
 const disputas = [
   {
     chave: 'id:900002',
+    idPortal: '900002',
     orgao: 'Prefeitura Municipal de Vila Teste',
     processo: '82/2026',
     link: 'https://app2.ammlicita.org.br/pesquisa/900002',
@@ -72,6 +73,68 @@ test('agenda: véspera de sexta vai até segunda (o próximo dia útil)', () => 
     daVespera(a, '2026-12-18').map((e) => e.tipo),
     ['disputa', 'prazo'],
   );
+});
+
+test('agenda: a licitação com planilha de custos entra como disputa, e a que o portal também avisou não repete', () => {
+  const vai = (id, edital) => ({ id, etapa: 'participar', edital: { titulo: 'Pregão 18/2026', orgao: 'Prefeitura Municipal de Vila Inventada', ...edital } });
+  const participacoes = [
+    vai('11222333000181-1-000009/2026', {
+      propostasAte: '2026-12-22T09:00',
+      itens: 3,
+      valor: 150,
+      processo: '67/2026',
+      planilha: 'https://planilha/1',
+      linkLocal: 'https://portal/1',
+    }),
+    // a mesma disputa que o portal avisou: pelo ID e, noutro caso, pelo órgão e o processo
+    vai('b', {
+      titulo: 'Pregão 40/2026',
+      orgao: 'Prefeitura Municipal de Vila Teste',
+      propostasAte: '2026-12-19T08:59',
+      idPortal: '900002',
+      planilha: 'https://planilha/2',
+    }),
+    vai('c', { propostasAte: '2026-12-01T09:00' }), // passou há mais de 7 dias
+    vai('d', { propostasAte: null }),
+    vai('e', { titulo: 'Dispensa 5/2026', propostasAte: '2026-12-23' }),
+  ];
+  const a = montarAgenda({ disputas, participacoes }, agora);
+  assert.deepEqual(
+    a.filter((e) => e.tipo === 'disputa').map((e) => [e.titulo, e.data, e.participacao, e.planilha]),
+    [
+      ['Pregão 40/2026', '2026-12-19T09:00:00-03:00', 'b', 'https://planilha/2'],
+      ['Pregão 18/2026', '2026-12-22T09:00:00-03:00', '11222333000181-1-000009/2026', 'https://planilha/1'],
+      ['Dispensa 5/2026', '2026-12-23T12:00:00-03:00', 'e', ''],
+    ],
+  );
+  const [doPortal, nova] = a.filter((e) => e.tipo === 'disputa');
+  assert.equal(doPortal.doPortal, true);
+  assert.deepEqual([nova.detalhe.replace(/\s/g, ' '), nova.processo, nova.link], ['3 itens · referência R$ 150,00', 'processo 67/2026', 'https://portal/1']);
+  const peloProcesso = montarAgenda(
+    { disputas, participacoes: [vai('f', { orgao: 'Município de Vila Teste', processo: '082/2026', propostasAte: '2026-12-19T10:00' })] },
+    agora,
+  );
+  assert.equal(peloProcesso.filter((e) => e.tipo === 'disputa').length, 1);
+  // o portal avisou outro dia: as duas aparecem, para a pessoa conferir
+  assert.equal(
+    montarAgenda({ disputas, participacoes: [vai('g', { idPortal: '900002', propostasAte: '2026-12-20T09:00' })] }, agora).filter((e) => e.tipo === 'disputa')
+      .length,
+    2,
+  );
+});
+
+test('avisos: o que é de hoje também vai, enquanto não passou', () => {
+  const vai = (id, propostasAte) => ({ id, etapa: 'participar', edital: { titulo: id, orgao: 'Prefeitura Municipal de Vila Inventada', propostasAte } });
+  const a = montarAgenda(
+    { disputas, participacoes: [vai('cedo', '2026-12-18T09:00'), vai('tarde', '2026-12-18T14:00'), vai('sem hora', '2026-12-18')] },
+    agora,
+  );
+  const hoje = deHoje(a, '2026-12-18', agora);
+  assert.deepEqual(
+    hoje.map((e) => e.titulo),
+    ['sem hora', 'tarde'],
+  );
+  assert.match(textoVespera(hoje, [], '2026-12-18'), /sex 18\/12\/2026<\/b> \(hoje\)\n• sem hora · [^\n]+\n• 14:00 · tarde/);
 });
 
 test('avisos: texto da véspera e das atas vencendo, com as atas fora do prazo só como "a próxima"', () => {

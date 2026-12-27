@@ -31,13 +31,15 @@ import { avisosDaCentral, conferirEmpenhos, ESTADOS_PREGAO, montarCentral, SITUA
 import { rotuloProcesso } from '../lib/privado/plano.js';
 import { EVENTOS_PORTAL, montarDisputas } from '../lib/privado/portal.js';
 import { montarAgenda } from '../lib/privado/agenda.js';
+import { participacoes } from '../lib/privado/participacoes.js';
+import { atualizarMeuEdital, equipe, ETAPAS, useMeusEditais, useSincronizacao, type Etapa } from '../lib/meusEditais.ts';
 import { distanciaKm } from '../lib/filtrosEditais.js';
 import { consertarAcentos } from '../lib/privado/texto.js';
 import { COMPANY_PROFILE } from '../data/servicesData.ts';
 import { REPRESENTANTE } from '../data/representante.ts';
 import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
-import { Cadeado, useClientesCifrados, type EstadoCofre } from './prospeccaoUi.tsx';
+import { Cadeado, useClientesCifrados, useEquipeDoLogin, type EstadoCofre } from './prospeccaoUi.tsx';
 import RelatoriosLicitacoes from './RelatoriosLicitacoes.tsx';
 import { ComprasDoPedido, FonteDasPesquisas, JaPesquisei, LinkSalvo, usePesquisas, type LinhaCompra, type PesquisasDaAgil } from './OndeComprar.tsx';
 import type { Pesquisa } from '../lib/privado/cotacao.ts';
@@ -619,12 +621,19 @@ function comparar(a: string | number | null | undefined, b: string | number | nu
 }
 
 type Aba = 'painel' | 'agenda' | 'disputa' | 'lance' | 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'relatorios' | 'pasta';
+/** /privado/#agenda abre na Agenda; #licitacoes-agil, no Painel */
+const abaDoEndereco = (): Aba => (window.location.hash === '#agenda' ? 'agenda' : 'painel');
 
 export default function LicitacoesAgil() {
   const [leitura, setLeitura] = useState<Leitura | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
-  const [aba, setAba] = useState<Aba>('painel');
+  const [aba, setAba] = useState<Aba>(abaDoEndereco);
+  useEffect(() => {
+    const aoMudar = () => setAba(abaDoEndereco());
+    window.addEventListener('hashchange', aoMudar);
+    return () => window.removeEventListener('hashchange', aoMudar);
+  }, []);
   const [processoItens, setProcessoItens] = useState('');
   const [verReler, setVerReler] = useState(false);
   const [pedidoAberto, setPedidoAberto] = useState('');
@@ -726,11 +735,21 @@ export default function LicitacoesAgil() {
   // reequilíbrio só com custo digitado: o pesquisado é o preço de antes da licitação, não prova aumento
   const reequilibrio = useMemo(() => itensParaReequilibrio(processos, central, digitados), [processos, central, digitados]);
   const pedidosAbertos = resolver.abertos.length;
+  // as licitações em que a Ágil vai entrar (planilha de custos criada, ou marcadas em Meus editais)
+  useEquipeDoLogin();
+  const meus = useMeusEditais();
   const agenda = useMemo(
-    () => montarAgenda({ disputas, pedidos: pedidos.filter((pd) => !notaProvavelDe(pd, provaveis)), central, processos }) as ItemAgenda[],
-    [disputas, pedidos, provaveis, central, processos],
+    () =>
+      montarAgenda({
+        disputas,
+        pedidos: pedidos.filter((pd) => !notaProvavelDe(pd, provaveis)),
+        central,
+        processos,
+        participacoes: participacoes(meus),
+      }) as ItemAgenda[],
+    [disputas, pedidos, provaveis, central, processos, meus],
   );
-  const agendaSemana = agenda.filter((e) => e.atrasado || new Date(e.data).getTime() - Date.now() < 7 * 864e5).length;
+  const agendaSemana = agenda.filter((e) => e.atrasado || (e.dia >= hojeBrasilia() && new Date(e.data).getTime() - Date.now() < 7 * 864e5)).length;
   const urgentes = avisosVisiveis.filter((a) => a.nivel === 'alto').length;
   const prazosAbertos = disputas.filter((d) => d.situacao === 'prazo').length;
   const disputasAtivas = disputas.filter((d) => d.situacao === 'prazo' || d.situacao === 'sessao' || d.situacao === 'andamento').length;
@@ -881,6 +900,7 @@ export default function LicitacoesAgil() {
                 resumo={resumo}
                 reequilibrio={reequilibrio}
                 disputas={disputas}
+                proximas={agenda.filter((e) => e.participacao && e.dia >= hojeBrasilia())}
                 resolver={resolver}
                 listas={listas}
                 central={central}
@@ -2492,6 +2512,7 @@ function Painel({
   resumo,
   reequilibrio,
   disputas,
+  proximas,
   resolver,
   listas,
   central,
@@ -2504,6 +2525,8 @@ function Painel({
   resumo: ResumoPainel;
   reequilibrio: Reequilibrio[];
   disputas: Disputa[];
+  /** as disputas em que a Ágil vai entrar, da mais próxima para a mais distante */
+  proximas: ItemAgenda[];
   resolver: AResolverDados;
   listas: Listas;
   central: Central | null;
@@ -2571,6 +2594,33 @@ function Painel({
           </button>
         ))}
       </div>
+
+      {proximas.length > 0 && (
+        <div className={cartao}>
+          <h2 className="text-xl font-bold font-display text-[#0F2053]">Próximas disputas</h2>
+          <ul className="mt-2 divide-y divide-slate-100">
+            {proximas.slice(0, 5).map((e) => (
+              <li key={e.chave} className="py-2.5 flex flex-wrap items-start justify-between gap-3">
+                <span className="min-w-[16rem] flex-1 text-[15px]">
+                  <strong className="text-[#0F2053]">
+                    {diaDaAgenda(e.dia)}
+                    {horaDaAgenda(e) && ` às ${horaDaAgenda(e)}`}
+                  </strong>{' '}
+                  · {e.titulo} · {e.orgao}
+                </span>
+                {e.planilha && (
+                  <a href={e.planilha} target="_blank" rel="noopener noreferrer" className="text-sm font-bold text-[#0369B3] underline">
+                    Abrir a planilha
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => irPara('agenda')} className="mt-2 text-sm font-bold text-[#0369B3] underline cursor-pointer">
+            Ver a agenda{proximas.length > 5 ? ` (mais ${proximas.length - 5})` : ''}
+          </button>
+        </div>
+      )}
 
       {listas.alertas.estado === 'ok' && (prazos.length > 0 || marcadas.length > 0 || novidades.length > 0) && (
         <div className={cartao}>
@@ -2692,6 +2742,12 @@ interface ItemAgenda {
   chave: string;
   link: string;
   atrasado: boolean;
+  /** licitação em que a Ágil vai entrar: o id em Meus editais, a etapa e o link da planilha de custos */
+  participacao?: string;
+  etapa?: string;
+  planilha?: string;
+  /** o portal também avisou esta disputa por e-mail */
+  doPortal?: boolean;
 }
 const TIPO_AGENDA: Record<ItemAgenda['tipo'], [string, string]> = {
   prazo: ['Prazo no portal', 'bg-red-100 text-red-800'],
@@ -2701,6 +2757,14 @@ const TIPO_AGENDA: Record<ItemAgenda['tipo'], [string, string]> = {
 };
 const DIAS_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 const hojeBrasilia = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const amanhaBrasilia = () => new Date(Date.parse(`${hojeBrasilia()}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
+/** "Hoje", "Amanhã" ou "quarta, 30/12/2026" */
+const diaDaAgenda = (d: string) =>
+  d === hojeBrasilia() ? 'Hoje' : d === amanhaBrasilia() ? 'Amanhã' : `${DIAS_SEMANA[new Date(`${d}T12:00:00Z`).getUTCDay()]}, ${dataBR(d)}`;
+/** Sem hora marcada, '' */
+const horaDaAgenda = (e: ItemAgenda) =>
+  /T12:00:00-03:00$/.test(e.data) ? '' : new Date(e.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+const onde = (link: string) => (/pncp\.gov\.br/.test(link) ? 'Abrir no PNCP' : 'Abrir no portal');
 
 function Agenda({
   agenda,
@@ -2714,8 +2778,17 @@ function Agenda({
   irPara: (a: Aba) => void;
 }) {
   const [tipo, setTipo] = useState<'' | ItemAgenda['tipo']>('');
+  // a última que saiu da agenda por ter mudado de etapa (dá para desfazer)
+  const [saiu, setSaiu] = useState<{ id: string; titulo: string; antes: Etapa; agora: Etapa } | null>(null);
+  useSincronizacao();
   const hoje = hojeBrasilia();
-  const amanha = new Date(Date.parse(`${hoje}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
+  const amanha = amanhaBrasilia();
+  const mudarEtapa = (e: ItemAgenda, etapa: Etapa) => {
+    atualizarMeuEdital(e.participacao!, { etapa });
+    setSaiu(
+      etapa === 'participar' || etapa === 'enviada' ? null : { id: e.participacao!, titulo: `${e.titulo}, ${e.orgao}`, antes: e.etapa as Etapa, agora: etapa },
+    );
+  };
   const lista = agenda.filter((e) => !tipo || e.tipo === tipo);
   const grupos = new Map<string, ItemAgenda[]>();
   for (const e of lista) {
@@ -2724,24 +2797,40 @@ function Agenda({
     if (k === 'passou') continue;
     grupos.set(k, [...(grupos.get(k) || []), e]);
   }
-  const titulo = (k: string) =>
-    k === 'atrasado'
-      ? 'Entrega atrasada'
-      : k === 'encerrado'
-        ? 'Prazo encerrado nos últimos 7 dias'
-        : k === hoje
-          ? 'Hoje'
-          : k === amanha
-            ? 'Amanhã'
-            : `${DIAS_SEMANA[new Date(`${k}T12:00:00Z`).getUTCDay()]}, ${dataBR(k)}`;
+  const titulo = (k: string) => (k === 'atrasado' ? 'Entrega atrasada' : k === 'encerrado' ? 'Prazo encerrado nos últimos 7 dias' : diaDaAgenda(k));
   return (
     <section aria-label="Agenda" className="space-y-4">
       <div className={cartao}>
         <h2 className="text-xl font-bold font-display text-[#0F2053]">Agenda das licitações</h2>
         <p className="mt-1 text-[15px] text-slate-600">
-          Tudo que tem data: prazos e disputas que os portais avisam por e-mail, entregas dos pedidos sem nota e atas que vencem com saldo. Nos dias úteis, de
-          manhã, chega no Telegram o que é de amanhã (na sexta, até segunda) e, na segunda-feira, as atas que vencem em até 60 dias com saldo.
+          Tudo que tem data: as disputas das{' '}
+          <a href={`${ROUTES.privado}#planilha-de-custos`} className="font-bold text-[#0369B3] underline">
+            planilhas de custo
+          </a>{' '}
+          que você criou, os prazos e disputas que os portais avisam por e-mail, as entregas dos pedidos sem nota e as atas que vencem com saldo. Nos dias
+          úteis, de manhã, chega no Telegram o que é de hoje e de amanhã (na sexta, até segunda) e, na segunda-feira, as atas que vencem em até 60 dias com
+          saldo.
         </p>
+        {!equipe() && agenda.some((e) => e.participacao) && (
+          <p className="mt-2 text-sm text-amber-900">
+            As disputas das planilhas estão só neste navegador: a planilha da equipe não respondeu. Elas vão para o Telegram quando ela voltar.
+          </p>
+        )}
+        {saiu && (
+          <p role="status" className="mt-2 text-[15px] text-slate-700">
+            {saiu.titulo}: saiu da agenda ({ETAPAS.find((x) => x.id === saiu.agora)?.nome}).{' '}
+            <button
+              type="button"
+              onClick={() => {
+                atualizarMeuEdital(saiu.id, { etapa: saiu.antes });
+                setSaiu(null);
+              }}
+              className="font-bold text-[#0369B3] underline cursor-pointer"
+            >
+              Desfazer
+            </button>
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo de compromisso">
         {[['', 'Tudo'] as const, ...Object.entries(TIPO_AGENDA).map(([k, [n]]) => [k, n] as const)].map(([k, rotulo]) => (
@@ -2768,7 +2857,7 @@ function Agenda({
             <ul className="mt-2 divide-y divide-slate-100">
               {itens.map((e) => {
                 const [rotulo, cor] = TIPO_AGENDA[e.tipo];
-                const h = /T12:00:00-03:00$/.test(e.data) ? '' : new Date(e.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                const h = horaDaAgenda(e);
                 return (
                   <li key={`${e.tipo}|${e.data}|${e.chave}|${e.titulo}`} className="py-2.5 flex flex-wrap items-start justify-between gap-3">
                     <span className="min-w-[16rem] flex-1">
@@ -2785,7 +2874,12 @@ function Agenda({
                         {e.detalhe ? ` · ${e.detalhe}` : ''}
                       </span>
                     </span>
-                    <span className="flex gap-3 text-sm">
+                    <span className="flex flex-wrap items-center gap-3 text-sm">
+                      {e.planilha && (
+                        <a href={e.planilha} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
+                          Abrir a planilha
+                        </a>
+                      )}
                       {e.tipo === 'entrega' && (
                         <button type="button" onClick={() => verPedido(e.chave)} className="font-bold text-[#0369B3] underline cursor-pointer">
                           Ver o pedido
@@ -2800,13 +2894,31 @@ function Agenda({
                         <>
                           {e.link && (
                             <a href={e.link} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
-                              Abrir
+                              {e.participacao ? onde(e.link) : 'Abrir'}
                             </a>
                           )}
-                          <button type="button" onClick={() => irPara('disputa')} className="font-bold text-[#0369B3] underline cursor-pointer">
-                            Ver a disputa
-                          </button>
+                          {(!e.participacao || e.doPortal) && (
+                            <button type="button" onClick={() => irPara('disputa')} className="font-bold text-[#0369B3] underline cursor-pointer">
+                              Ver a disputa
+                            </button>
+                          )}
                         </>
+                      )}
+                      {e.participacao && (
+                        <label>
+                          <span className="sr-only">Etapa de {e.titulo}</span>
+                          <select
+                            value={e.etapa}
+                            onChange={(ev) => mudarEtapa(e, ev.target.value as Etapa)}
+                            className="px-3 py-1.5 rounded-full border border-slate-300 bg-white font-semibold text-slate-700 cursor-pointer"
+                          >
+                            {ETAPAS.filter((x) => x.id !== 'interesse' && x.id !== 'analisando').map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.nome}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
                       )}
                     </span>
                   </li>

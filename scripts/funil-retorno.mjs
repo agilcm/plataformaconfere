@@ -5,32 +5,22 @@
 //   TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID   os mesmos do alerta de editais (PROSPECCAO_TELEGRAM_CHAT_ID para outra conversa)
 //   MEUS_EDITAIS_SENHA                      a senha da equipe (SENHA) definida no Apps Script da planilha de Meus editais
 //   PRIVADO_SENHA                           a senha do Privado: abre a lista cifrada de Possíveis clientes (sem ela, vai só o funil)
-// O endereço da planilha é o de src/data/privadoConfig.ts (ou MEUS_EDITAIS_URL, se quiser outro).
 // `--teste` manda a mensagem mesmo sem nada para hoje.
-import { MEUS_EDITAIS_URL } from '../src/data/privadoConfig.ts';
 import zlib from 'node:zlib';
 import { chaveDaSenha, decifrar } from '../src/lib/cofre.js';
 import { mensagemRetornos, quentesSemContato, retornosDoFunil } from '../src/lib/funilAviso.js';
+import { meusEditais } from './meus-editais.mjs';
 import { telegram } from './telegram.mjs';
 
 const SITE = 'https://www.agilcm.com.br';
 const teste = process.argv.includes('--teste');
 const hoje = process.env.FUNIL_HOJE || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 
-const url = (process.env.MEUS_EDITAIS_URL || MEUS_EDITAIS_URL || '').trim();
-const senha = process.env.MEUS_EDITAIS_SENHA || '';
-if (!senha) {
+const editais = await meusEditais();
+if (!editais) {
   console.log('::warning::Lembrete da prospecção desligado: falta o segredo MEUS_EDITAIS_SENHA (a senha da planilha da equipe) no GitHub.');
   process.exit(0);
 }
-if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) throw new Error('O endereço da planilha da equipe não é um /exec do Apps Script');
-
-const r = await fetch(`${url}?senha=${encodeURIComponent(senha)}`, { redirect: 'follow' });
-const j = await r.json().catch(() => null);
-if (!j?.ok)
-  throw new Error(
-    j?.erro === 'senha' ? 'A planilha da equipe recusou a senha (MEUS_EDITAIS_SENHA)' : `A planilha da equipe não respondeu como esperado (${r.status})`,
-  );
 
 // a lista Possíveis clientes do site vai cifrada com a senha do Privado
 let clientes = null;
@@ -46,7 +36,7 @@ try {
   console.log(`Lista Possíveis clientes não aberta (${e.message}): vai só o funil.`);
 }
 
-const retornos = retornosDoFunil(j.editais, hoje);
+const retornos = retornosDoFunil(editais, hoje);
 const quentes = quentesSemContato(clientes, retornos.noFunil, hoje);
 const texto = mensagemRetornos(retornos, quentes, { hoje, site: `${SITE}/privado/#possiveis-clientes` });
 console.log(

@@ -1,11 +1,12 @@
 name: Avisos das licitações
-run-name: Avisos das licitações${{ inputs.teste && ' (teste)' || '' }}
+run-name: Avisos das licitações${{ (inputs.teste || inputs.so_ver) && ' (teste)' || '' }}
 
-# Licitações Ágil pelo Telegram (scripts/avisos-licitacoes.mjs): todo dia útil, de manhã, a agenda da véspera (disputa
-# marcada, prazo do portal, entrega de pedido, ata que vence); na segunda-feira, também as atas que vencem em até 60
-# dias com saldo a pedir. Lê do site as listas cifradas com a senha das listas. Quem chama é o Relógio dos avisos
-# (relogio.yml), uma vez por dia e de novo se falhar.
-# Segredos: PRIVADO_SENHA, TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID (os mesmos dos outros avisos).
+# Licitações Ágil pelo Telegram (scripts/avisos-licitacoes.mjs): todo dia útil, de manhã, as disputas e os prazos de hoje e a
+# agenda da véspera (disputa, prazo do portal, entrega de pedido, ata que vence); na segunda-feira, também as atas que vencem
+# em até 60 dias com saldo a pedir. Lê do site as listas cifradas com a senha das listas e, da planilha da equipe (Meus
+# editais), as licitações em que a Ágil vai entrar. Quem chama é o Relógio dos avisos (relogio.yml), uma vez por dia e de novo
+# se falhar.
+# Segredos: PRIVADO_SENHA, MEUS_EDITAIS_SENHA, TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID (os mesmos dos outros avisos).
 on:
   workflow_dispatch:
     inputs:
@@ -15,6 +16,10 @@ on:
         default: false
       teste:
         description: 'Só mandar uma mensagem de teste no Telegram'
+        type: boolean
+        default: false
+      so_ver:
+        description: 'Montar tudo e não mandar nada (as quantidades ficam no log)'
         type: boolean
         default: false
 
@@ -35,8 +40,9 @@ jobs:
         with:
           node-version: 24
       - name: Montar e mandar os avisos
-        run: node scripts/avisos-licitacoes.mjs ${{ inputs.semanal && '--semanal' || '' }} ${{ inputs.teste && '--teste' || '' }}
+        run: node scripts/avisos-licitacoes.mjs ${{ inputs.semanal && '--semanal' || '' }} ${{ inputs.teste && '--teste' || '' }} ${{ inputs.so_ver && '--so-ver' || '' }}
         env:
           PRIVADO_SENHA: ${{ secrets.PRIVADO_SENHA }}
+          MEUS_EDITAIS_SENHA: ${{ secrets.MEUS_EDITAIS_SENHA }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

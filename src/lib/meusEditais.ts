@@ -42,6 +42,11 @@ export interface MeuEdital {
     linkOrigem?: string | null;
     local?: string;
     linkLocal?: string | null;
+    // da planilha de custos (src/lib/privado/participacoes.js)
+    planilha?: string;
+    itens?: number;
+    processo?: string;
+    idPortal?: string;
   };
   etapa: Etapa | EtapaFunil;
   nota: string;
@@ -215,6 +220,35 @@ export function alternarMeuEdital(e: any) {
   gravar(atual, removidos);
 }
 
+/**
+ * A planilha de custos foi criada: a licitação entra na lista em "Vamos participar" (se já passou disso, a etapa fica), com a
+ * data da disputa e o link da planilha. Mudou de data ou apareceu no PNCP depois: é a mesma linha.
+ * @param e  o que editalDaPlanilha devolve (src/lib/privado/participacoes.js)
+ */
+export function guardarParticipacao({ provisorio, ...e }: MeuEdital['edital'] & { provisorio: string }) {
+  const atual = { ...ler() };
+  const removidos = lerRemovidos();
+  const agora = new Date().toISOString();
+  const antes: MeuEdital | undefined = atual[e.id] ?? atual[provisorio];
+  if (e.id !== provisorio && atual[provisorio]) {
+    removidos[provisorio] = { ...atual[provisorio], atualizadoEm: agora };
+    delete atual[provisorio];
+  }
+  delete removidos[e.id];
+  const nova: MeuEdital = { edital: e, etapa: 'participar', nota: '', por: equipe()?.nome || '', salvoEm: agora, atualizadoEm: agora };
+  // o que veio vazio não apaga o que já se sabia
+  const sabido = Object.fromEntries(Object.entries(e).filter(([, v]) => v !== '' && v != null));
+  atual[e.id] = antes
+    ? {
+        ...antes,
+        edital: { ...antes.edital, ...sabido },
+        etapa: ['interesse', 'analisando', 'desistimos'].includes(antes.etapa) ? 'participar' : antes.etapa,
+        atualizadoEm: agora,
+      }
+    : nova;
+  gravar(atual, removidos);
+}
+
 export function atualizarMeuEdital(id: string, p: Partial<Pick<MeuEdital, 'etapa' | 'nota'>>) {
   const atual = ler();
   if (!atual[id]) return;
@@ -267,8 +301,16 @@ export interface Sincronizacao {
   erro?: string;
 }
 
+/** A conexão que veio com o login do Privado vale só na aba e some no Sair (src/lib/privado/auth.ts) */
+function equipeDoLogin(): Equipe | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(CHAVE_EQUIPE) || 'null');
+  } catch {
+    return null;
+  }
+}
 export const equipe = (): Equipe | null => {
-  const e = lerJson<Equipe | null>(CHAVE_EQUIPE, null);
+  const e = lerJson<Equipe | null>(CHAVE_EQUIPE, null) ?? equipeDoLogin();
   const url = e?.url || MEUS_EDITAIS_URL;
   return e?.senha && url ? { ...e, url } : null;
 };
@@ -393,13 +435,18 @@ function iniciarSincronizacao() {
   setInterval(talvez, 60_000);
 }
 
-/** Liga este navegador à planilha da equipe (testa a senha antes) e envia o que já estava salvo aqui */
-export async function conectarEquipe(dados: Equipe): Promise<void> {
+/**
+ * Liga este navegador à planilha da equipe (testa a senha antes) e envia o que já estava salvo aqui.
+ * @param peloLogin  a senha veio com o login do Privado: vale só nesta aba
+ */
+export async function conectarEquipe(dados: Equipe, peloLogin = false): Promise<void> {
   const e = { url: (dados.url || MEUS_EDITAIS_URL).trim(), senha: dados.senha, nome: dados.nome.trim() };
   if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(e.url))
     throw new Error('O endereço precisa ser o do App da Web do Apps Script (https://script.google.com/macros/s/…/exec).');
   await chamar(e, []);
-  gravarJson(CHAVE_EQUIPE, { ...e, url: e.url === MEUS_EDITAIS_URL ? '' : e.url });
+  const guardar = { ...e, url: e.url === MEUS_EDITAIS_URL ? '' : e.url };
+  if (peloLogin) sessionStorage.setItem(CHAVE_EQUIPE, JSON.stringify(guardar));
+  else gravarJson(CHAVE_EQUIPE, guardar);
   // o que este navegador já tinha ganha o nome de quem salvou
   const atual = ler();
   if (e.nome) gravar(Object.fromEntries(Object.entries(atual).map(([id, m]) => [id, m.por ? m : { ...m, por: e.nome }])), undefined, false);
@@ -412,6 +459,7 @@ export async function conectarEquipe(dados: Equipe): Promise<void> {
 export function desconectarEquipe() {
   try {
     localStorage.removeItem(CHAVE_EQUIPE);
+    sessionStorage.removeItem(CHAVE_EQUIPE);
   } catch {
     /* sem armazenamento */
   }

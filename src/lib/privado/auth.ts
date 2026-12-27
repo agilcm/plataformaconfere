@@ -186,6 +186,8 @@ export function sair() {
     sessionStorage.removeItem(CHAVE);
     sessionStorage.removeItem(CHAVE_PROSPECCAO);
     sessionStorage.removeItem(CHAVE_LOGIN);
+    // a planilha da equipe (Meus editais), ligada pelo login
+    sessionStorage.removeItem('agilcm:meus-editais:equipe');
   } catch {
     /* nada a limpar */
   }

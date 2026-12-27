@@ -1,6 +1,6 @@
 // /privado/: a entrada da área da equipe. Um login só (components/AreaPrivada.tsx) e a escolha da área:
 //   (sem #)               a escolha da área
-//   #licitacoes-agil      Licitações Ágil: a central das licitações ganhas (LicitacoesAgil.tsx)
+//   #licitacoes-agil      Licitações Ágil: a central das licitações ganhas (LicitacoesAgil.tsx); #agenda abre direto na Agenda
 //   #planilha-de-custos   Planilha de custos: termo de referência → planilha de custos do pregão (PlanilhaCustosArea.tsx)
 //   #possiveis-clientes   Possíveis clientes: mercados da Zona da Mata no Lucro Presumido ou Real e empresas que disputam licitações
 // DocPref (/docpref/) e Consulta CNPJ (/consulta-cnpj/) ficam nos próprios endereços, atrás do mesmo login.
@@ -13,7 +13,12 @@ import PlanilhaCustosArea from './PlanilhaCustosArea.tsx';
 import PossiveisClientes from './PossiveisClientesArea.tsx';
 
 type Vista = 'inicio' | 'licitacoes' | 'custos' | 'clientes';
-const ENDERECOS: Record<string, Vista> = { '#licitacoes-agil': 'licitacoes', '#planilha-de-custos': 'custos', '#possiveis-clientes': 'clientes' };
+const ENDERECOS: Record<string, Vista> = {
+  '#licitacoes-agil': 'licitacoes',
+  '#agenda': 'licitacoes',
+  '#planilha-de-custos': 'custos',
+  '#possiveis-clientes': 'clientes',
+};
 const vistaDoEndereco = (): Vista => ENDERECOS[window.location.hash] || 'inicio';
 
 export default function PrivadoPage() {

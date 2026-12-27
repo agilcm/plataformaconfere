@@ -11,6 +11,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { ContaGoogle, useLoginGoogle } from '../components/ContaGoogle.tsx';
 import { Container, Icon } from '../components/ui.tsx';
 import { PASTA_COTACOES_NOME, PASTA_PLANILHAS_ID } from '../data/privadoConfig.ts';
+import { guardarParticipacao } from '../lib/meusEditais.ts';
 import { ROUTES } from '../lib/routes.ts';
 import type { Pesquisa } from '../lib/privado/cotacao.ts';
 import { conectado, enviarComoPlanilhaGoogle, pastaFilha, type ErroDrive } from '../lib/privado/drive.ts';
@@ -28,10 +29,13 @@ import {
   resolverPendente,
 } from '../lib/privado/montagem.js';
 import { buscaDoProduto, contaDaCompra, indexarPesquisas, lojaDoLink, pesquisaDoItem, quandoPesquisou } from '../lib/privado/ondeComprar.js';
+import { editalDaPlanilha } from '../lib/privado/participacoes.js';
 import { criarPlanilhaCustos, nomePlanilha } from '../lib/privado/planilhaCustos.js';
 import { dataBR } from '../lib/privado/relatorios.js';
 import { avisosDosItens, numBr } from '../lib/privado/termoItens.js';
+import { semDisputa } from '../lib/privado/dadosPregao.js';
 import { usePesquisas } from './OndeComprar.tsx';
+import { useEquipeDoLogin } from './prospeccaoUi.tsx';
 import { Arquivos, DadosDoPregao, card, moeda, primario, secundario, usePncp, type Linha, type Trabalho } from './PlanilhaCustosDados.tsx';
 
 type Filtro = 'todos' | 'falta' | 'pesquisado' | 'parecido' | 'lucro' | 'semqtd';
@@ -58,6 +62,31 @@ const comPesquisas = (lista: Linha[], indice: any[]): Linha[] =>
     const r = pesquisaDoItem(it.descricao, indice, it.unidade) as { usar: Pesquisa | null; igual: boolean; parecidas: Pesquisa[] };
     return { ...it, base: r.usar, igual: r.igual, parecidas: r.parecidas };
   });
+
+/** A disputa vai para a agenda? Credenciamento não tem dia de disputa; data que já passou não é "próxima". */
+function situacaoNaAgenda(dados: Trabalho['dados']): 'entra' | 'falta' | 'passou' | '' {
+  if (semDisputa(dados.modalidade)) return '';
+  if (!/^20\d{2}-/.test(dados.data)) return 'falta';
+  return dados.data < new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10) ? 'passou' : 'entra';
+}
+/** O que aconteceu com a agenda, para a pessoa saber */
+function NaAgenda({ dados }: { dados: Trabalho['dados'] }) {
+  const situacao = situacaoNaAgenda(dados);
+  const dia = `${dataBR(dados.data)}${dados.hora ? ` às ${dados.hora}` : ''}`;
+  if (situacao === 'entra')
+    return (
+      <>
+        A disputa de <strong>{dia}</strong> está na{' '}
+        <a href={`${ROUTES.privado}#agenda`} className="font-bold underline">
+          Agenda
+        </a>
+        . Nos dias úteis, o Telegram avisa de manhã, na véspera e no dia.
+      </>
+    );
+  if (situacao === 'falta') return <>Falta a data da disputa: preencha no passo 2 e ela entra na Agenda sozinha.</>;
+  if (situacao === 'passou') return <>A disputa foi em {dia}: por já ter passado, não entrou na Agenda.</>;
+  return null;
+}
 
 /** Trabalho guardado na aba (volta quando a pessoa abre outra área e retorna). */
 function guardado(): Trabalho {
@@ -88,6 +117,8 @@ export default function PlanilhaCustosArea() {
   agora.current = { pesquisas, temPesquisas };
   const [aviso, setAviso] = useState('');
   const [filtro, setFiltro] = useState<Filtro>('todos');
+  /** baixou em Excel este pregão: mostra o que foi para a agenda */
+  const [excel, setExcel] = useState(false);
 
   const nomeSugerido = nomePlanilha(dados);
   const nome = (nomeLivre ?? nomeSugerido).trim();
@@ -138,6 +169,22 @@ export default function PlanilhaCustosArea() {
     window.addEventListener('beforeunload', avisar);
     return () => window.removeEventListener('beforeunload', avisar);
   }, [itens.length, criado]);
+
+  // a disputa entra na agenda (Licitações Ágil e Telegram) quando a planilha é criada. Preencheu ou mudou a data depois, ou o
+  // PNCP achou a licitação: a agenda acompanha. `criado.agenda` diz o que já foi para lá, para não repetir ao voltar à tela.
+  useEquipeDoLogin();
+  const naAgenda = situacaoNaAgenda(dados);
+  const paraAgenda = criado && naAgenda === 'entra' ? editalDaPlanilha(trab, criado.link) : null;
+  const marca = paraAgenda ? [paraAgenda.id, paraAgenda.propostasAte, paraAgenda.planilha].join('|') : '';
+  useEffect(() => {
+    if (!marca || marca === criado?.agenda) return;
+    // espera a pessoa terminar de digitar a data
+    const t = setTimeout(() => {
+      guardarParticipacao(paraAgenda);
+      setTrab((x) => (x.criado ? { ...x, criado: { ...x.criado, agenda: marca } } : x));
+    }, 700);
+    return () => clearTimeout(t);
+  }, [marca, criado?.agenda]);
 
   // a lista do que já foi pesquisado abriu, ou mudou (leu o Drive): procura de novo nos itens que a pessoa não decidiu
   useEffect(() => {
@@ -221,6 +268,7 @@ export default function PlanilhaCustosArea() {
     leitura.current++;
     setLendo('');
     setTrab(NOVO);
+    setExcel(false);
     pncp.parar();
     setErro('');
     setErroArquivo('');
@@ -306,6 +354,8 @@ export default function PlanilhaCustosArea() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
+    if (naAgenda === 'entra') guardarParticipacao(editalDaPlanilha({ ...trab, itens: lista }));
+    setExcel(true);
   };
 
   const criarGoogle = async () => {
@@ -650,6 +700,12 @@ export default function PlanilhaCustosArea() {
                   Baixar em Excel
                 </button>
               </div>
+              {excel && situacaoNaAgenda(dados) && (
+                <p role="status" className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-[15px]">
+                  <Icon name="calendar" className="inline w-5 h-5 -mt-0.5 mr-1" />
+                  <NaAgenda dados={dados} />
+                </p>
+              )}
               <p className="mt-2 text-sm text-slate-600">
                 <ContaGoogle google={google} desligado={!!ocupado} />
                 {google.conta && ' · se uma janelinha do Google abrir, deixe: ela fecha sozinha.'}
@@ -661,6 +717,12 @@ export default function PlanilhaCustosArea() {
                 <Icon name="check" className="inline w-5 h-5 -mt-0.5 mr-1" />
                 Planilha criada: {criado.nome}
               </p>
+              {situacaoNaAgenda(dados) && (
+                <p className="mt-1 text-[15px]">
+                  <Icon name="calendar" className="inline w-5 h-5 -mt-0.5 mr-1" />
+                  <NaAgenda dados={dados} />
+                </p>
+              )}
               <ol className="mt-3 space-y-2 text-[15px] list-decimal pl-5">
                 <li>
                   <a href={criado.link} target="_blank" rel="noopener noreferrer" className="font-bold underline">
@@ -931,6 +993,17 @@ function Duvidas() {
       <>
         No Google Drive, em PLANILHAS PARA LICITAÇÕES › {PASTA_COTACOES_NOME}, com o nome “Pregão 18-2026 - Cidade” (ou Dispensa, Credenciamento, conforme o
         edital). Se preferir, “Baixar em Excel” salva no computador do mesmo jeito.
+      </>,
+    ],
+    [
+      'A disputa vai para a agenda?',
+      <>
+        Vai sozinha, quando você cria a planilha: com a data, o link da planilha e o do portal, em{' '}
+        <a href={`${ROUTES.privado}#agenda`} className="font-bold underline">
+          Licitações Ágil › Agenda
+        </a>
+        . Nos dias úteis, o Telegram avisa de manhã, na véspera e no dia. Se a licitação está no PNCP, o site também acompanha por lá, algumas vezes por dia:
+        nova data, suspensão, documento novo e resultado. Desistiu? Mude a etapa na própria agenda. O chat do pregoeiro só aparece no portal.
       </>,
     ],
     [

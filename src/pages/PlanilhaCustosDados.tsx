@@ -66,7 +66,8 @@ export interface Trabalho {
   recusadas: string[];
   total: null | { bate: boolean; declarado: number; soma: number; fonte?: 'pncp' };
   nomeLivre: string | null;
-  criado: { nome: string; link: string } | null;
+  /** a planilha criada; `agenda` é o que já foi para a agenda das licitações */
+  criado: { nome: string; link: string; agenda?: string } | null;
 }
 type Mudar = (f: (t: Trabalho) => Trabalho) => void;
 

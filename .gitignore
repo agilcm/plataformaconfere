@@ -9,6 +9,7 @@ coverage/
 dist-ssr/
 public/privado/
 privado-cache.json
+monitor-estado.bin
 docpref-cache.json
 public/docpref/leitura.json
 clientes-cache.json
