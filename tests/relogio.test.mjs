@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { AVISOS, conferirAviso, conferirSite, emBrasilia, jaFalhouHoje } from '../scripts/relogio.mjs';
+import { AVISOS, conferirAviso, conferirIntervalo, DE_TEMPOS_EM_TEMPOS, emBrasilia, jaFalhouHoje } from '../scripts/relogio.mjs';
 import { emPartes, mandar, semSom } from '../scripts/telegram.mjs';
 
 const DIARIO = { arquivo: 'alerta-diario.yml' };
@@ -60,10 +60,14 @@ test('relógio: o que falhou é tentado de novo, com espera e no máximo 3 vezes
   assert.equal(roda(DIARIO, [exec('2026-12-28T08:00'), f('07:20')], em('2026-12-28T11:00')), false, 'falhou e depois saiu');
 });
 
-test('relógio: pede a publicação do site só quando a última tem mais de 3 horas', () => {
-  assert.equal(conferirSite([exec('2026-12-28T06:00')], em('2026-12-28T08:59')).rodar, false);
-  assert.equal(conferirSite([exec('2026-12-28T06:00')], em('2026-12-28T09:00')).rodar, true);
-  assert.equal(conferirSite([exec('2026-12-28T08:50', null), exec('2026-12-28T02:00')], em('2026-12-28T09:00')).rodar, false, 'já tem uma rodando');
+test('relógio: a publicação do site de 3 em 3 horas e o monitor dos pregões de hora em hora', () => {
+  const [monitor, site] = ['monitor-pregoes.yml', 'pages.yml'].map((a) => DE_TEMPOS_EM_TEMPOS.find((x) => x.arquivo === a));
+  assert.equal(conferirIntervalo(site, [exec('2026-12-28T06:00')], em('2026-12-28T08:59')).rodar, false);
+  assert.deepEqual(conferirIntervalo(site, [exec('2026-12-28T06:00')], em('2026-12-28T09:00')), { rodar: true, porque: 'a última execução tem mais de 3 horas' });
+  assert.equal(conferirIntervalo(site, [exec('2026-12-28T08:50', null), exec('2026-12-28T02:00')], em('2026-12-28T09:00')).rodar, false, 'já tem uma rodando');
+  assert.deepEqual(conferirIntervalo(monitor, [exec('2026-12-28T08:30')], em('2026-12-28T09:00')), { rodar: false, porque: 'rodou há menos de 1 hora' });
+  assert.equal(conferirIntervalo(monitor, [exec('2026-12-28T08:00')], em('2026-12-28T09:00')).rodar, true);
+  assert.equal(conferirIntervalo(monitor, [], em('2026-12-28T09:00')).rodar, true);
 });
 
 test('relógio: os workflows que ele chama e os que o chamam existem com esses nomes', () => {
@@ -80,6 +84,11 @@ test('relógio: os workflows que ele chama e os que o chamam existem com esses n
     assert.match(y, /workflow_dispatch:/, `${a.arquivo} precisa poder ser chamado`);
     assert.doesNotMatch(y, /^ {2}schedule:/m, `${a.arquivo} com horário próprio sairia duas vezes`);
     assert.match(y, /^run-name: .*\(teste\)/m, `${a.arquivo} precisa marcar a execução de teste`);
+    for (const campo of Object.keys(a.campos || {})) assert.match(y, new RegExp(`^ {6}${campo}:`, 'm'));
+  }
+  for (const a of DE_TEMPOS_EM_TEMPOS) {
+    const y = ler(a.arquivo);
+    assert.match(y, /workflow_dispatch:/, `${a.arquivo} precisa poder ser chamado`);
     for (const campo of Object.keys(a.campos || {})) assert.match(y, new RegExp(`^ {6}${campo}:`, 'm'));
   }
 });

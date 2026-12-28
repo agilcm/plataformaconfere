@@ -2,7 +2,8 @@
 // faltam. O GitHub não garante a hora marcada: desde 22/11/2026 ele costuma começar os agendados umas 9 horas depois, e o
 // alerta das 7h45 chegava à tarde ou à noite. O relógio passa toda vez que outro robô termina, então basta um deles rodar
 // de madrugada ou de manhã para os avisos saírem. O que falhou (Telegram ou PNCP fora do ar) é tentado de novo depois.
-// Também pede a publicação do site quando a última tem mais de 3 horas, para as pastas do Drive serem relidas.
+// Também pede a publicação do site quando a última tem mais de 3 horas, para as pastas do Drive serem relidas, e o monitor dos
+// pregões no PNCP quando o último tem mais de 1 hora (o horário dele o GitHub só cumpre umas 4 vezes por dia).
 //
 //   GITHUB_TOKEN (com actions: write) e GITHUB_REPOSITORY   vêm do próprio Actions
 //   --so-ver                                                mostra o que faria, sem mandar rodar nada
@@ -23,8 +24,13 @@ const FECHA = '20:00';
 /** Quantas vezes insistir no dia num aviso que falha, e quanto esperar entre uma e outra */
 const TENTATIVAS = 3;
 const ESPERA_FALHA = 20 * 60e3;
-/** O site relê as pastas do Drive quando é publicado: pede uma publicação se a última for mais antiga que isto */
-const PUBLICAR_A_CADA = 3 * 3600e3;
+/** Os robôs que não têm hora, só um intervalo: rodam quando a última execução é mais antiga que ele */
+export const DE_TEMPOS_EM_TEMPOS = [
+  // o que mudou no PNCP nas licitações em que a Ágil vai entrar
+  { arquivo: 'monitor-pregoes.yml', cada: 3600e3, campos: { teste: 'false' } },
+  // o site relê as pastas do Drive quando é publicado
+  { arquivo: 'pages.yml', cada: 3 * 3600e3 },
+];
 
 /** Dia, hora e dia da semana (0 = domingo) em Brasília */
 export function emBrasilia(data) {
@@ -60,11 +66,15 @@ export function conferirAviso(aviso, execucoes, agora = new Date()) {
 export const jaFalhouHoje = (execucoes, agora = new Date()) =>
   execucoes.some((e) => e.conclusion === 'failure' && emBrasilia(e.created_at).dia === emBrasilia(agora).dia);
 
-/** O site deve ser publicado agora? (a última publicação, terminada ou não, tem mais de 3 horas) */
-export function conferirSite(execucoes, agora = new Date()) {
-  const ultima = Math.max(0, ...execucoes.map((e) => Date.parse(e.created_at)));
-  const rodar = new Date(agora).getTime() - ultima >= PUBLICAR_A_CADA;
-  return { rodar, porque: rodar ? 'a última leitura das pastas tem mais de 3 horas' : 'publicado há menos de 3 horas' };
+/**
+ * O robô de tempos em tempos deve rodar agora? (a última execução, terminada ou não, é mais antiga que o intervalo dele)
+ * @param {{ cada: number }} robo
+ */
+export function conferirIntervalo({ cada }, execucoes, agora = new Date()) {
+  const ultima = Math.max(0, ...execucoes.filter((e) => !ehTeste(e)).map((e) => Date.parse(e.created_at)));
+  const rodar = new Date(agora).getTime() - ultima >= cada;
+  const horas = `${cada / 3600e3} ${cada === 3600e3 ? 'hora' : 'horas'}`;
+  return { rodar, porque: rodar ? `a última execução tem mais de ${horas}` : `rodou há menos de ${horas}` };
 }
 
 async function github(caminho, opcoes = {}) {
@@ -81,10 +91,10 @@ async function main() {
   const soVer = process.argv.includes('--so-ver');
   let mandados = 0;
   let desistiu = 0;
-  for (const item of [...AVISOS, { arquivo: 'pages.yml', site: true }]) {
+  for (const item of [...AVISOS, ...DE_TEMPOS_EM_TEMPOS]) {
     try {
       const { workflow_runs: execucoes = [] } = await github(`${item.arquivo}/runs?branch=main&per_page=20`);
-      const { rodar, porque, desistiu: parou } = item.site ? conferirSite(execucoes) : conferirAviso(item, execucoes);
+      const { rodar, porque, desistiu: parou } = item.cada ? conferirIntervalo(item, execucoes) : conferirAviso(item, execucoes);
       if (parou) desistiu++;
       console.log(`${item.arquivo}: ${porque}${rodar ? (soVer ? ' (rodaria agora)' : ' → rodando') : ''}`);
       if (!rodar || soVer) continue;

@@ -1,8 +1,9 @@
 name: Monitorar pregões
+run-name: Monitorar pregões${{ inputs.teste && ' (teste)' || '' }}
 
 # Consulta no PNCP as licitações em que a Ágil vai entrar e avisa pelo Telegram o que mudou: data, suspensão, documento novo,
-# resultado (scripts/monitor-pregoes.mjs). O horário pede de 5 em 5 minutos, mas o GitHub não garante: na prática são algumas
-# vezes por dia.
+# resultado (scripts/monitor-pregoes.mjs). O horário pede de 5 em 5 minutos, mas o GitHub só cumpre umas 4 vezes por dia; por isso o
+# Relógio dos avisos (relogio.yml) também o chama toda vez que passa e o último tem mais de 1 hora.
 # Configure em Settings → Secrets and variables → Actions:
 #   Secrets:   MEUS_EDITAIS_SENHA (a lista vem da planilha da equipe), PRIVADO_SENHA, TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID
 #   Variables: MONITOR_PREGOES (opcional: outros pregões, um por linha)

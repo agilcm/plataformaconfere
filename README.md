@@ -164,7 +164,7 @@ A página do diagnóstico tem imagem própria para a prévia do link no WhatsApp
 
 ## Monitor de pregões (Telegram)
 
-O workflow `.github/workflows/monitor-pregoes.yml` roda `scripts/monitor-pregoes.mjs` algumas vezes por dia (o horário pede de 5 em 5 minutos, mas o GitHub não garante) e avisa no Telegram o que mudou no PNCP nas **licitações em que a Ágil vai entrar**: nova data da disputa, situação da compra (suspensa, revogada…), item que mudou de situação ou ganhou resultado (destacando quando a AGIL vence; muitos itens iguais viram uma linha só) e documento novo (esclarecimento, impugnação, ata…). Se a disputa muda de dia, corrige a data na planilha da equipe, e com isso a agenda.
+O workflow `.github/workflows/monitor-pregoes.yml` roda `scripts/monitor-pregoes.mjs` várias vezes por dia (o horário pede de 5 em 5 minutos, mas o GitHub só cumpre umas 4 vezes por dia; o **Relógio dos avisos** também o chama, no máximo de hora em hora) e avisa no Telegram o que mudou no PNCP nas **licitações em que a Ágil vai entrar**: nova data da disputa, situação da compra (suspensa, revogada…), item que mudou de situação ou ganhou resultado (destacando quando a AGIL vence; muitos itens iguais viram uma linha só) e documento novo (esclarecimento, impugnação, ata…). Se a disputa muda de dia, corrige a data na planilha da equipe, e com isso a agenda.
 
 - **De onde vem a lista:** da planilha da equipe (Meus editais), as que estão em "Vamos participar" ou "Proposta enviada" e no PNCP, até 60 dias depois da disputa (`daAgenda`). Entram sozinhas quando a planilha de custos é criada. A variável `MONITOR_PREGOES` acrescenta outras, uma por linha (link do PNCP, número de controle ou CNPJ/ANO/SEQ), com apelido opcional depois.
 - **Sigilo:** o repositório é público, então o log mostra só quantidades, e o que já foi visto (`monitor-estado.bin`, no cache do Actions) vai cifrado com `PRIVADO_SENHA`.
@@ -180,7 +180,7 @@ Quatro avisos saem uma vez por dia, de manhã: **Alerta diário de editais** (to
 - O relógio tem horário próprio (de 20 em 20 minutos, com o mesmo atraso) e passa também toda vez que terminam **Publicar site**, **Prospecção** ou **Monitorar pregões**. Basta um deles rodar de madrugada ou de manhã para os avisos saírem.
 - Em cada passada ele olha as execuções do dia de cada aviso (hora de Brasília, das 4h às 20h) e manda rodar só o que ainda não saiu. Se falhou, tenta de novo depois de 20 minutos, até 3 vezes no dia; na terceira falha, o próprio relógio falha (uma vez no dia), para o GitHub mandar o e-mail de erro.
 - Execução de teste leva "(teste)" no nome e não conta como o aviso do dia. Rodar um aviso à mão, sem teste, conta.
-- Se a última publicação do site tiver mais de 3 horas, ele pede outra, para as pastas do Drive serem relidas.
+- Se a última publicação do site tiver mais de 3 horas, ele pede outra, para as pastas do Drive serem relidas. Se o último **Monitorar pregões** tiver mais de 1 hora, ele o chama também (`DE_TEMPOS_EM_TEMPOS`).
 - `scripts/telegram.mjs` tenta de novo em falha de conexão, e as mensagens de antes das 7h chegam sem som.
 
 Para conferir sem mandar nada: **Actions → Relógio dos avisos → Run workflow** com "Só ver" marcado. Testes: `tests/relogio.test.mjs`.
