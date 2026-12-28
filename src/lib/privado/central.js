@@ -802,6 +802,7 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
 
 /** Situações da conferência do empenho citado na nota, da mais grave para a mais leve */
 export const SITUACOES_EMPENHO = [
+  ['cancelado', 'Empenho cancelado pelo órgão'],
   ['sem-empenho', 'Sem empenho na nota'],
   ['outro-campo', 'Cita a OF/OC/solicitação no lugar do empenho'],
   ['processo', 'Cita o número do processo'],
@@ -835,12 +836,14 @@ function umDigito(a, b) {
  * empenho de outro órgão da cidade, sem empenho (com o empenho provável pelo valor) ou não achado.
  * Quando a nota trocou o número e o e-mail prova o empenho certo, também confere, e `certo` diz qual é. Prova: o documento
  * citado (OC, OF, AF, solicitação) traz o empenho; ou, com o ano ou um dígito trocado (ou o empenho escrito no lugar do
- * processo), o valor do empenho é o da nota ou o da soma das notas que citam aquele mesmo número (entrega em partes).
+ * processo), o valor do empenho é o da nota ou o da soma das notas que citam aquele mesmo número (entrega em partes); ou o
+ * empenho citado é de um pedido menor que a nota, e um só empenho sem nota tem o valor dela.
+ * Se o órgão cancelou o empenho da nota (o citado ou o certo), a situação é essa, e não "confere".
  * @param {any[]} notas
- * @param {any[]} documentos  { orgao, cnpj, cidade, data, tipo, numero, empenho[], solicitacao, refs[], total }
+ * @param {any[]} documentos  { orgao, cnpj, cidade, data, tipo, numero, empenho[], solicitacao, refs[], total, cancelado }
  * @param {any[]} processos   leitura da pasta (para reconhecer o número do processo)
  * @param {any} [controle]    planilha de controle (nota cancelada não entra; carta de correção avisa)
- * @returns {Map<number, { situacao: string, itens: { citado: string, situacao: string, sugestao: string, certo?: string, erro?: string }[], carta: boolean }>}
+ * @returns {Map<number, { situacao: string, itens: { citado: string, situacao: string, sugestao: string, certo?: string, erro?: string, cancelado?: boolean }[], carta: boolean }>}
  *   certo: o empenho que a nota devia citar; erro: o que é o número que ela cita ("nº da OC", "ano trocado"...)
  */
 export function conferirEmpenhos(notas, documentos = [], processos = [], controle = null) {
@@ -857,12 +860,13 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
   const out = new Map();
   const conta = (n) => estadoDaNotaNoControle(ctrl?.notas.get(n.numero))?.conta !== false && publico(n);
   const chaveCitada = (bruto, n) => refChave(bruto) || `${digitosSemZero(bruto)}/${dia(n.emissao).slice(0, 4)}`;
-  // quanto somam as notas do órgão que citam cada número
-  const somaDosQueCitam = new Map();
+  // as notas do órgão que citam cada número
+  const quemCita = new Map();
   for (const n of (notas || []).filter(conta))
-    for (const k of new Set((n.ref?.empenho || []).map((b) => `${soDigitos(n.cnpj)}|${chaveCitada(b, n)}`)))
-      somaDosQueCitam.set(k, (somaDosQueCitam.get(k) || 0) + n.total);
+    for (const k of new Set((n.ref?.empenho || []).map((b) => `${soDigitos(n.cnpj)}|${chaveCitada(b, n)}`))) quemCita.set(k, [...(quemCita.get(k) || []), n]);
   const mesmoValor = (a, b) => a > 0 && Math.abs(a - b) <= Math.max(0.01, b * 0.001);
+  const somar = (l) => l.reduce((s, v) => s + (v || 0), 0);
+  const unico = (l) => (l.length === 1 ? l[0] : '');
   for (const n of notas || []) {
     if (!conta(n)) continue;
     const cidadeN = cidadeChave(n.municipio) || cidadeChave(cidadeDoOrgao(n.orgao));
@@ -870,6 +874,7 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
     const doOrgao = docs.filter((d) => (soDigitos(d.cnpj) && soDigitos(d.cnpj) === soDigitos(n.cnpj)) || (d.cidadeK === cidadeN && d.camara === camaraN));
     const daCidade = docs.filter((d) => d.cidadeK === cidadeN && d.camara !== camaraN);
     const emails = new Set(doOrgao.flatMap((d) => d.emp));
+    const cancelados = new Set(doOrgao.filter((d) => d.cancelado).flatMap((d) => d.emp));
     const procs = new Set(
       (processos || [])
         .filter((p) => cidadeChave(cidadeDoOrgao(p.orgao)) === cidadeN)
@@ -879,12 +884,19 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
     const carta = /CORREC/.test(sem(ctrl?.notas.get(n.numero)?.status));
     const citados = n.ref?.empenho || [];
     const itens = [];
-    // sem um número que leve ao empenho, só dá para dizer o provável: o do mesmo valor, nos 150 dias antes da nota
-    const provavel = () => {
-      const peloValor = doOrgao.filter((d) => mesmoValor(d.total, n.total) && d.data && dia(d.data) <= dia(n.emissao) && dias(d.data, n.emissao) <= 150);
-      return [...new Set(peloValor.flatMap((d) => d.emp))].join(' ou ');
-    };
-    if (!citados.length) itens.push({ citado: '', situacao: 'sem-empenho', sugestao: provavel() });
+    const citam = (k) => quemCita.get(`${soDigitos(n.cnpj)}|${k}`) || [];
+    // os valores dos documentos de um empenho (o mesmo pode ter vindo no histórico e na caixa de pedidos: conta uma vez)
+    const valoresDe = (emp) => [
+      ...new Map(doOrgao.filter((d) => d.total && d.emp.includes(emp)).map((d) => [`${d.tipo}|${d.numero}|${d.total}`, d.total])).values(),
+    ];
+    // os empenhos com o valor da nota, nos 150 dias antes dela
+    const peloValor = () => [
+      ...new Set(
+        doOrgao.filter((d) => mesmoValor(d.total, n.total) && d.data && dia(d.data) <= dia(n.emissao) && dias(d.data, n.emissao) <= 150).flatMap((d) => d.emp),
+      ),
+    ];
+    // sem um número que leve ao empenho, só dá para dizer o provável
+    if (!citados.length) itens.push({ citado: '', situacao: 'sem-empenho', sugestao: peloValor().join(' ou ') });
     for (const bruto of citados) {
       const anoNota = dia(n.emissao).slice(0, 4);
       const semAno = !refChave(bruto);
@@ -892,8 +904,20 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
       const k = chaveCitada(bruto, n);
       const [numero, ano] = k.split('/');
       const item = { citado: semAno ? String(bruto) : k, situacao: 'nao-achado', sugestao: '' };
-      if (emails.has(k) || (semAno && emails.has(`${nr}/${Number(anoNota) - 1}`))) item.situacao = 'confere';
-      else {
+      const achado = [k, semAno ? `${nr}/${Number(anoNota) - 1}` : ''].find((x) => emails.has(x));
+      if (achado) {
+        item.situacao = 'confere';
+        // o empenho existe, mas é de um pedido menor que a nota: se um só, sem nota nenhuma, tem o valor dela, o certo é esse
+        const valor = somar(valoresDe(achado));
+        const outro = citados.length === 1 && valor && n.total > valor * 1.001 + 0.01 ? unico(peloValor().filter((e) => e !== achado && !citam(e).length)) : '';
+        if (outro)
+          Object.assign(item, {
+            situacao: 'outro-pedido',
+            sugestao: outro,
+            certo: outro,
+            erro: `de outro pedido, de R$ ${valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+          });
+      } else {
         const perto = (d) => d.data && Math.abs(dias(d.data, n.emissao)) <= 150;
         const outroAno = [...emails].filter((x) => x.split('/')[0] === numero && x !== k);
         const outroCampo = doOrgao.filter(
@@ -903,13 +927,9 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
         );
         // o valor do empenho é o da nota, ou o de todas as que citam o mesmo número
         const provadoPeloValor = (emp) => {
-          // o mesmo documento pode ter vindo no histórico e na caixa de pedidos: conta uma vez
-          const totais = [...new Map(doOrgao.filter((d) => d.emp.includes(emp)).map((d) => [`${d.tipo}|${d.numero}|${d.total}`, d.total || 0])).values()];
-          const doEmail = [...totais, totais.reduce((s, v) => s + v, 0)];
-          const dasNotas = [n.total, somaDosQueCitam.get(`${soDigitos(n.cnpj)}|${k}`)];
-          return doEmail.some((v) => dasNotas.some((x) => mesmoValor(v, x)));
+          const valores = valoresDe(emp);
+          return [...valores, somar(valores)].some((v) => mesmoValor(v, n.total) || mesmoValor(v, somar(citam(k).map((x) => x.total))));
         };
-        const unico = (lista) => (lista.length === 1 ? lista[0] : '');
         const deOutro = daCidade.filter((d) => d.emp.includes(k));
         const parecidos = [...new Set(doOrgao.filter(perto).flatMap((d) => d.emp))].filter((x) => x.split('/')[1] === ano && umDigito(x.split('/')[0], numero));
         if (outroCampo.length) {
@@ -931,7 +951,7 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
               ? 'nº da solicitação'
               : `outro nº da ${d.tipo || 'ordem'} ${d.numero || ''}`.trim();
         } else if (procs.has(k)) {
-          [item.situacao, item.sugestao, item.erro] = ['processo', provavel(), 'nº do processo'];
+          [item.situacao, item.sugestao, item.erro] = ['processo', peloValor().join(' ou '), 'nº do processo'];
           // campos trocados: o empenho está escrito na nota, mas no lugar do processo
           item.certo = unico([...emails].filter((e) => (n.ref?.processo || []).some((r) => refChave(r) === e) && provadoPeloValor(e)));
         } else if (deOutro.length) [item.situacao, item.sugestao] = ['outro-orgao', [...new Set(deOutro.map((d) => d.orgao))].join(', ')];
@@ -943,9 +963,12 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
           item.certo = unico(parecidos.filter(provadoPeloValor));
         } else if (!doOrgao.length) item.situacao = 'sem-email';
       }
+      if ((item.certo ? item.certo.split(', ') : achado ? [achado] : []).some((e) => cancelados.has(e))) item.cancelado = true;
       itens.push(item);
     }
-    const pior = itens.map((x) => (x.certo ? 'confere-certo' : x.situacao)).reduce((m, s) => (ordem.get(s) < ordem.get(m) ? s : m), 'confere');
+    const pior = itens
+      .map((x) => (x.cancelado ? 'cancelado' : x.certo ? 'confere-certo' : x.situacao))
+      .reduce((m, s) => (ordem.get(s) < ordem.get(m) ? s : m), 'confere');
     out.set(n.numero, { situacao: pior, itens, carta });
   }
   return out;

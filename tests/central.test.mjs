@@ -574,6 +574,14 @@ test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, a
     doc({ tipo: 'AF', numero: '7223/2026', refs: ['3954/2026'], empenho: ['7223/2026'], data: '2026-08-01', total: 800 }),
     doc({ empenho: ['5131/2026'], data: '2026-05-02', total: 777 }),
     doc({ empenho: ['7001/2026'], data: '2026-05-02', total: 333 }),
+    // empenhos vizinhos, do mesmo dia
+    doc({ tipo: 'OC', numero: '91/2026', empenho: ['4001/2026'], data: '2026-07-10', total: 16 }),
+    doc({ tipo: 'OC', numero: '92/2026', empenho: ['4002/2026'], data: '2026-07-10', total: 312 }),
+    // o órgão cancelou estes dois
+    doc({ tipo: 'OC', numero: '95/2026', empenho: ['4050/2026'], data: '2026-07-10', total: 71, cancelado: true }),
+    doc({ tipo: 'OC', numero: '96/2026', empenho: ['4060/2026'], data: '2026-07-10', total: 503, cancelado: true }),
+    doc({ tipo: 'OC', numero: '93/2026', empenho: ['4003/2026'], data: '2026-07-10', total: 24 }),
+    doc({ tipo: 'OC', numero: '94/2026', empenho: ['4004/2026'], data: '2026-07-10', total: 24 }),
   ];
   const ref = (empenho) => ({ processo: [], empenho, ordem: [], solicitacao: [], pregao: [], parcial: false });
   const notas = [
@@ -603,6 +611,12 @@ test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, a
     nota(613, [item('REDE', 1, 90)], { emissao: '2026-06-10', ref: ref(['650/2026']) }),
     nota(614, [item('REDE', 8, 100)], { emissao: '2026-08-10', ref: ref(['3954/2026']) }),
     nota(615, [item('APITO', 7, 111)], { emissao: '2026-05-20', ref: ref(['140/2026']) }),
+    nota(619, [item('CLIPS', 2, 8)], { emissao: '2026-07-17', ref: ref(['4001/2026']) }),
+    nota(620, [item('CLIPS', 39, 8)], { emissao: '2026-07-17', ref: ref(['4001/2026']) }),
+    nota(621, [item('CLIPS', 3, 8)], { emissao: '2026-07-17', ref: ref(['4001/2026']) }),
+    nota(622, [item('CLIPS', 50, 8)], { emissao: '2026-07-17', ref: ref(['4001/2026']) }),
+    nota(623, [item('COLA', 1, 71)], { emissao: '2026-07-17', ref: ref(['4050/2026']) }),
+    nota(624, [item('COLA', 1, 503)], { emissao: '2026-07-17', ref: ref(['4001/2026']) }),
     nota(618, [item('MESA', 1, 333)], { emissao: '2026-05-20', ref: { ...ref(['140/2026']), processo: ['7001/2026'] } }),
     nota(616, [item('CANETA', 10, 2)], { emissao: '2026-03-10', ref: ref(['1500/2026', '321/2026']) }),
     nota(617, [item('CANETA', 10, 2)], { emissao: '2026-03-10', ref: ref(['321/2026', '888888/2026']) }),
@@ -639,6 +653,13 @@ test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, a
     'campos trocados na nota',
   );
   assert.equal(sit(616), 'confere-certo', 'um empenho certo e outro trocado');
+  // o número existe, mas é do pedido vizinho: a nota passa do valor dele e só um empenho sem nota tem o valor dela
+  assert.equal(sit(619), 'confere');
+  assert.deepEqual([sit(620), c.get(620).itens[0].certo, c.get(620).itens[0].erro], ['confere-certo', '4002/2026', 'de outro pedido, de R$ 16,00']);
+  assert.equal(sit(623), 'cancelado', 'o número está certo, mas o órgão cancelou o empenho');
+  assert.deepEqual([sit(624), c.get(624).itens[0].certo], ['cancelado', '4060/2026'], 'o empenho certo da nota foi cancelado: não pode aparecer como confere');
+  assert.equal(sit(621), 'confere', 'dois empenhos com o mesmo valor: não dá para saber qual');
+  assert.equal(sit(622), 'confere', 'nenhum com o valor da nota: podem faltar documentos no e-mail');
   // sem prova, continua a corrigir
   assert.equal(sit(613), 'outro-campo', 'a solicitação veio sem o empenho');
   assert.ok(!c.get(613).itens[0].certo);

@@ -403,7 +403,7 @@ interface AlertasDados {
 /** O empenho citado na nota x o que chegou por e-mail (central.js, conferirEmpenhos). `certo`: o que o e-mail prova quando ela trocou o número */
 interface ConferenciaDaNota {
   situacao: string;
-  itens: { citado: string; situacao: string; sugestao: string; certo?: string; erro?: string }[];
+  itens: { citado: string; situacao: string; sugestao: string; certo?: string; erro?: string; cancelado?: boolean }[];
   carta: boolean;
 }
 type Conferencia = Map<number, ConferenciaDaNota>;
@@ -724,6 +724,7 @@ export default function LicitacoesAgil() {
       solicitacao: pd.solicitacao || '',
       refs: pd.refs || [],
       total: pd.total,
+      cancelado: !!pd.cancelado,
     }));
     return conferirEmpenhos(notas, [...(cofreEmpenhos.dados?.documentos || []), ...dosPedidos], processos, cofreControle.dados) as Conferencia;
   }, [cofreNotas.dados, notas, pedidos, processos, cofreEmpenhos.dados, cofreControle.dados]);
@@ -1730,13 +1731,14 @@ const referencia = (n: Nota, c?: ConferenciaDaNota) =>
 const NOTA_FORA = new Set(['cancelada', 'inutilizada', 'anulada', 'duplicada', 'perda']);
 
 /** Conferência do empenho: as que pedem correção na nota */
-const EMPENHO_A_CORRIGIR = new Set(['outro-campo', 'processo', 'outro-orgao', 'ano', 'perto']);
+const EMPENHO_A_CORRIGIR = new Set(['cancelado', 'outro-campo', 'processo', 'outro-orgao', 'ano', 'perto']);
 const COR_EMPENHO: Record<string, string> = {
   confere: 'bg-emerald-50 text-emerald-800',
   'confere-certo': 'bg-emerald-50 text-emerald-800',
   'sem-email': 'bg-slate-100 text-slate-600',
   'nao-achado': 'bg-slate-100 text-slate-700',
   'sem-empenho': 'bg-red-50 text-red-800',
+  cancelado: 'bg-red-100 text-red-900',
 };
 function EmpenhoDaNota({ c }: { c?: ConferenciaDaNota }) {
   if (!c) return <span className="text-slate-400">—</span>;
@@ -1747,7 +1749,7 @@ function EmpenhoDaNota({ c }: { c?: ConferenciaDaNota }) {
         {nome(c.situacao === 'confere-certo' ? 'confere' : c.situacao)}
       </span>
       {c.itens
-        .filter((i) => i.situacao !== 'confere')
+        .filter((i) => i.situacao !== 'confere' || i.cancelado)
         .map((i, k) =>
           i.certo ? (
             <span key={k} className="block mt-0.5 text-xs text-slate-600">
@@ -2482,7 +2484,7 @@ function notasProvaveis(conferencia: Conferencia | null): Map<string, NotaProvav
   const m = new Map<string, NotaProvavel>();
   for (const [nota, c] of conferencia || [])
     for (const it of c.itens)
-      if (it.situacao === 'perto')
+      if (it.certo || it.situacao === 'perto')
         for (const e of (it.certo || it.sugestao).split(', ').filter(Boolean)) if (!m.has(semZeros(e))) m.set(semZeros(e), { nota, citado: it.citado });
   return m;
 }
@@ -2584,7 +2586,7 @@ function Painel({
       'pedidos',
       atrasados.length ? 'text-red-700' : resolver.abertos.length ? 'text-amber-800' : 'text-[#0F2053]',
     ],
-    ['Notas a corrigir', `${resumo.notasCorrigir}`, 'empenho errado ou faltando na nota', 'notas', resumo.notasCorrigir ? 'text-amber-800' : 'text-[#0F2053]'],
+    ['Notas a corrigir', `${resumo.notasCorrigir}`, 'empenho errado ou cancelado', 'notas', resumo.notasCorrigir ? 'text-amber-800' : 'text-[#0F2053]'],
     ['Falta pedir nas atas', moeda(resumo.saldoValendo), `${resumo.atasValendo} atas valendo`, 'acompanhamento', 'text-[#0369B3]'],
     [
       'Atas vencendo com saldo',
