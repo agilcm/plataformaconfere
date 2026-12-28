@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { OPERATIONAL_SERVICES, COMPANY_PROFILE, whatsappLink } from '../data/servicesData.ts';
-import { avisoDaCopia, enviar, openMailto, RECEBE, type EstadoEnvio } from '../lib/sendEmail.ts';
+import { comOrigem, origemTexto } from '../lib/origem.ts';
+import { EMAIL_LIGADO, enviar, openMailto, type EstadoEnvio } from '../lib/sendEmail.ts';
 import { AvisoEnvio, AvisoPrivacidade, CampoIsca, SectionHeader } from './ui.tsx';
 
 const MAX_STAFF = 50;
@@ -124,11 +125,12 @@ Aguardo a análise e a proposta da Ágil CM.`;
 
   const handleSendWhatsApp = () => {
     if (!validar()) return;
-    window.open(whatsappLink(getRequestText()), '_blank', 'noopener,noreferrer');
+    window.open(comOrigem(whatsappLink(getRequestText()), origemTexto()), '_blank', 'noopener,noreferrer');
   };
 
-  const handleSendEmail = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!EMAIL_LIGADO) return handleSendWhatsApp();
     if (isca) return setMailStatus('error');
     const fields = { Empresa: companyName, ...(contactPhone.trim() ? { Telefone: contactPhone } : {}), Serviço: selectedServiceObj.title };
     await enviar({ subject, name: contactName, email: contactEmail, message: getRequestText(), fields }, setMailStatus);
@@ -311,8 +313,8 @@ Aguardo a análise e a proposta da Ágil CM.`;
               ))}
             </dl>
 
-            <form ref={formRef} onSubmit={handleSendEmail} className="relative mt-6 space-y-3">
-              <CampoIsca value={isca} onChange={setIsca} />
+            <form ref={formRef} onSubmit={handleSubmit} className="relative mt-6 space-y-3">
+              {EMAIL_LIGADO && <CampoIsca value={isca} onChange={setIsca} />}
               <p className="text-sm font-semibold text-slate-700">Seus dados</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
@@ -365,33 +367,39 @@ Aguardo a análise e a proposta da Ágil CM.`;
                 className={`w-full ${inputCls}`}
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className={`grid grid-cols-1 gap-2 ${EMAIL_LIGADO ? 'sm:grid-cols-2' : ''}`}>
+                {EMAIL_LIGADO && (
+                  <button
+                    type="submit"
+                    disabled={enviando}
+                    className="w-full py-3.5 px-3 bg-[#0478CA] hover:bg-[#03609F] disabled:opacity-60 text-white font-bold text-[15px] whitespace-nowrap rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                  >
+                    {enviando ? 'Enviando…' : 'Enviar por e-mail'}
+                  </button>
+                )}
                 <button
-                  type="submit"
-                  disabled={enviando}
-                  className="w-full py-3.5 px-3 bg-[#0478CA] hover:bg-[#03609F] disabled:opacity-60 text-white font-bold text-[15px] whitespace-nowrap rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-md"
-                >
-                  {enviando ? 'Enviando…' : 'Enviar por e-mail'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSendWhatsApp}
+                  type={EMAIL_LIGADO ? 'button' : 'submit'}
+                  onClick={EMAIL_LIGADO ? handleSendWhatsApp : undefined}
                   className="w-full py-3.5 px-3 bg-[#0E7A3F] hover:bg-[#0B6535] text-white font-bold text-[15px] whitespace-nowrap rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
                   Enviar pelo WhatsApp
                 </button>
               </div>
               <p className="text-sm text-slate-500 text-center">
-                No envio por e-mail, o pedido vai para {COMPANY_PROFILE.email} e você recebe {RECEBE}.
+                {EMAIL_LIGADO
+                  ? `No envio por e-mail, o pedido vai para ${COMPANY_PROFILE.email} e você recebe um e-mail de confirmação.`
+                  : 'O WhatsApp abre com o pedido pronto: é só tocar em enviar.'}
               </p>
               <AvisoPrivacidade className="text-center" />
 
-              <AvisoEnvio
-                estado={mailStatus}
-                enviado={`Pedido enviado! Nossa equipe vai analisar e retornar com a proposta. ${avisoDaCopia(contactEmail)}`}
-                whatsapp={whatsappLink(getRequestText())}
-                abrirEmail={() => openMailto(subject, getRequestText(), contactEmail)}
-              />
+              {EMAIL_LIGADO && (
+                <AvisoEnvio
+                  estado={mailStatus}
+                  enviado={`Pedido enviado! Uma confirmação foi para ${contactEmail}. Nossa equipe vai analisar e retornar com a proposta.`}
+                  whatsapp={whatsappLink(getRequestText())}
+                  abrirEmail={() => openMailto(subject, getRequestText(), contactEmail)}
+                />
+              )}
             </form>
           </div>
         </div>

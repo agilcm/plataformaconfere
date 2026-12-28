@@ -139,16 +139,17 @@ Os dados ficam em `public/dados-eleicao/eleicoes-mg.dat` (JSON em gzip). Para at
 
 O build inclui o Cloudflare Web Analytics (sem cookies) quando a variável `CF_WEB_ANALYTICS_TOKEN` está definida em **Settings → Secrets and variables → Actions → Variables**. Ele entra nas páginas públicas (início, Licitações, serviços, Onde já atuamos e Diagnóstico); Privado, Dados, Eleição e DocPref ficam de fora. Sem a variável, nada é incluído.
 
-## Formulários do site (e-mail)
+## Formulários do site
 
-"Peça seu orçamento" e o simulador de orçamento (`src/lib/sendEmail.ts`) têm dois caminhos, conforme `CONTATO_URL`:
+"Peça seu orçamento" (`ContactSection.tsx`) e o simulador de orçamento (`QuoteCalculator.tsx`) mandam o pedido pelo **WhatsApp**, com tudo que a pessoa preencheu e a origem da visita no fim.
 
-- **Conta Google da Ágil (`CONTATO_URL` preenchido):** o script `scripts/apps-script/contato.gs`, publicado na conta contato@agilcm.com.br, recebe o formulário, manda a mensagem para a caixa da Ágil na hora (com os botões "Responder por e-mail" e "Chamar no WhatsApp") e uma confirmação de texto fixo para o visitante. Só tem permissão para enviar e-mail. O endereço é público, então ele limita a 150 contatos por dia e 5 por pessoa a cada 6 horas, e ignora o clique repetido.
-  - **Para publicar:** entrar em [script.google.com](https://script.google.com) **com contato@agilcm.com.br** (janela anônima, se houver mais de uma conta) → Novo projeto → apagar o que estiver lá e colar `scripts/apps-script/contato.gs` → salvar → Implantar → Nova implantação → App da Web → executar como "Eu", acesso "Qualquer pessoa" → Implantar → Autorizar acesso. O endereço que termina em `/exec` vai em `CONTATO_URL`.
-  - **Para mudar o script depois:** Implantar → Gerenciar implantações → editar → Nova versão (o endereço continua o mesmo).
-- **FormSubmit (`CONTATO_URL` vazio, o caminho antigo):** manda pelo [FormSubmit](https://formsubmit.co), com cópia para o visitante. Está ativado desde 28/12/2026, mas não é confiável: nesse dia, mensagens caíram no Spam, levaram até 2 minutos e uma foi confirmada na tela e nunca chegou. Por isso o aviso de "enviada" pede para conferir a cópia.
+**O envio por e-mail está desligado desde 28/12/2026.** O FormSubmit, usado até então, deixou mensagens no Spam, demorou até 2 minutos e confirmou na tela uma mensagem que nunca chegou. No lugar dele ficou pronto o script `scripts/apps-script/contato.gs`, que roda na conta Google da Ágil. O botão "Enviar por e-mail" volta aos dois formulários, e a política de privacidade se ajusta, quando o endereço do script for posto em `CONTATO_URL` (`src/lib/sendEmail.ts`).
 
-A tela só diz "enviada" quando o serviço confirma. Depois de 8 segundos, avisa que está demorando e oferece o WhatsApp, sem parar de esperar. Sem resposta em 150 segundos, diz que não recebeu a confirmação (a mensagem pode ter chegado). Se o serviço recusa, diz que não conseguiu enviar. Em todos os casos, o que a pessoa digitou continua lá. Testes: `tests/sendEmail.test.mjs` (o script roda no Node com um Google simulado, `tests/appsScriptSimulado.mjs`).
+- **O que o script faz:** recebe o formulário, manda a mensagem para contato@agilcm.com.br na hora (com os botões "Responder por e-mail" e "Chamar no WhatsApp") e uma confirmação de texto fixo para o visitante. Só tem permissão para enviar e-mail. O endereço é público, então ele limita a 150 contatos por dia e 5 por pessoa a cada 6 horas, e ignora o clique repetido.
+- **Para publicar:** entrar em [script.google.com](https://script.google.com) **com contato@agilcm.com.br** (janela anônima, se houver mais de uma conta) → Novo projeto → apagar o que estiver lá e colar `scripts/apps-script/contato.gs` → salvar → Implantar → Nova implantação → App da Web → executar como "Eu", acesso "Qualquer pessoa" → Implantar → Autorizar acesso. O endereço que termina em `/exec` vai em `CONTATO_URL`.
+- **Para mudar o script depois:** Implantar → Gerenciar implantações → editar → Nova versão (o endereço continua o mesmo).
+
+Com o e-mail ligado, a tela só diz "enviada" quando o script confirma. Depois de 8 segundos, avisa que está demorando e oferece o WhatsApp, sem parar de esperar; sem resposta em 60 segundos, diz que não recebeu a confirmação. Testes: `tests/sendEmail.test.mjs` (o script roda no Node com um Google simulado, `tests/appsScriptSimulado.mjs`).
 
 ## De onde veio o contato (divulgação)
 

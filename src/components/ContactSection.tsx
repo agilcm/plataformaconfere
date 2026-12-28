@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { COMPANY_PROFILE, CONTACT_OPTIONS, whatsappLink } from '../data/servicesData.ts';
 import { PROSPECTO_PDF } from '../lib/routes.ts';
-import { avisoDaCopia, enviar, openMailto, RECEBE, type EstadoEnvio } from '../lib/sendEmail.ts';
+import { EMAIL_LIGADO, enviar, openMailto, type EstadoEnvio } from '../lib/sendEmail.ts';
 import { AvisoEnvio, AvisoPrivacidade, btnPrimary, btnWhatsApp, CampoIsca, Container, Icon, SectionHeader, WhatsAppIcon } from './ui.tsx';
 
 interface ContactSectionProps {
@@ -154,7 +154,14 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
                 <label htmlFor={id('nome')} className={labelCls}>
                   Seu nome
                 </label>
-                <input id={id('nome')} required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
+                <input
+                  id={id('nome')}
+                  required={EMAIL_LIGADO}
+                  autoComplete="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className={inputCls}
+                />
               </div>
               <div>
                 <label htmlFor={id('org')} className={labelCls}>
@@ -176,7 +183,7 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
                 <input
                   id={id('tel')}
                   type="tel"
-                  required
+                  required={EMAIL_LIGADO}
                   autoComplete="tel"
                   inputMode="tel"
                   placeholder="(32) 90000-0000"
@@ -192,7 +199,7 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
                 <input
                   id={id('email')}
                   type="email"
-                  required
+                  required={EMAIL_LIGADO}
                   autoComplete="email"
                   placeholder="voce@empresa.com.br"
                   value={email}
@@ -249,22 +256,30 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
                 <WhatsAppIcon className="w-5 h-5" />
                 Enviar pelo WhatsApp
               </a>
-              <button type="submit" disabled={enviando} className={`${btnPrimary} flex-1 disabled:opacity-60`}>
-                {enviando ? 'Enviando…' : 'Enviar por e-mail'}
-              </button>
+              {EMAIL_LIGADO && (
+                <button type="submit" disabled={enviando} className={`${btnPrimary} flex-1 disabled:opacity-60`}>
+                  {enviando ? 'Enviando…' : 'Enviar por e-mail'}
+                </button>
+              )}
             </div>
 
-            <CampoIsca value={isca} onChange={setIsca} />
             <div className="space-y-1">
-              <p className="text-sm text-slate-500">No envio por e-mail, você recebe {RECEBE}.</p>
+              <p className="text-sm text-slate-500">
+                {EMAIL_LIGADO ? 'No envio por e-mail, você recebe um e-mail de confirmação.' : 'O WhatsApp abre com a mensagem pronta: é só tocar em enviar.'}
+              </p>
               <AvisoPrivacidade />
             </div>
-            <AvisoEnvio
-              estado={status}
-              enviado={`Mensagem enviada! Responderemos em breve. ${avisoDaCopia(email)}`}
-              whatsapp={whatsHref}
-              abrirEmail={() => openMailto(subject, summary, email)}
-            />
+            {EMAIL_LIGADO && (
+              <>
+                <CampoIsca value={isca} onChange={setIsca} />
+                <AvisoEnvio
+                  estado={status}
+                  enviado={`Mensagem enviada! Uma confirmação foi para ${email}. Responderemos em breve.`}
+                  whatsapp={whatsHref}
+                  abrirEmail={() => openMailto(subject, summary, email)}
+                />
+              </>
+            )}
           </form>
         </div>
       </Container>
