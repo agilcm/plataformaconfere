@@ -152,6 +152,15 @@ export function eventoDoPortal({ assunto = '', corpo = '', origem = '' } = {}) {
   const minutos = achar(/em at[eé] (\d+) minuto/i)?.[1];
   const motivo = achar(/Motivo do fracasso:? ?([^.]{2,40})/i)?.[1]?.trim();
   const fase = achar(/Fase:? ?([A-Za-zÀ-ú ]{3,30}?) → ?([A-Za-zÀ-ú]{3,30})/i);
+  // cada recurso ou contrarrazão traz a sua "Resposta:"; enquanto o órgão não responde, vem escrito "Aguardando resposta"
+  const esperando = [...texto.matchAll(/Resposta: ?(\S+)/gi)].map((m) => /^aguardando/i.test(m[1]));
+  const doOrgao = !esperando.length
+    ? ''
+    : esperando.every(Boolean)
+      ? ' (aguardando a resposta do órgão)'
+      : esperando.some(Boolean)
+        ? ' (parte com resposta do órgão, parte aguardando)'
+        : ' (com resposta do órgão)';
 
   const resumo =
     evento === 'recurso-prazo'
@@ -159,7 +168,7 @@ export function eventoDoPortal({ assunto = '', corpo = '', origem = '' } = {}) {
       : evento === 'documentos'
         ? `O órgão pediu documentos complementares${prazo ? `; anexar até ${dataCurta(prazo)}` : ''}`
         : evento === 'recurso'
-          ? `Nova interação na fase de recurso${tem(/Resposta:/i) ? ' (com resposta do órgão)' : ''}`
+          ? `Nova interação na fase de recurso${doOrgao}`
           : evento === 'impugnacao'
             ? `O órgão respondeu a impugnação${pregao ? ` do pregão ${pregao}` : ''}`
             : evento === 'esclarecimento'

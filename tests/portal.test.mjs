@@ -45,6 +45,15 @@ test('portal: fase de recurso, reabertura, proposta, esclarecimento, lote fracas
   assert.equal(recurso.portal, 'Licitar Digital');
   assert.equal(recurso.resumo, 'Nova interação na fase de recurso (com resposta do órgão)');
   assert.ok(!/FULANO/.test(JSON.stringify(recurso)), 'nome de quem recorreu não passa');
+  // enquanto o órgão não responde, o portal escreve "Resposta: Aguardando resposta"
+  const recursos = (...respostas) =>
+    eventoDoPortal({
+      assunto: 'Nova interação sobre recursos no processo 226/2026',
+      corpo: `| *Fulana*, veja as últimas interações na fase recursal do(a) Pregão *Nº 226/2026* do ente público *Prefeitura Municipal de Vila Teste*. |\n${respostas.map((r) => `| #### Recurso: EMPRESA TESTE LTDA *Descrição: *RECURSO [Anexo](https://x) 06/12/2026 17:52:43 *Resposta: *${r} |`).join('\n')}\n${LICITAR}`,
+    }).resumo;
+  assert.equal(recursos('*Aguardando resposta* --'), 'Nova interação na fase de recurso (aguardando a resposta do órgão)');
+  assert.equal(recursos('Segue decisão.', '*Aguardando resposta* --'), 'Nova interação na fase de recurso (parte com resposta do órgão, parte aguardando)');
+  assert.equal(recursos('Segue decisão.', 'Indeferido.'), 'Nova interação na fase de recurso (com resposta do órgão)');
 
   const reab = eventoDoPortal({
     assunto: 'Reabertura do Processo Nº 92/2026!',
