@@ -5,7 +5,7 @@
 import { mesmaDisputa } from './agenda.js';
 import { semDisputa } from './dadosPregao.js';
 import { cidadeDe } from './ondeComprar.js';
-import { editalDaPlanilha, quandoDisputa, VAI_DISPUTAR } from './participacoes.js';
+import { editalDaPlanilha, quandoDisputa, tipoDoOrgao, VAI_DISPUTAR } from './participacoes.js';
 
 const FECHADAS = ['ganhamos', 'perdemos', 'desistimos'];
 const EM_ESTUDO = ['interesse', 'analisando'];
@@ -72,7 +72,8 @@ const idDaPlanilha = (link) => String(link || '').match(/\/d\/([\w-]{20,})/)?.[1
 
 /**
  * As planilhas de cotação que estão no Drive e ainda não viraram uma licitação da lista: disputa de hoje em diante ou, sem data
- * na aba, mexidas nos últimos dias.
+ * na aba, mexidas nos últimos dias. A que já diz a data de uma disputa que passou fica de fora. `disputa`: órgão, pregão, processo,
+ * ID, data e hora, quando a planilha foi criada no site (entra na lista sem digitar nada).
  * @param {any[]} abas  as abas lidas das planilhas (cotacao.ts, AbaPesquisada)
  * @param {Record<string, any>} editais
  */
@@ -84,6 +85,7 @@ export function planilhasForaDaLista(abas, editais, agora = new Date(), diasRece
     (String(m?.edital?.titulo || '').match(/\d+\/\d{4}/g) || []).map((pregao) => ({
       pregao,
       cidade: semAcento(m.edital.municipio || cidadeDe(m.edital.orgao || '')),
+      tipo: tipoDoOrgao(m.edital.orgao),
     })),
   );
   const porArquivo = new Map();
@@ -91,6 +93,7 @@ export function planilhasForaDaLista(abas, editais, agora = new Date(), diasRece
     const id = a.arquivoId || idDaPlanilha(a.link);
     if (!id || jaTem.has(id)) continue;
     const comData = /^20\d{2}-\d{2}-\d{2}/.test(a.data || '') && a.data.slice(0, 10) >= hoje;
+    if (!comData && a.ident?.datas?.length) continue;
     if (!comData && String(a.modificado || '').slice(0, 10) < limite) continue;
     // o pregão desta planilha ("Pregão 20-2026 - Cidade") já está na lista, guardado sem o link dela; o mesmo número em outra
     // cidade é outra licitação
@@ -101,17 +104,24 @@ export function planilhasForaDaLista(abas, editais, agora = new Date(), diasRece
         .join(' '),
     );
     const pregao =
+      a.disputa?.pregao ||
       String(a.arquivo || '')
         .match(/\d+[/_-]\d{4}/)?.[0]
-        ?.replace(/[_-]/, '/') || '';
-    if (pregao && naLista.some((x) => x.pregao === pregao && (!cidade || !x.cidade || cidade.includes(x.cidade) || x.cidade.includes(cidade)))) continue;
+        ?.replace(/[_-]/, '/') ||
+      '';
+    const mesma = (x) =>
+      x.pregao === pregao &&
+      (!a.disputa || x.tipo === tipoDoOrgao(a.disputa.orgao)) &&
+      (!cidade || !x.cidade || cidade.includes(x.cidade) || x.cidade.includes(cidade));
+    if (pregao && naLista.some(mesma)) continue;
     const antes = porArquivo.get(id);
     if (antes && !(comData && !antes.data)) continue;
     porArquivo.set(id, {
       id,
       nome: a.arquivo,
       link: a.link || `https://docs.google.com/spreadsheets/d/${id}/edit`,
-      data: comData ? a.data : '',
+      data: comData ? (a.disputa?.data === a.data.slice(0, 10) && a.disputa.hora ? `${a.disputa.data}T${a.disputa.hora}` : a.data) : '',
+      disputa: a.disputa || null,
       modificado: a.modificado || '',
       pregao,
     });

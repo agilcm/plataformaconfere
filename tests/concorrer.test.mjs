@@ -108,3 +108,26 @@ test('planilhas do Drive: o mesmo número de pregão em outra cidade não some',
   ).map((x) => x.nome);
   assert.deepEqual(nomes.sort(), ['Pregão 20-2026 - Vila Teste', 'Pregão 21-2026 - São João Inventado']);
 });
+
+test('planilha criada no site: diz qual é a licitação; a disputa que já passou fica de fora; câmara e prefeitura não se confundem', () => {
+  const agora = new Date('2026-12-28T12:00:00Z');
+  const disputa = { orgao: 'Câmara Municipal de Vila Teste', modalidade: 'Pregão', pregao: '5/2027', processo: '9/2027', idPortal: '900555', data: '2027-01-12', hora: '08:30' };
+  const aba = (n, d, extra = {}) => ({
+    arquivoId: String(n).repeat(30),
+    arquivo: `Pregão ${d.pregao.replace('/', '-')} - Vila Teste`,
+    modificado: '2026-12-27T10:00:00Z',
+    data: d.data,
+    ident: { datas: d.data ? [d.data] : [] },
+    disputa: d,
+    ...extra,
+  });
+  const daPrefeitura = { a: { etapa: 'participar', edital: { titulo: 'Pregão 5/2027', orgao: 'Prefeitura Municipal de Vila Teste', municipio: 'Vila Teste' } } };
+  const fora = planilhasForaDaLista([aba(1, disputa), aba(2, { ...disputa, pregao: '80/2026', data: '2026-12-14' })], daPrefeitura, agora);
+  assert.deepEqual(
+    fora.map((x) => [x.nome, x.data, x.disputa.orgao]),
+    [['Pregão 5-2027 - Vila Teste', '2027-01-12T08:30', 'Câmara Municipal de Vila Teste']],
+  );
+  const [camara, prefeitura] = [editalDigitado({ ...disputa, planilha: 'https://p' }), editalDigitado({ ...disputa, orgao: 'Prefeitura Municipal de Vila Teste' })];
+  assert.notEqual(camara.provisorio, prefeitura.provisorio, 'o mesmo número nas duas casas são duas licitações');
+  assert.deepEqual([camara.propostasAte, camara.processo, camara.planilha], ['2027-01-12T08:30', '9/2027', 'https://p']);
+});

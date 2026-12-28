@@ -50,7 +50,10 @@ export interface AbaPesquisada {
   aba: string;
   data: string;
   ident: { ids: string[]; idsSoltos: string[]; processos: string[]; pregoes: string[]; numeros: string[]; datas: string[]; texto: string };
-  itens: Omit<Pesquisa, 'arquivo' | 'arquivoId' | 'arquivoLink' | 'aba' | 'data' | 'modificado' | 'como'>[];
+  /** `desde`: a linha repete a compra de uma planilha mais antiga (a planilha criada já vem preenchida): a data é a dela */
+  itens: (Omit<Pesquisa, 'arquivo' | 'arquivoId' | 'arquivoLink' | 'aba' | 'data' | 'modificado' | 'como'> & { desde?: { data: string; ate: boolean } })[];
+  /** a licitação, quando a planilha foi criada no site (primeira linha) */
+  disputa?: { orgao: string; modalidade: string; pregao: string; processo: string; idPortal: string; data: string; hora: string };
 }
 
 /** A lista publicada (só da equipe): as abas e as planilhas lidas, com a data de alteração de cada uma. */

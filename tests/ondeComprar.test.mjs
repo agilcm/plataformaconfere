@@ -162,6 +162,48 @@ test('cópias da mesma aba em outro arquivo saem, e da mesma aba vale a versão 
   assert.equal(juntarPesquisas(mudou, viva)[0].itens[0].link, 'https://loja.exemplo/novo', 'a ordem das listas não importa');
 });
 
+test('linha repetida de uma planilha antiga (a planilha criada já vem preenchida) fica com a data da pesquisa de verdade', () => {
+  const velha = planilha(
+    'VILA INVENTADA',
+    [aba('10/03/2026', [{ n: 1, desc: 'CANETA ESFEROGRÁFICA AZUL', marca: 'A', ref: 'https://loja.exemplo/caneta', compra: 0.8 }])],
+    '2026-03-01T00:00:00Z',
+    'velha',
+  );
+  const topo = [['ID: 900777', 'Órgão: Prefeitura Municipal de Outra', 'Processo: 9/2027 · Pregão: 4/2027', 'Data da disputa: 14/01/2027 às 09:00']];
+  const nova = planilha(
+    'Pregão 4-2027 - Outra',
+    [
+      aba(
+        'Cotação',
+        [
+          { n: 1, desc: 'CANETA AZUL ESFEROGRÁFICA PONTA MÉDIA', marca: 'A', ref: 'https://loja.exemplo/caneta', compra: 0.8 },
+          { n: 2, desc: 'LAPIS PRETO NUMERO 2', marca: 'B', ref: 'https://loja.exemplo/lapis', compra: 0.5 },
+          { n: 3, desc: 'BORRACHA BRANCA MACIA', marca: 'A', ref: 'https://loja.exemplo/borracha', compra: 0.3 },
+        ],
+        { topo },
+      ),
+    ],
+    '2026-12-28T00:00:00Z',
+    'nova',
+  );
+  const quandoDe = (abas, d) => pesquisaDoItem(d, indexarPesquisas(abas)).usar?.data;
+  const abas = juntarPesquisas(velha, nova);
+  assert.equal(quandoDe(abas, 'CANETA AZUL ESFEROGRÁFICA PONTA MÉDIA'), '2026-03-10', 'a compra é a mesma da planilha de março');
+  assert.equal(quandoDe(abas, 'LAPIS PRETO NUMERO 2'), '2027-01-14', 'pesquisa nova fica com a data da planilha nova');
+  // juntar de novo, já sem a planilha antiga, não perde a data
+  assert.equal(quandoDe(juntarPesquisas(abas.filter((a) => a.arquivoId === 'nova')), 'CANETA AZUL ESFEROGRÁFICA PONTA MÉDIA'), '2026-03-10');
+  // preço conferido de novo é pesquisa nova
+  const conferida = structuredClone(nova);
+  conferida[0].itens[0].compra = 0.95;
+  assert.equal(quandoDe(juntarPesquisas(velha, conferida), 'CANETA AZUL ESFEROGRÁFICA PONTA MÉDIA'), '2027-01-14');
+  // no pregão ganho, a linha continua a daquela planilha, com a data certa
+  const ganho = { ...PROCESSO, chave: 'outra|9|2027', orgao: 'Prefeitura Municipal de Outra', amm: '900777', dataPregao: '2027-01-14', itens: [{ lote: '1', descricao: 'CANETA AZUL ESFEROGRÁFICA PONTA MÉDIA' }] };
+  const c = ondeComprar([ganho], abas).get('outra|9|2027|1');
+  assert.deepEqual([c.arquivoId, c.data, 'desde' in c], ['nova', '2026-03-10', false]);
+  assert.deepEqual(nova[0].disputa, { orgao: 'Prefeitura Municipal de Outra', modalidade: 'Pregão', pregao: '4/2027', processo: '9/2027', idPortal: '900777', data: '2027-01-14', hora: '09:00' });
+  assert.equal(velha[0].disputa, undefined);
+});
+
 test('item ganho → a pesquisa daquele pregão: pelo ID, pelo processo, pela data ou pelos mesmos itens', () => {
   const itens = [
     { n: 4, desc: 'Fralda geriátrica tamanho XG com barreira', marca: 'Exemplo', ref: 'https://www.magazineluiza.com.br/fralda', compra: 1.9 },
@@ -462,6 +504,15 @@ test('planilha gerada → a central reconhece o pregão e lê de volta o link in
   const abas = await lerXlsxAbas(bytes);
   const [p] = pesquisasDaPlanilha(abas, { arquivo: 'Pregão 55-2026 - Vila Inventada', arquivoId: 'nova', modificado: '2026-03-01T00:00:00Z' });
   assert.deepEqual([p.ident.ids, p.ident.processos, p.ident.pregoes, p.data], [['900123'], ['97/2026'], ['55/2026'], '2026-03-10']);
+  assert.deepEqual(p.disputa, {
+    orgao: PROCESSO.orgao,
+    modalidade: 'Pregão',
+    pregao: '55/2026',
+    processo: '97/2026',
+    idPortal: '900123',
+    data: '2026-03-10',
+    hora: '',
+  });
   assert.equal(p.itens[0].link, longo);
   assert.deepEqual([p.itens[1].referencia, p.itens[1].compra], ['ATACADO', null]);
   const m = ondeComprar([PROCESSO], [p]);

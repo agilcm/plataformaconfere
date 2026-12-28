@@ -10,6 +10,7 @@ import type { ErroDrive } from '../lib/privado/drive.ts';
 import { garantirGoogle } from '../lib/privado/googleLogin.ts';
 import {
   buscaDoProduto,
+  comOrigem,
   contaDaCompra,
   indexarPesquisas,
   juntarPesquisas,
@@ -17,7 +18,6 @@ import {
   ordemDaData,
   pesquisaDoItem,
   quandoPesquisou,
-  semDataPropria,
   textoDaCompra,
   totalDaCompra,
 } from '../lib/privado/ondeComprar.js';
@@ -483,7 +483,7 @@ export function JaPesquisei({ pesquisas }: { pesquisas: PesquisasDaAgil }) {
         a.itens
           .filter((q) => q.link || q.referencia || q.compra != null)
           .map((q) => ({
-            q: { ...q, arquivo: a.arquivo, arquivoId: a.arquivoId, arquivoLink: a.link, aba: a.aba, data: a.data, ate: semDataPropria(a) } as Pesquisa,
+            q: comOrigem(q, a) as Pesquisa,
             t: semAcento(`${q.descricao} ${q.marca} ${q.modelo} ${q.referencia} ${a.arquivo} ${a.aba}`),
           })),
       ),

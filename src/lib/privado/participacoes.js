@@ -32,6 +32,18 @@ const cidadeEscrita = (orgao) =>
     .replace(/\s*[-/]\s*MG\s*$/i, '')
     .trim();
 
+/** Quem licita além da prefeitura ("câmara", "saae"...): a câmara e a prefeitura da mesma cidade têm números iguais */
+export function tipoDoOrgao(orgao) {
+  const t = String(orgao || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (/\bcamara\b/.test(t)) return 'câmara';
+  if (/\bsaae\b|\bservico autonomo\b/.test(t)) return 'saae';
+  if (/\bconsorcio\b/.test(t)) return 'consórcio';
+  return /\bfundo\b|\bfundacao\b|\binstituto\b/.test(t) ? t.match(/\b(fundo|fundacao|instituto)\b/)[1] : '';
+}
+
 /**
  * O pregão da planilha de custos como um edital de Meus editais.
  * @param {{ dados: any, itens: any[], compra?: any }} t  o trabalho da área Planilha de custos (montagem.js)
@@ -40,7 +52,7 @@ const cidadeEscrita = (orgao) =>
  */
 export function editalDaPlanilha({ dados, itens, compra }, planilha = '') {
   const modalidade = dados.modalidade || 'Pregão';
-  const provisorio = `planilha:${cidadeDe(dados.orgao)}|${modalidade}|${dados.pregao.trim()}`.toLowerCase();
+  const provisorio = `planilha:${`${tipoDoOrgao(dados.orgao)} ${cidadeDe(dados.orgao)}`.trim()}|${modalidade}|${dados.pregao.trim()}`.toLowerCase();
   const noPortal = linkNoPortal(dados.idPortal, dados.portal) || compra?.link || '';
   const valor = itens.reduce((s, i) => s + (i.valorUnit || 0) * (i.quantidade || 0), 0);
   return {

@@ -31,8 +31,8 @@ export function cotacoesDe(planilhas) {
         arquivoId: a.arquivoId || '',
         arquivoLink: a.link || '',
         modificado: a.modificado || '',
-        data: a.data || '',
-        ate: semDataPropria(a),
+        data: (q.desde || a).data || '',
+        ate: q.desde ? q.desde.ate : semDataPropria(a),
         aba: a.aba,
         linha: q.linha,
       });

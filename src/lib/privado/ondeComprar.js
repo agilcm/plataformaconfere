@@ -175,6 +175,29 @@ export function cabecalhoPesquisa(linhas) {
 }
 
 /**
+ * A licitação da planilha criada no site, pela linha de cima ("Órgão: …", "Processo: 45/2027 · Pregão: 12/2027", "Data da
+ * disputa: 14/01/2027 às 09:00"); null nas planilhas de outro molde.
+ * @param {any[][]} topo
+ */
+export function disputaDaPlanilha(topo = []) {
+  const cels = topo.flat().map((x) => limpa(x));
+  const achar = (re) => cels.map((t) => t.match(re)).find(Boolean) || [];
+  const orgao = achar(/^Órgão:\s*(.+)$/i)[1] || '';
+  const [, modalidade = '', pregao = ''] = achar(/·\s*([^:·]+):\s*(\d+\/\d{4})\s*$/);
+  if (!orgao || !pregao) return null;
+  const [, d, m, a, hora = ''] = achar(/^Data da disputa:\s*(\d{2})\/(\d{2})\/(\d{4})(?:\s+às\s+(\d{2}:\d{2}))?/i);
+  return {
+    orgao,
+    modalidade: modalidade.trim(),
+    pregao,
+    processo: achar(/^Processo:\s*(\d+\/\d{4})/i)[1] || '',
+    idPortal: achar(/^ID:\s*(\d{4,7})/i)[1] || '',
+    data: d ? `${a}-${m}-${d}` : '',
+    hora,
+  };
+}
+
+/**
  * Tudo o que foi pesquisado em cada aba (com ou sem valor de compra: na hora do pedido, o link é o que importa).
  * "Onde comprar" nem sempre é link: às vezes é o fornecedor ou o catálogo ("ATACADO TAL", "catálogo tal, item 3104").
  * @param {{ nome: string, linhas: any[][], links: Record<string, string> }[]} abas
@@ -224,8 +247,10 @@ export function pesquisasDaPlanilha(abas, origem) {
       });
     }
     if (!itens.length) continue;
-    const ident = identificarAba(origem.arquivo, aba.nome, aba.linhas.slice(0, c.linha));
-    out.push({ ...origem, aba: aba.nome, data: dataDaPesquisa(ident, origem.modificado), ident, itens });
+    const topo = aba.linhas.slice(0, c.linha);
+    const ident = identificarAba(origem.arquivo, aba.nome, topo);
+    const disputa = disputaDaPlanilha(topo);
+    out.push({ ...origem, aba: aba.nome, data: dataDaPesquisa(ident, origem.modificado), ident, ...(disputa ? { disputa } : {}), itens });
   }
   return out;
 }
@@ -245,9 +270,44 @@ export function semCopias(planilhas) {
   return ficam.map((x) => x.a);
 }
 
+/** Até quando a pesquisa já existia: a data da aba ou, quando só se sabe o ano, o fim dele */
+const existiaEm = (data) => (String(data || '').length > 4 ? String(data).slice(0, 10) : data ? `${data}-12-31` : '');
+/** A mesma compra: o mesmo link (ou, sem link, o mesmo item e fornecedor), a mesma marca e o mesmo valor */
+const mesmaCompra = (q) => (q.compra == null ? '' : `${q.link || `${norm(q.descricao)}|${norm(q.referencia)}`}|${q.compra}|${norm(q.marca)}`);
+
+/**
+ * A planilha criada no site já vem com o que foi pesquisado antes. Lida de volta, essa linha não é pesquisa nova: fica com a data
+ * da planilha mais antiga que tem a mesma compra (`desde`), e a tela continua avisando quando o preço é antigo.
+ * @param {any[]} abas
+ */
+function comADataDaPesquisa(abas) {
+  const primeira = new Map();
+  const dela = (q, a) => {
+    const [x, y] = [existiaEm(q.desde?.data), existiaEm(a.data)];
+    return x && (!y || x < y) ? { dia: x, ...q.desde } : { dia: y, data: a.data, ate: semDataPropria(a) };
+  };
+  for (const a of abas)
+    for (const q of a.itens) {
+      const k = mesmaCompra(q);
+      const d = k ? dela(q, a) : null;
+      if (d?.dia && (!primeira.has(k) || d.dia < primeira.get(k).dia)) primeira.set(k, d);
+    }
+  return abas.map((a) => {
+    const dia = existiaEm(a.data);
+    let mudou = false;
+    const itens = a.itens.map((q) => {
+      const p = primeira.get(mesmaCompra(q));
+      if (!p || (dia && p.dia >= dia)) return q;
+      mudou = true;
+      return { ...q, desde: { data: p.data, ate: p.ate } };
+    });
+    return mudou ? { ...a, itens } : a;
+  });
+}
+
 /**
  * Junta listas de abas (a publicada e as que este navegador leu do Drive): da mesma aba do mesmo arquivo vale a versão
- * mais nova; as cópias em outros arquivos saem.
+ * mais nova; as cópias em outros arquivos saem. A linha repetida de uma planilha mais antiga fica com a data dela.
  * @param {...any[]} listas
  */
 export function juntarPesquisas(...listas) {
@@ -257,7 +317,7 @@ export function juntarPesquisas(...listas) {
     const ja = porId.get(id);
     if (!ja || String(a.modificado || '') > String(ja.modificado || '')) porId.set(id, a);
   }
-  return semCopias([...porId.values()]);
+  return semCopias(comADataDaPesquisa([...porId.values()]));
 }
 
 // "RJ 45" e "RJ45", "CAT 5 E" e "CAT5E" são a mesma palavra
@@ -392,18 +452,24 @@ export function outraUnidade(a, b) {
   return !!x && !!y && x !== y;
 }
 
-/** A pesquisa sem os campos de trabalho, com a planilha de onde veio. */
-const comOrigem = (q, a, extra = {}) => ({
-  ...q,
-  arquivo: a.arquivo,
-  arquivoId: a.arquivoId,
-  arquivoLink: a.link,
-  aba: a.aba,
-  data: a.data,
-  ate: semDataPropria(a),
-  modificado: a.modificado,
-  ...extra,
-});
+/**
+ * Uma linha pesquisada com a planilha de onde veio e a data da pesquisa (a da planilha mais antiga, quando a linha é repetida dela).
+ * @param {any} linha @param {any} a  a aba @param {any} [extra]
+ */
+export function comOrigem(linha, a, extra = {}) {
+  const { desde, ...q } = linha;
+  return {
+    ...q,
+    arquivo: a.arquivo,
+    arquivoId: a.arquivoId,
+    arquivoLink: a.link,
+    aba: a.aba,
+    data: desde ? desde.data : a.data,
+    ate: desde ? desde.ate : semDataPropria(a),
+    modificado: a.modificado,
+    ...extra,
+  };
+}
 
 /**
  * Onde comprar cada item ganho: a pesquisa feita para aquele pregão.
@@ -421,7 +487,7 @@ export function ondeComprar(processos, planilhas) {
       for (const { a, m } of abas) {
         const q = itemNaAba(it, a);
         // aba sem a data da disputa: vale a do pregão ganho
-        const doPregao = a.ident.datas.includes(a.data) ? '' : String(p.dataPregao || '').slice(0, 10);
+        const doPregao = a.ident.datas.includes(a.data) || q?.desde ? '' : String(p.dataPregao || '').slice(0, 10);
         if (q) achados.push(comOrigem(q, a, { como: m.como, pontos: m.pontos, ...(doPregao && { data: doPregao, ate: false }) }));
       }
       if (achados.length) out.set(`${p.chave}|${it.lote ?? ''}`, achados.sort(melhorPesquisa)[0]);

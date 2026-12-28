@@ -251,6 +251,17 @@ function Linha({ l, mudou }: { l: LinhaConcorrer; mudou: (l: LinhaConcorrer, par
   );
 }
 
+interface PlanilhaDeFora {
+  id: string;
+  nome: string;
+  link: string;
+  data: string;
+  modificado: string;
+  pregao: string;
+  /** a planilha criada no site diz qual é a licitação */
+  disputa: NonNullable<AbaPesquisada['disputa']> | null;
+}
+
 const NOVO = { orgao: '', pregao: '', processo: '', data: '', hora: '', portal: '', idPortal: '', planilha: '' };
 /** Pôr uma licitação à mão (ou completar a de uma planilha que já está no Drive) */
 function PorNaLista({ inicio, fechar }: { inicio: Partial<typeof NOVO>; fechar: () => void }) {
@@ -308,10 +319,7 @@ export function AConcorrer({ grupos, meus, abas }: { grupos: GruposConcorrer; me
   const [verFechadas, setVerFechadas] = useState(false);
   const [verFora, setVerFora] = useState(false);
   const [mudanca, setMudanca] = useState<{ id: string; titulo: string; antes: Etapa; agora: Etapa } | null>(null);
-  const fora = useMemo(
-    () => planilhasForaDaLista(abas, meus) as { id: string; nome: string; link: string; data: string; modificado: string; pregao: string }[],
-    [abas, meus],
-  );
+  const fora = useMemo(() => planilhasForaDaLista(abas, meus) as PlanilhaDeFora[], [abas, meus]);
   const mudou = (l: LinhaConcorrer, agora: Etapa) => setMudanca({ id: l.id, titulo: `${l.edital.titulo}, ${l.edital.orgao}`, antes: l.etapa as Etapa, agora });
   const semData = grupos.concorrer.filter((l) => l.passo.id === 'sem-data').length;
   const bloco = (titulo: string, texto: string, lista: LinhaConcorrer[], destaque = '') =>
@@ -404,11 +412,17 @@ export function AConcorrer({ grupos, meus, abas }: { grupos: GruposConcorrer; me
                   <a href={p.link} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline break-words">
                     {p.nome}
                   </a>
-                  <span className="block text-sm text-slate-600">{p.data ? `disputa em ${dataBR(p.data)}` : `mexida em ${dataBR(p.modificado)}`}</span>
+                  <span className="block text-sm text-slate-600">
+                    {p.disputa ? `${p.disputa.orgao} · ` : ''}
+                    {p.data ? `disputa em ${dataBR(p.data)}${p.data.length > 10 ? ` às ${p.data.slice(11, 16)}` : ''}` : `mexida em ${dataBR(p.modificado)}`}
+                  </span>
                 </span>
                 <button
                   type="button"
                   onClick={() => {
+                    // criada no site: já diz o órgão e o pregão, entra direto
+                    if (p.disputa)
+                      return guardarParticipacao(editalDigitado({ ...p.disputa, planilha: p.link }) as unknown as Parameters<typeof guardarParticipacao>[0]);
                     setNovo({ planilha: p.link, pregao: p.pregao, data: p.data.slice(0, 10), hora: p.data.slice(11, 16) });
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
