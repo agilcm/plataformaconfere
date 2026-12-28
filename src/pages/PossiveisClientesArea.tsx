@@ -7,6 +7,7 @@ import { Container } from '../components/ui.tsx';
 import GrandesZonaDaMata from './GrandesZonaDaMata.tsx';
 import MercadosZonaDaMata from './MercadosZonaDaMata.tsx';
 import PossiveisClientesTab from './PossiveisClientesTab.tsx';
+import { useEquipeDoLogin } from './prospeccaoUi.tsx';
 
 type Lista = 'mercados' | 'grandes' | 'licitacoes';
 const CHAVE = 'agilcm:possiveis-clientes-lista';
@@ -17,6 +18,7 @@ const LISTAS: [Lista, string, string][] = [
 ];
 
 export default function PossiveisClientes() {
+  useEquipeDoLogin();
   const [lista, setLista] = useState<Lista>(() => {
     const salva = localStorage.getItem(CHAVE);
     return salva === 'licitacoes' || salva === 'grandes' ? salva : 'mercados';

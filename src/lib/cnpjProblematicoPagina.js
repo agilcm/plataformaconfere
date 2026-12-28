@@ -6,7 +6,7 @@
 
 import { DE_ONDE } from '../data/agilOnde.js';
 import { chaveMunicipio } from '../data/zonaDaMata.js';
-import { telefonesDe } from './contatoCnpj.js';
+import { checarWhatsApp, linkWhatsApp, telefonesDe } from './contatoCnpj.js';
 import {
   anoCaso,
   anosDosCasos,
@@ -93,7 +93,7 @@ export function filtrarProblematicos(dados, f, indice) {
     if (cidades && !cidades.has(chaveMunicipio(r.cidade))) return false;
     if (f.classe && !ehDoTipo(r, f.classe)) return false;
     if (f.prioridade && r.prioridade !== f.prioridade) return false;
-    if (f.telefone && !(r.tel1 || r.tel2)) return false;
+    if (f.telefone && !telefonesWhatsApp(r).length) return false;
     if (f.email && !r.email) return false;
     if (f.semContador && emailDeContador(r.email)) return false;
     if (f.caso) {
@@ -268,17 +268,37 @@ export function mensagemProblematico(r, o = {}) {
 export const semFormatacao = (t) => String(t || '').replace(/[*_]/g, '');
 
 /**
- * Telefones para o WhatsApp: celular primeiro. Fixo também entra (muita empresa usa o WhatsApp Business no fixo), mas só
- * abre a conversa se o número tiver WhatsApp.
+ * Telefones para o WhatsApp: celular primeiro e, por último, os que a equipe já marcou sem WhatsApp. Fixo também entra (muita
+ * empresa usa o WhatsApp Business no fixo), mas só abre a conversa se o número tiver WhatsApp.
+ * @param {any} r
+ * @param {Record<string, unknown>} [sem]  os números marcados sem WhatsApp
  */
-export function telefonesWhatsApp(r) {
-  return [...telefonesDe({ ddd_telefone_1: r.tel1, ddd_telefone_2: r.tel2 })].sort((a, b) => Number(b.celular) - Number(a.celular));
+export function telefonesWhatsApp(r, sem = {}) {
+  const ordem = (t) => (sem[t.numero] ? 2 : 0) + (t.celular ? 0 : 1);
+  return telefonesDe({ ddd_telefone_1: r.tel1, ddd_telefone_2: r.tel2 }).sort((a, b) => ordem(a) - ordem(b));
 }
 
-/** Link do WhatsApp com a mensagem pronta para o melhor telefone; vazio sem telefone */
-export function linkWhatsAppProblematico(r, msg) {
-  const t = telefonesWhatsApp(r)[0];
-  return t ? `https://wa.me/55${t.numero}?text=${encodeURIComponent(msg)}` : '';
+/** Ainda há número para tentar no WhatsApp? Com soCelular, os fixos não contam */
+export const daParaTentar = (r, sem = {}, soCelular = false) => telefonesWhatsApp(r).some((t) => !sem[t.numero] && (t.celular || !soCelular));
+
+/** Em quantas empresas diferentes da lista (raiz do CNPJ) cada telefone aparece: o do contador se repete */
+export function empresasPorTelefone(empresas) {
+  const quais = new Map();
+  for (const r of empresas) for (const { numero } of telefonesWhatsApp(r)) quais.set(numero, (quais.get(numero) || new Set()).add(r.cnpj.slice(0, 8)));
+  return new Map([...quais].map(([numero, raizes]) => [numero, raizes.size]));
+}
+
+/** Link do WhatsApp com a mensagem pronta para o melhor telefone; vazio se não há número para tentar */
+export function linkWhatsAppProblematico(r, msg, sem = {}) {
+  const t = telefonesWhatsApp(r, sem).find((x) => !sem[x.numero]);
+  return t ? linkWhatsApp(t.numero, msg) : '';
+}
+
+/** A checagem do melhor número da empresa, para a planilha Excel */
+export function checagemProblematico(r, sem = {}, porTelefone = new Map()) {
+  const t = telefonesWhatsApp(r, sem)[0];
+  if (!t) return r.tel1 || r.tel2 ? 'O telefone do cadastro não existe' : 'Sem telefone no cadastro';
+  return checarWhatsApp(t, { sem, empresas: porTelefone.get(t.numero) }).texto;
 }
 
 /** Linhas da planilha Excel (uma por estabelecimento), com todos os dados */
@@ -391,7 +411,7 @@ export function abasPlanilhaProblematicos(dados, lista, etapa, extra) {
     };
     for (const a of anos) linha[`${futuro(a) ? 'Saem' : 'Saíram'} do Simples ${a}`] = conta((r) => daqui(r) && caso('simples', a)(r));
     for (const a of anos) linha[`${futuro(a) ? 'Saem' : 'Saíram'} do MEI ${a}`] = conta((r) => daqui(r) && caso('mei', a)(r));
-    linha['Com telefone'] = conta((r) => daqui(r) && (r.tel1 || r.tel2));
+    linha['Com telefone'] = conta((r) => daqui(r) && telefonesWhatsApp(r).length);
     linha['Com e-mail'] = conta((r) => daqui(r) && r.email);
     return linha;
   });
@@ -440,6 +460,10 @@ export function abasPlanilhaProblematicos(dados, lista, etapa, extra) {
     [
       'WhatsApp',
       'A coluna WhatsApp abre a conversa com a mensagem pronta (no celular ou no WhatsApp Web). "Enviado em" é a data em que alguém marcou o envio no site; marcar na planilha não volta para o site.',
+    ],
+    [
+      'Checagem do número',
+      'O que dá para saber antes de abrir a conversa. O WhatsApp não deixa consultar se um número tem conta: vale o tipo do número (celular ou fixo), se ele pode existir, em quantas empresas da lista ele se repete (deve ser do contador) e o que a equipe já marcou no site como sem WhatsApp.',
     ],
     ['LGPD', 'Dados públicos da Receita, mas com nomes de pessoas: use só para oferecer o serviço e tire da lista quem pedir para não ser procurado.'],
   ].map(([Item, Explicação]) => ({ Item, Explicação }));

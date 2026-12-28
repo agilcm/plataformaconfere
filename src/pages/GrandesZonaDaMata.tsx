@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Container, Icon } from '../components/ui.tsx';
 import { baixarXlsx } from '../lib/xlsx.js';
 import { linkWhatsApp } from '../lib/contatoCnpj.js';
+import { useSemWhats } from '../lib/meusEditais.ts';
 import { cnpjFormatado } from '../lib/possiveisClientes.js';
 import {
   assuntoGrande,
@@ -77,6 +78,7 @@ const seletor = 'px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-[1
 
 export default function GrandesZonaDaMata() {
   const { dados, estado } = useClientesCifrados<GrandesDados>('grandes');
+  const semWhats = useSemWhats();
   const [busca, setBusca] = useState('');
   const [micro, setMicro] = useState('');
   const [cidade, setCidade] = useState('');
@@ -377,7 +379,7 @@ export default function GrandesZonaDaMata() {
             <ul className="mt-3 grid gap-3 lg:grid-cols-2">
               {lista.slice(0, mostrar).map((x) => {
                 const tels = [x.tel1, x.tel2].filter(Boolean);
-                const cel = tels.find(ehCelular);
+                const cel = tels.find((t) => ehCelular(t) && !semWhats[t]);
                 const idade = anos(x.abertura);
                 const feito = contatados[x.cnpj];
                 const local = [x.endereco, x.bairro, `${nomeDaCidade(x.cidade)}-MG`].filter(Boolean).join(', ');
@@ -408,7 +410,7 @@ export default function GrandesZonaDaMata() {
                     <p className="mt-2 text-[15px] text-slate-700">{local}</p>
                     <p className="mt-1 text-sm text-slate-600 tabular-nums">
                       CNPJ {cnpjFormatado(x.cnpj)}
-                      {tels.length > 0 && <> · {tels.map(telefoneFormatado).join(' · ')}</>}
+                      {tels.length > 0 && <> · {tels.map((t) => `${telefoneFormatado(t)}${semWhats[t] ? ' (sem WhatsApp)' : ''}`).join(' · ')}</>}
                       {x.email && <> · {x.email}</>}
                     </p>
                     {obrigada100(x) && (

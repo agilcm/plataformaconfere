@@ -8,7 +8,7 @@ import { Container, Icon } from '../components/ui.tsx';
 import { cnpjFormatado, cnpjValido } from '../lib/possiveisClientes.js';
 import { filtrarCadastro, linhasPlanilhaCadastro, mensagemCadastro, ordemCadastro, porteDe, textoBusca } from '../lib/consultaCnpj.js';
 import { linkWhatsApp, telefonesDe } from '../lib/contatoCnpj.js';
-import { atualizarFunil, ETAPAS_FUNIL, PREFIXO_FUNIL, useFunil, type EtapaFunil, type MeuEdital } from '../lib/meusEditais.ts';
+import { atualizarFunil, ETAPAS_FUNIL, PREFIXO_FUNIL, useFunil, useSemWhats, type EtapaFunil, type MeuEdital } from '../lib/meusEditais.ts';
 import { baixarXlsx } from '../lib/xlsx.js';
 import { ROUTES } from '../lib/routes.ts';
 import { Cadeado, campo, chip, dataBR, useClientesCifrados } from './prospeccaoUi.tsx';
@@ -62,6 +62,7 @@ const etapaDe = (r?: MeuEdital) => (r ? ETAPAS_FUNIL.find((x) => x.id === r.etap
 
 function Cartao({ e, cnae, registro, ramos }: { e: Empresa; cnae: Record<string, string>; registro?: MeuEdital; ramos: number }) {
   const [copiado, setCopiado] = useState(false);
+  const semWhats = useSemWhats();
   const telefones = telefonesDe({ ddd_telefone_1: e.tel1, ddd_telefone_2: e.tel2 });
   const msg = mensagemCadastro(e);
   const copiar = async () => {
@@ -99,7 +100,7 @@ function Cartao({ e, cnae, registro, ramos }: { e: Empresa; cnae: Record<string,
       </p>
       <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[15px]">
         {telefones.map((t) =>
-          t.celular ? (
+          t.celular && !semWhats[t.numero] ? (
             <a
               key={t.numero}
               href={linkWhatsApp(t.numero, msg)}
@@ -113,6 +114,7 @@ function Cartao({ e, cnae, registro, ramos }: { e: Empresa; cnae: Record<string,
           ) : (
             <a key={t.numero} href={`tel:+55${t.numero}`} className="font-bold text-[#0369B3] underline underline-offset-4">
               Telefone {t.texto}
+              {semWhats[t.numero] && ' (sem WhatsApp)'}
             </a>
           ),
         )}

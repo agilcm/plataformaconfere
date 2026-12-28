@@ -26,6 +26,9 @@ export const ETAPAS_FUNIL = [
 ] as const;
 export type EtapaFunil = (typeof ETAPAS_FUNIL)[number]['id'];
 export const PREFIXO_FUNIL = 'funil:';
+// Número sem WhatsApp, marcado por quem tentou: um registro "funil:semwhats:<número>" por número, na mesma lista. Assim vale
+// para a equipe toda, em qualquer empresa que tenha aquele telefone e em todas as listas do Privado.
+const PREFIXO_SEM_WHATS = `${PREFIXO_FUNIL}semwhats:`;
 
 export interface MeuEdital {
   edital: {
@@ -47,8 +50,10 @@ export interface MeuEdital {
     itens?: number;
     processo?: string;
     idPortal?: string;
+    // do funil: o número do WhatsApp em que a mensagem foi aberta (ou "e-mail")
+    para?: string;
   };
-  etapa: Etapa | EtapaFunil;
+  etapa: Etapa | EtapaFunil | 'semwhats';
   nota: string;
   por?: string; // quem salvou (nome digitado ao conectar à planilha da equipe)
   salvoEm: string;
@@ -113,19 +118,20 @@ function assinar(aviso: () => void) {
 }
 
 const VAZIO: Record<string, MeuEdital> = {};
-// a lista separada em editais e funil (refeita só quando a lista muda)
-let separada: { base: Record<string, MeuEdital> | null; editais: Record<string, MeuEdital>; funil: Record<string, MeuEdital> } = {
-  base: null,
-  editais: VAZIO,
-  funil: VAZIO,
-};
+// a lista separada em editais, funil e números sem WhatsApp (refeita só quando a lista muda)
+type Lista = Record<string, MeuEdital>;
+let separada: { base: Lista | null; editais: Lista; funil: Lista; semWhats: Lista } = { base: null, editais: VAZIO, funil: VAZIO, semWhats: VAZIO };
 function separar() {
   const base = ler();
   if (separada.base !== base) {
-    const editais: Record<string, MeuEdital> = {};
-    const funil: Record<string, MeuEdital> = {};
-    for (const [id, m] of Object.entries(base)) (id.startsWith(PREFIXO_FUNIL) ? funil : editais)[id] = m;
-    separada = { base, editais, funil };
+    const editais: Lista = {};
+    const funil: Lista = {};
+    const semWhats: Lista = {};
+    for (const [id, m] of Object.entries(base)) {
+      if (id.startsWith(PREFIXO_SEM_WHATS)) semWhats[id.slice(PREFIXO_SEM_WHATS.length)] = m;
+      else (id.startsWith(PREFIXO_FUNIL) ? funil : editais)[id] = m;
+    }
+    separada = { base, editais, funil, semWhats };
   }
   return separada;
 }
@@ -146,13 +152,62 @@ export function useFunil(): Record<string, MeuEdital> {
   );
 }
 
+/** Os números que a equipe já tentou e não têm WhatsApp: "32999999999" → quem marcou e quando */
+export function useSemWhats(): Record<string, MeuEdital> {
+  return useSyncExternalStore(
+    assinar,
+    () => separar().semWhats,
+    () => VAZIO,
+  );
+}
+
+/**
+ * Marca (ou desmarca) um número que o WhatsApp não achou. A mensagem não saiu: a empresa que entrou em "Mensagem enviada" por
+ * este número volta para "Sem contato", para o lembrete de retorno não tocar à toa.
+ * @param semOutro  CNPJ da empresa que só tem este número para tentar (registro antigo não guardava o número usado)
+ */
+export function marcarSemWhats(t: { numero: string; texto: string }, sim = true, semOutro = '') {
+  const id = PREFIXO_SEM_WHATS + t.numero;
+  if (!sim) return removerMeuEdital(id);
+  const atual = { ...ler() };
+  const removidos = lerRemovidos();
+  delete removidos[id];
+  const agora = new Date().toISOString();
+  atual[id] = {
+    edital: {
+      id,
+      titulo: t.texto,
+      objeto: 'Número sem WhatsApp',
+      orgao: '',
+      municipio: '',
+      modalidade: 'Prospecção',
+      valor: null,
+      propostasAte: null,
+      link: '',
+    },
+    etapa: 'semwhats',
+    nota: '',
+    por: equipe()?.nome || '',
+    salvoEm: agora,
+    atualizadoEm: agora,
+  };
+  for (const [k, m] of Object.entries(atual)) {
+    if (!k.startsWith(PREFIXO_FUNIL) || m.etapa !== 'contato' || m.nota) continue;
+    if (m.edital.para !== t.numero && (m.edital.para || k !== PREFIXO_FUNIL + semOutro)) continue;
+    removidos[k] = { ...m, atualizadoEm: agora };
+    delete atual[k];
+  }
+  gravar(atual, removidos);
+}
+
 /**
  * Muda a etapa, a anotação ou a data de retorno de uma empresa no funil. Etapa '' ("sem contato") tira do funil.
  * @param e  a empresa da lista Possíveis clientes
+ * @param p  para: o número do WhatsApp em que a mensagem foi aberta (ou "e-mail")
  */
 export function atualizarFunil(
   e: { cnpj: string; razao: string; cidade: string; uf: string },
-  p: { etapa?: EtapaFunil | ''; nota?: string; retornarEm?: string | null },
+  p: { etapa?: EtapaFunil | ''; nota?: string; retornarEm?: string | null; para?: string },
 ) {
   const id = PREFIXO_FUNIL + e.cnpj;
   const atual = { ...ler() };
@@ -180,7 +235,11 @@ export function atualizarFunil(
   };
   atual[id] = {
     ...base,
-    edital: p.retornarEm !== undefined ? { ...base.edital, propostasAte: p.retornarEm || null } : base.edital,
+    edital: {
+      ...base.edital,
+      ...(p.retornarEm !== undefined ? { propostasAte: p.retornarEm || null } : {}),
+      ...(p.para ? { para: p.para } : {}),
+    },
     ...(p.etapa ? { etapa: p.etapa } : {}),
     ...(p.nota !== undefined ? { nota: p.nota } : {}),
     atualizadoEm: agora,
@@ -275,7 +334,7 @@ export function importarMeusEditais(texto: string): number {
   const atual = { ...ler() };
   let n = 0;
   for (const [id, m] of Object.entries(vindos)) {
-    if (!m?.edital?.id || ![...ETAPAS, ...ETAPAS_FUNIL].some((e) => e.id === m.etapa)) continue;
+    if (!m?.edital?.id || !(id.startsWith(PREFIXO_SEM_WHATS) || [...ETAPAS, ...ETAPAS_FUNIL].some((e) => e.id === m.etapa))) continue;
     if (!atual[id] || (m.atualizadoEm || '') > (atual[id].atualizadoEm || '')) {
       atual[id] = m;
       n++;

@@ -80,3 +80,58 @@ test('planilha de custos criada: entra em "Vamos participar" sem duplicar nem vo
     delete globalThis.window;
   }
 });
+
+test('número sem WhatsApp: vale para a equipe, tira o envio que não saiu e dá para desfazer', async () => {
+  const guardado = new Map();
+  globalThis.localStorage = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => guardado.set(k, String(v)), removeItem: (k) => guardado.delete(k) };
+  globalThis.window = { dispatchEvent: () => true };
+  try {
+    const m = await import('../src/lib/meusEditais.ts?semwhats');
+    const lista = () => JSON.parse(guardado.get('agilcm:meus-editais') || '{}');
+    const tirados = () => Object.keys(JSON.parse(guardado.get('agilcm:meus-editais:removidos') || '{}')).sort();
+    const empresa = (cnpj) => ({ cnpj, razao: 'EMPRESA FICTICIA', cidade: 'Ubá', uf: 'MG' });
+    const t = { numero: '32988887771', texto: '(32) 98888-7771' };
+    const enviar = (cnpj, para) => m.atualizarFunil(empresa(cnpj), { etapa: 'contato', retornarEm: '2026-12-31', para });
+    enviar('A', t.numero);
+    enviar('B', t.numero); // outra empresa com o mesmo telefone
+    enviar('C', '32988880000'); // outro número
+    enviar('D', 'e-mail');
+    enviar('E', ''); // registro antigo, sem o número
+    enviar('F', t.numero);
+    m.atualizarFunil(empresa('F'), { nota: 'ligou de volta' });
+    enviar('G', t.numero);
+    m.atualizarFunil(empresa('G'), { etapa: 'respondeu' });
+    assert.equal(lista()['funil:A'].edital.para, t.numero);
+    assert.equal(lista()['funil:A'].edital.propostasAte, '2026-12-31');
+
+    m.marcarSemWhats(t);
+    const marca = lista()['funil:semwhats:32988887771'];
+    assert.equal(marca.edital.titulo, '(32) 98888-7771');
+    assert.equal(marca.etapa, 'semwhats');
+    assert.deepEqual(
+      Object.keys(lista()).sort(),
+      ['funil:C', 'funil:D', 'funil:E', 'funil:F', 'funil:G', 'funil:semwhats:32988887771'],
+      'A e B voltam para a fila; e-mail, outro número, anotação e quem já respondeu ficam',
+    );
+    assert.deepEqual(tirados(), ['funil:A', 'funil:B']);
+
+    // desfazer vai para a equipe como remoção; marcar de novo volta
+    m.marcarSemWhats(t, false);
+    assert.ok(!lista()['funil:semwhats:32988887771'] && tirados().includes('funil:semwhats:32988887771'));
+    // empresa que só tem este número: o registro antigo dela também sai
+    m.marcarSemWhats(t, true, 'E');
+    assert.ok(!lista()['funil:E'] && lista()['funil:C']);
+    assert.ok(!tirados().includes('funil:semwhats:32988887771'));
+
+    // a cópia de segurança leva a marca
+    const copia = m.exportarMeusEditais();
+    m.marcarSemWhats(t, false);
+    const v = JSON.parse(copia);
+    v.editais['funil:semwhats:32988887771'].atualizadoEm = '2999-01-01T00:00:00.000Z';
+    m.importarMeusEditais(JSON.stringify(v));
+    assert.ok(lista()['funil:semwhats:32988887771']);
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.window;
+  }
+});

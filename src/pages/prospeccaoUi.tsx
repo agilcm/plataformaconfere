@@ -2,7 +2,7 @@
 // sobre de onde vêm os dados.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { chaveDoTexto, decifrar } from '../lib/cofre.js';
-import { conectarEquipe, equipe } from '../lib/meusEditais.ts';
+import { conectarEquipe, equipe, type MeuEdital } from '../lib/meusEditais.ts';
 import { CHAVE_PROSPECCAO, chavePeloLogin } from '../lib/privado/auth.ts';
 import { Icon } from '../components/ui.tsx';
 import { CodigoDasListas } from '../components/CodigoListas.tsx';
@@ -186,6 +186,18 @@ export function useEquipeDoLogin() {
   useEffect(() => {
     if (dados?.senha && !equipe()) conectarEquipe({ url: '', senha: dados.senha, nome: '' }, true).catch(() => {});
   }, [dados]);
+}
+
+/** Depois de tentar: marca o número que o WhatsApp não achou (vale para a equipe toda, em todas as listas) ou desfaz a marca */
+export function SemWhats({ marca, aoMarcar }: { marca?: MeuEdital; aoMarcar: (sim: boolean) => void }) {
+  return (
+    <span className="text-[15px] text-slate-700">
+      {marca ? `Marcado em ${dataBR(marca.salvoEm)}${marca.por ? ` por ${marca.por}` : ''}.` : 'O WhatsApp não achou este número?'}{' '}
+      <button type="button" onClick={() => aoMarcar(!marca)} className="font-bold text-[#0369B3] underline underline-offset-4 cursor-pointer">
+        {marca ? 'Desfazer' : 'Marcar: não tem WhatsApp'}
+      </button>
+    </span>
+  );
 }
 
 /** A lista só da equipe não abriu com o login desta aba: o código que libera o login (uma vez só, vale em qualquer computador) */

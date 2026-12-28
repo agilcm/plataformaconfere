@@ -12,6 +12,9 @@ import {
   abasPlanilhaProblematicos,
   filtrarProblematicos,
   linhasPlanilhaProblematicos,
+  checagemProblematico,
+  daParaTentar,
+  empresasPorTelefone,
   linkWhatsAppProblematico,
   mensagemProblematico,
   motivoMei,
@@ -406,6 +409,29 @@ test('mensagem e planilha', () => {
   const link = linkWhatsAppProblematico(dois, 'Olá, tudo bem?');
   assert.equal(link, 'https://wa.me/5532988887777?text=Ol%C3%A1%2C%20tudo%20bem%3F');
   assert.equal(linkWhatsAppProblematico(registro({ tel1: '', tel2: '' }), 'x'), '');
+
+  // número que a equipe já marcou sem WhatsApp vai para o fim e não é mais aberto
+  const semCel = { 32988887777: {} };
+  assert.deepEqual(
+    telefonesWhatsApp(dois, semCel).map((t) => t.numero),
+    ['3234221234', '32988887777'],
+  );
+  assert.match(linkWhatsAppProblematico(dois, 'x', semCel), /^https:\/\/wa\.me\/553234221234\?/);
+  assert.equal(daParaTentar(dois), true);
+  assert.equal(daParaTentar(dois, semCel), true, 'ainda tem o fixo');
+  assert.equal(daParaTentar(dois, semCel, true), false, 'mas nenhum celular');
+  const semNenhum = { ...semCel, 3234221234: {} };
+  assert.equal(daParaTentar(dois, semNenhum), false);
+  assert.equal(linkWhatsAppProblematico(dois, 'x', semNenhum), '');
+  assert.equal(checagemProblematico(dois), 'Celular: deve ter WhatsApp');
+  assert.equal(checagemProblematico(dois, semCel), 'Fixo: só se usar o WhatsApp Business');
+  assert.equal(checagemProblematico(dois, semNenhum), 'Não tem WhatsApp');
+  assert.equal(checagemProblematico(registro({ tel1: '3200000000', tel2: '' })), 'O telefone do cadastro não existe');
+  assert.equal(checagemProblematico(registro({ tel1: '', tel2: '' })), 'Sem telefone no cadastro');
+  // o mesmo telefone em várias empresas é o do contador; matriz e filial contam uma vez
+  const varias = ['11111111000111', '11111111000200', '22222222000122', '33333333000133'].map((cnpj) => registro({ cnpj, tel1: '3288887777', tel2: '' }));
+  assert.equal(empresasPorTelefone(varias).get('32988887777'), 3);
+  assert.match(checagemProblematico(varias[0], {}, empresasPorTelefone(varias)), /3 empresas desta lista, então deve ser do contador/);
 
   const socios = Array.from({ length: 6 }, (_, i) => ({ nome: `SOCIO ${i + 1}`, doc: '***123456**', pj: false, qual: '22', entrada: '2020-01-01' }));
   const [l] = linhasPlanilhaProblematicos({ qualificacao: { 22: 'Sócio', 49: 'Sócio-Administrador' }, natureza: {}, cnae: {} }, [registro({ socios })]);

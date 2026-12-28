@@ -122,8 +122,7 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
               conferir antes, porque a saída pode ter sido escolha da empresa ou já estar resolvida.
             </li>
             <li>
-              Comece pela <strong>prioridade alta</strong>, com telefone e ainda sem mensagem. Dentro de cada prioridade, os casos mais recentes já vêm
-              primeiro.
+              Comece pela <strong>prioridade alta</strong>, com celular e ainda sem mensagem. Dentro de cada prioridade, os casos mais recentes já vêm primeiro.
             </li>
             <li>
               Envie pelo botão <strong>Enviar WhatsApp</strong> e leia a mensagem antes de mandar. O site marca o envio e agenda o retorno em 3 dias.
@@ -141,21 +140,27 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
               guardado neste navegador) para a mensagem sair com "Aqui é (seu nome), da Ágil CM".
             </li>
             <li>
-              <strong>Monte a fila do dia.</strong> Prioridade <em>Alta</em>, Mensagem <em>Falta enviar</em> e <em>Com telefone</em>. Se quiser, uma cidade por
-              vez. De dezembro a janeiro, comece por quem <em>saiu (ou sai) do MEI</em>: a volta ao MEI é pedida em janeiro (em 2027, até o dia 29). De agosto a
-              setembro, comece por quem <em>saiu (ou sai) do Simples</em>: a volta ao Simples agora é pedida em setembro. Para oferecer a entrega de declarações
-              em atraso, use o Tipo de caso <em>Omissão de declaração</em>.
+              <strong>Monte a fila do dia.</strong> Prioridade <em>Alta</em>, Mensagem <em>Falta enviar</em> e <em>Com celular (deve ter WhatsApp)</em>. Se
+              quiser, uma cidade por vez. De dezembro a janeiro, comece por quem <em>saiu (ou sai) do MEI</em>: a volta ao MEI é pedida em janeiro (em 2027, até
+              o dia 29). De agosto a setembro, comece por quem <em>saiu (ou sai) do Simples</em>: a volta ao Simples agora é pedida em setembro. Para oferecer a
+              entrega de declarações em atraso, use o Tipo de caso <em>Omissão de declaração</em>.
             </li>
             <li>
               <strong>Confira a empresa</strong> antes de enviar (seção 4). Leva um minuto e evita mandar mensagem errada.
             </li>
             <li>
-              <strong>Envie.</strong> Clique em <em>Enviar WhatsApp</em> (o celular vem primeiro; o fixo também aparece porque muita empresa usa o WhatsApp
-              Business no fixo). O WhatsApp abre com a mensagem pronta: leia, ajuste se precisar e envie.
+              <strong>Envie.</strong> Ao lado de cada telefone, o site diz o que esperar antes do clique: <em>Celular: deve ter WhatsApp</em>,{' '}
+              <em>Fixo: só se usar o WhatsApp Business</em> ou que o número está em várias empresas da lista e deve ser do contador. Telefone que não existe
+              (0000-0000, por exemplo) já aparece sem botão. Clique em <em>Enviar WhatsApp</em>: ele abre com a mensagem pronta. Leia, ajuste se precisar e
+              envie.
             </li>
             <li>
               <strong>Confira a marcação.</strong> Ao abrir o WhatsApp, o site marca <em>Já enviei</em> e põe a empresa no funil como <em>Mensagem enviada</em>,
-              com retorno em 3 dias (o lembrete chega pelo Telegram). Se acabou não enviando (o número não tem WhatsApp, por exemplo), desmarque.
+              com retorno em 3 dias (o lembrete chega pelo Telegram). Se acabou não enviando, desmarque.
+            </li>
+            <li>
+              <strong>O WhatsApp não achou o número?</strong> Volte à lista e clique em <em>Marcar: não tem WhatsApp</em>. O site desfaz o envio, tira o botão
+              desse número para a equipe toda e, se a empresa não tiver outro, ela vai para o filtro <em>Sem WhatsApp</em>: aí é ligar ou mandar e-mail.
             </li>
             <li>
               <strong>Faça um único lembrete.</strong> No dia do retorno, quem não respondeu recebe uma mensagem curta, por exemplo:{' '}
@@ -436,7 +441,8 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
             </li>
             <li>
               <strong>WhatsApp.</strong> Use o WhatsApp Business da Ágil, com foto, nome, site e horário no perfil. Poucas mensagens por dia, sem insistir: um
-              envio e, no máximo, um lembrete.
+              envio e, no máximo, um lembrete. Não use programa ou site que confere números em massa: o WhatsApp não tem essa consulta, os termos dele proíbem
+              robôs e coleta de dados sem autorização, e a conta da Ágil pode ser suspensa.
             </li>
             <li>
               <strong>Linguagem.</strong> Use "pode" e evite tom de ameaça. Nunca diga que fala em nome da Receita ou do governo, não prometa resultado ("vamos

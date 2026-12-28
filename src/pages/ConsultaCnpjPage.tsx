@@ -15,9 +15,9 @@ import { consultarReceita, linkWhatsApp, telefonesDe } from '../lib/contatoCnpj.
 import { cadastroDaReceita, cnpjsDoTexto, linhasPlanilhaReceita, textoCadastro } from '../lib/consultaCnpj.js';
 import { cnpjFormatado, cnpjValido, DIGITOS_PARTE, expandirDiagnostico, nomeSemCpf } from '../lib/possiveisClientes.js';
 import { analisar } from '../lib/diagnostico.js';
-import { atualizarFunil, ETAPAS_FUNIL, PREFIXO_FUNIL, useFunil, type EtapaFunil } from '../lib/meusEditais.ts';
+import { atualizarFunil, ETAPAS_FUNIL, PREFIXO_FUNIL, useFunil, useSemWhats, type EtapaFunil } from '../lib/meusEditais.ts';
 import { baixarXlsx } from '../lib/xlsx.js';
-import { campo, dataBR } from './prospeccaoUi.tsx';
+import { campo, dataBR, useEquipeDoLogin } from './prospeccaoUi.tsx';
 import EmpresasRegiao from './EmpresasRegiao.tsx';
 import CnpjProblematico from './CnpjProblematico.tsx';
 
@@ -73,6 +73,7 @@ async function historico(cnpj: string): Promise<Historico | null> {
 
 function Ficha({ c, hist }: { c: Cadastro; hist: Historico | null }) {
   const funil = useFunil();
+  const semWhats = useSemWhats();
   const registro = funil[PREFIXO_FUNIL + c.cnpj];
   const [copiado, setCopiado] = useState(false);
   const [todas, setTodas] = useState(false);
@@ -155,7 +156,7 @@ function Ficha({ c, hist }: { c: Cadastro; hist: Historico | null }) {
           </p>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[16px]">
             {telefones.map((t) =>
-              t.celular ? (
+              t.celular && !semWhats[t.numero] ? (
                 <a
                   key={t.numero}
                   href={linkWhatsApp(t.numero)}
@@ -169,6 +170,7 @@ function Ficha({ c, hist }: { c: Cadastro; hist: Historico | null }) {
               ) : (
                 <a key={t.numero} href={`tel:+55${t.numero}`} className="font-bold text-[#0369B3] underline underline-offset-4">
                   Telefone {t.texto}
+                  {semWhats[t.numero] && ' (sem WhatsApp)'}
                 </a>
               ),
             )}
@@ -458,6 +460,7 @@ function VariosCnpj() {
 }
 
 export default function ConsultaCnpjPage() {
+  useEquipeDoLogin();
   const [parte, setParte] = useState<Parte>('um');
   const [cnpjInicial, setCnpjInicial] = useState('');
   useEffect(() => {

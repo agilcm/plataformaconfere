@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mensagemContato, mensagemEdital, notaOportunidade, objetoLegivel } from '../src/lib/diagnostico.js';
 import { editaisParaEmpresa, indiceEditais, palavras, perfilEmpresa } from '../src/lib/editaisParaEmpresa.js';
-import { buscarContato, contatoDe, linkWhatsApp, telefonesDe } from '../src/lib/contatoCnpj.js';
+import { buscarContato, checarWhatsApp, contatoDe, linkWhatsApp, telefonesDe, telefonesErrados } from '../src/lib/contatoCnpj.js';
 import { mensagemRetornos, quentesSemContato, retornosDoFunil } from '../src/lib/funilAviso.js';
 import { cnpjValido, DIGITOS_PARTE, expandirDiagnostico, montarDiagnosticos } from '../src/lib/possiveisClientes.js';
 
@@ -129,6 +129,25 @@ test('editais abertos que combinam: palavras do que a empresa disputou, raras no
   assert.equal(editaisParaEmpresa(QUENTE, LICS, idx, { agora, soZonaDaMata: true }).length, 0, 'Lavras não é da Zona da Mata');
 });
 
+test('checagem do número antes do WhatsApp: fora o que não pode existir; celular, fixo, marcado e repetido', () => {
+  const de = (n) => telefonesDe({ ddd_telefone_1: n }).map((t) => t.texto);
+  // preenchimento do cadastro, DDD que não existe, fixo com começo impossível, número curto
+  for (const n of ['3200000000', '32999999999', '3299999999', '32912345678', '3287654321', '2034221234', '3213221234', '32812345678', '34221234'])
+    assert.deepEqual(de(n), [], n);
+  assert.deepEqual(telefonesErrados({ ddd_telefone_1: '3200000000', ddd_telefone_2: '32988887771' }), ['3200000000']);
+  assert.deepEqual(telefonesErrados({ ddd_telefone_1: '', ddd_telefone_2: '3234221234' }), []);
+  assert.deepEqual(de('11912345670'), ['(11) 91234-5670'], 'celular de São Paulo que começa com 91');
+
+  const [cel, fixo] = telefonesDe({ ddd_telefone_1: '32988887771', ddd_telefone_2: '3234221234' });
+  assert.deepEqual(checarWhatsApp(cel), { chance: 'sim', texto: 'Celular: deve ter WhatsApp' });
+  assert.deepEqual(checarWhatsApp(fixo), { chance: 'talvez', texto: 'Fixo: só se usar o WhatsApp Business' });
+  assert.deepEqual(checarWhatsApp(cel, { sem: { 32988887771: {} } }), { chance: 'nao', texto: 'Não tem WhatsApp' });
+  assert.equal(checarWhatsApp(cel, { empresas: 2 }).chance, 'sim', 'duas empresas podem ser do mesmo dono');
+  const doContador = checarWhatsApp(cel, { empresas: 7 });
+  assert.equal(doContador.chance, 'talvez');
+  assert.match(doContador.texto, /Está em 7 empresas desta lista, então deve ser do contador/);
+});
+
 test('contato pelo cadastro do CNPJ: telefones, celular com WhatsApp, e-mail e a segunda fonte', async () => {
   assert.deepEqual(telefonesDe({ ddd_telefone_1: '3234221234', ddd_telefone_2: '32999217912' }), [
     { texto: '(32) 3422-1234', numero: '3234221234', celular: false },
@@ -179,6 +198,7 @@ test('lembrete do funil: retornar hoje, atrasados e quentes sem contato', () => 
     'funil:33333333000133': { edital: { titulo: 'DELTA LTDA', municipio: 'Ubá', propostasAte: '2026-11-14' }, etapa: 'respondeu', nota: '' },
     'funil:44444444000144': { edital: { titulo: 'FECHADA LTDA', municipio: 'Ubá', propostasAte: '2026-11-10' }, etapa: 'fechou' },
     'funil:55555555000155': { edital: { titulo: 'FUTURA LTDA', municipio: 'Ubá', propostasAte: '2026-11-30' }, etapa: 'contato' },
+    'funil:semwhats:32988887771': { edital: { titulo: '(32) 98888-7771', propostasAte: null }, etapa: 'semwhats' },
     'funil:66666666000166': { edital: { titulo: 'APAGADA', propostasAte: '2026-11-18' }, etapa: 'contato', removido: true },
     'abc/2026/1': { edital: { titulo: 'Edital qualquer', propostasAte: '2026-11-18' }, etapa: 'interesse' },
   };

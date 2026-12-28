@@ -26,6 +26,9 @@ import {
   rotuloCaso,
   anoCaso,
   anosDosCasos,
+  checagemProblematico,
+  daParaTentar,
+  empresasPorTelefone,
   semCpf,
   semFormatacao,
   SITUACOES,
@@ -33,11 +36,11 @@ import {
   textoBuscaProblematico,
   TIPOS_DE_CASO,
 } from '../lib/cnpjProblematicoPagina.js';
-import { linkWhatsApp } from '../lib/contatoCnpj.js';
-import { atualizarFunil, ETAPAS_FUNIL, PREFIXO_FUNIL, useFunil, type EtapaFunil, type MeuEdital } from '../lib/meusEditais.ts';
+import { checarWhatsApp, linkWhatsApp, telefonesErrados } from '../lib/contatoCnpj.js';
+import { atualizarFunil, ETAPAS_FUNIL, marcarSemWhats, PREFIXO_FUNIL, useFunil, useSemWhats, type EtapaFunil, type MeuEdital } from '../lib/meusEditais.ts';
 import { baixarXlsx } from '../lib/xlsx.js';
 import ManualProblematico from './ManualProblematico.tsx';
-import { Cadeado, campo, chip, dataBR, useClientesCifrados } from './prospeccaoUi.tsx';
+import { Cadeado, campo, chip, dataBR, SemWhats, useClientesCifrados } from './prospeccaoUi.tsx';
 
 type Classe = 'problema' | 'crescimento' | 'verificar';
 /** Opção do filtro "Tipo de caso": a classe ou, dentro de "Problema", a omissão de declaração */
@@ -132,12 +135,17 @@ const lerRemetente = () => {
     return '';
   }
 };
-// filtro de envio (pelo funil de prospecção: quem tem registro já recebeu a mensagem)
+// filtro de envio (pelo funil de prospecção: quem tem registro já recebeu a mensagem; sem registro, falta enviar ou não há
+// número para tentar)
 const ENVIOS = [
   { id: 'falta', nome: 'Falta enviar' },
   { id: 'enviado', nome: 'Já enviados' },
+  { id: 'sem', nome: 'Sem WhatsApp' },
 ] as const;
 type Envio = (typeof ENVIOS)[number]['id'];
+
+/** Cor da checagem do número: deve ter WhatsApp, talvez ou não tem */
+const COR_CHANCE = { sim: 'text-emerald-800', talvez: 'text-amber-900', nao: 'text-slate-600' };
 
 function Grupo<T extends string>({
   id,
@@ -181,19 +189,40 @@ function Cartao({
   registro,
   onConsultar,
   remetente,
+  semWhats,
+  porTelefone,
+  aoMexer,
 }: {
   r: Registro;
   dados: Dados;
   registro?: MeuEdital;
   onConsultar: (cnpj: string) => void;
   remetente: string;
+  /** números que a equipe já tentou e não têm WhatsApp */
+  semWhats: Record<string, MeuEdital>;
+  /** em quantas empresas da lista cada telefone aparece */
+  porTelefone: Map<string, number>;
+  /** segura o cartão na tela quando a mudança o tiraria do filtro */
+  aoMexer: () => void;
 }) {
   const [copiado, setCopiado] = useState(false);
-  const telefones = telefonesWhatsApp(r);
+  // o número em que se acabou de clicar: é nele que a tela pergunta se o WhatsApp achou
+  const [tentou, setTentou] = useState('');
+  const telefones = telefonesWhatsApp(r, semWhats);
+  const paraTentar = telefones.filter((t) => !semWhats[t.numero]);
+  const errados = telefonesErrados({ ddd_telefone_1: r.tel1, ddd_telefone_2: r.tel2 });
   const msg = mensagemProblematico(r, { remetente });
   // ao abrir o WhatsApp (ou marcar "Já enviei"), a empresa entra no funil como "Mensagem enviada", com retorno em 3 dias
-  const marcarEnviado = () => {
-    if (!registro) atualizarFunil(paraFunil(r), { etapa: 'contato', retornarEm: daquiA(3) });
+  const marcarEnviado = (para = '') => {
+    aoMexer();
+    if (!registro) atualizarFunil(paraFunil(r), { etapa: 'contato', retornarEm: daquiA(3), para });
+  };
+  // só pergunta se o WhatsApp achou o número depois da tentativa (agora ou num envio que ainda não teve resposta)
+  const perguntar = (numero: string) => tentou === numero || (registro?.etapa === 'contato' && (!registro.edital.para || registro.edital.para === numero));
+  const marcarNumero = (t: (typeof telefones)[number], sim: boolean) => {
+    aoMexer();
+    setTentou(t.numero);
+    marcarSemWhats(t, sim, paraTentar.length === 1 ? r.cnpj : '');
   };
   const razao = semCpf(r.razao) || 'Empresa sem nome no cadastro';
   const contador = emailDeContador(r.email);
@@ -248,6 +277,7 @@ function Cartao({
           </span>
         ))}
         {etapaDe(registro) && <span className={`px-2.5 py-0.5 rounded-full text-sm font-bold ${etapaDe(registro)!.cor}`}>{etapaDe(registro)!.nome}</span>}
+        {!registro && !paraTentar.length && <span className="px-2.5 py-0.5 rounded-full text-sm font-bold bg-slate-200 text-slate-700">Sem WhatsApp</span>}
       </p>
       <p className="mt-2 text-lg font-bold font-display text-[#0F2053] leading-snug">{razao}</p>
       <p className="mt-0.5 text-[15px] text-slate-700">
@@ -301,45 +331,64 @@ function Cartao({
 
       <div className="mt-3 p-3 sm:p-4 rounded-xl border border-emerald-200 bg-emerald-50/50">
         {telefones.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {telefones.map((t) => (
-              <a
-                key={t.numero}
-                href={linkWhatsApp(t.numero, msg)}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={marcarEnviado}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[15px] font-bold ${
-                  t.celular ? 'bg-[#0E7A3F] hover:bg-[#0B6535] text-white' : 'border-2 border-[#0E7A3F] bg-white text-[#0E7A3F] hover:bg-emerald-50'
-                }`}
-              >
-                <WhatsAppIcon className="w-5 h-5" />
-                Enviar WhatsApp · {t.texto}
-                {!t.celular && ' (fixo)'}
-                <span className="sr-only"> (abre o WhatsApp com a mensagem pronta para {razao})</span>
-              </a>
-            ))}
-            {telefones.map((t) => (
-              <a key={`tel-${t.numero}`} href={`tel:+55${t.numero}`} className="px-1 text-[15px] font-bold text-[#0369B3] underline underline-offset-4">
-                Ligar {t.texto}
-              </a>
-            ))}
-          </div>
+          <ul className="space-y-3">
+            {telefones.map((t) => {
+              const marca = semWhats[t.numero];
+              const c = checarWhatsApp(t, { sem: semWhats, empresas: porTelefone.get(t.numero) });
+              return (
+                <li key={t.numero} className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  {marca ? (
+                    <span className="text-[15px] font-bold text-slate-700 tabular-nums">{t.texto}</span>
+                  ) : (
+                    <a
+                      href={linkWhatsApp(t.numero, msg)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        marcarEnviado(t.numero);
+                        setTentou(t.numero);
+                      }}
+                      className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[15px] font-bold ${
+                        c.chance === 'sim'
+                          ? 'bg-[#0E7A3F] hover:bg-[#0B6535] text-white'
+                          : 'border-2 border-[#0E7A3F] bg-white text-[#0E7A3F] hover:bg-emerald-50'
+                      }`}
+                    >
+                      <WhatsAppIcon className="w-5 h-5" />
+                      <span>
+                        Enviar WhatsApp · <span className="whitespace-nowrap">{t.texto}</span>
+                      </span>
+                      <span className="sr-only"> (abre o WhatsApp com a mensagem pronta para {razao})</span>
+                    </a>
+                  )}
+                  <span className={`inline-flex items-baseline gap-1.5 text-[15px] font-semibold ${COR_CHANCE[c.chance]}`}>
+                    <span aria-hidden="true" className="w-2.5 h-2.5 shrink-0 rounded-full bg-current" />
+                    {c.texto}
+                  </span>
+                  <a href={`tel:+55${t.numero}`} className="text-[15px] font-bold text-[#0369B3] underline underline-offset-4">
+                    Ligar<span className="sr-only"> para {t.texto}</span>
+                  </a>
+                  {(marca || perguntar(t.numero)) && <SemWhats marca={marca} aoMarcar={(sim) => marcarNumero(t, sim)} />}
+                </li>
+              );
+            })}
+          </ul>
         ) : (
-          <p className="text-[15px] text-slate-700">Sem telefone no cadastro da Receita.</p>
-        )}
-        {telefones.some((t) => !t.celular) && (
-          <p className="mt-1.5 text-sm text-slate-600">
-            Telefone fixo só abre a conversa se o número tiver WhatsApp (muitas empresas usam o WhatsApp Business no fixo).
+          <p className="text-[15px] text-slate-700">
+            {errados.length ? `O telefone do cadastro da Receita não existe (${errados.join(', ')}).` : 'Sem telefone no cadastro da Receita.'}
           </p>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
           <label className="inline-flex items-center gap-2 text-[15px] font-bold text-[#0F2053] cursor-pointer">
             <input
               type="checkbox"
               checked={!!registro}
               disabled={!!registro && registro.etapa !== 'contato'}
-              onChange={(ev) => (ev.target.checked ? marcarEnviado() : atualizarFunil(paraFunil(r), { etapa: '' }))}
+              onChange={(ev) => {
+                if (ev.target.checked) return marcarEnviado();
+                aoMexer();
+                atualizarFunil(paraFunil(r), { etapa: '' });
+              }}
               className="w-5 h-5 accent-[#0E7A3F]"
             />
             {registro ? `Já enviei (marcado em ${dataBR(registro.salvoEm)})` : 'Já enviei'}
@@ -347,7 +396,7 @@ function Cartao({
           {r.email && (
             <a
               href={`mailto:${r.email}?subject=${encodeURIComponent(`Regularização do CNPJ ${cnpjFormatado(r.cnpj)}`)}&body=${encodeURIComponent(semFormatacao(msg))}`}
-              onClick={marcarEnviado}
+              onClick={() => marcarEnviado('e-mail')}
               className="font-bold text-[#0369B3] underline underline-offset-4 break-all"
             >
               Enviar e-mail · {r.email}
@@ -395,7 +444,10 @@ function Cartao({
           <span className="block text-sm font-bold text-slate-700">Prospecção</span>
           <select
             value={registro?.etapa || ''}
-            onChange={(ev) => atualizarFunil(paraFunil(r), { etapa: ev.target.value as EtapaFunil | '' })}
+            onChange={(ev) => {
+              aoMexer();
+              atualizarFunil(paraFunil(r), { etapa: ev.target.value as EtapaFunil | '' });
+            }}
             className="mt-1 px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-[15px]"
           >
             <option value="">Sem contato</option>
@@ -414,6 +466,7 @@ function Cartao({
 export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: string) => void }) {
   const { dados, estado } = useClientesCifrados<Dados>('problematicos');
   const funil = useFunil();
+  const semWhats = useSemWhats();
   const [q, setQ] = useState('');
   const [busca, setBusca] = useState('');
   // Cidade: uma ou várias de uma vez (botões) ou uma só (lista)
@@ -422,6 +475,7 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
   const [classe, setClasse] = useState<TipoDeCaso | ''>('');
   const [prioridade, setPrioridade] = useState<Prioridade | ''>('');
   const [telefone, setTelefone] = useState(false);
+  const [celular, setCelular] = useState(false);
   const [email, setEmail] = useState(false);
   const [semContador, setSemContador] = useState(false);
   const [envio, setEnvio] = useState<Envio | ''>('');
@@ -435,6 +489,8 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
     }
   };
   const [mostrar, setMostrar] = useState(30);
+  // as empresas em que se mexeu ficam na tela até trocar de filtro: senão o cartão sumiria de "Falta enviar" no clique
+  const [mexidas, setMexidas] = useState<ReadonlySet<string>>(() => new Set());
   // o manual abre pelo botão ou pelo endereço .../consulta-cnpj/#manual
   const [manual, setManual] = useState(() => typeof window !== 'undefined' && window.location.hash === '#manual');
   const abrirManual = (sim: boolean) => {
@@ -463,9 +519,19 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
         : [],
     [dados, busca, cidadesFiltro, caso, classe, prioridade, telefone, email, semContador, indice],
   );
-  const enviado = (r: Registro) => !!funil[PREFIXO_FUNIL + r.cnpj];
-  const lista = envio ? filtrada.filter((r) => (envio === 'enviado' ? enviado(r) : !enviado(r))) : filtrada;
-  const nEnviados = filtrada.filter(enviado).length;
+  const porTelefone = useMemo(() => empresasPorTelefone(dados?.empresas || []), [dados]);
+  const { comCelular, envioDe, nEnvio } = useMemo(() => {
+    const comCelular = celular ? filtrada.filter((r) => mexidas.has(r.cnpj) || daParaTentar(r, semWhats, true)) : filtrada;
+    const envioDe = new Map<string, Envio>();
+    const nEnvio: Record<Envio, number> = { falta: 0, enviado: 0, sem: 0 };
+    for (const r of comCelular) {
+      const x = funil[PREFIXO_FUNIL + r.cnpj] ? 'enviado' : daParaTentar(r, semWhats) ? 'falta' : 'sem';
+      envioDe.set(r.cnpj, x);
+      nEnvio[x]++;
+    }
+    return { comCelular, envioDe, nEnvio };
+  }, [filtrada, celular, mexidas, semWhats, funil]);
+  const lista = envio ? comCelular.filter((r) => mexidas.has(r.cnpj) || envioDe.get(r.cnpj) === envio) : comCelular;
   const contagem = useMemo(() => {
     const c: Record<string, number> = {};
     for (const r of dados?.empresas || []) {
@@ -493,6 +559,7 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
   const filtrar = (fn: () => void) => {
     fn();
     setMostrar(30);
+    setMexidas(new Set());
   };
   const buscar = (ev: FormEvent) => {
     ev.preventDefault();
@@ -511,11 +578,12 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
         // a mensagem e o link do WhatsApp de cada empresa, e quando o envio foi marcado no site
         const extra = (r: Registro) => {
           const msg = mensagemProblematico(r, { remetente });
-          const link = linkWhatsAppProblematico(r, msg);
+          const link = linkWhatsAppProblematico(r, msg, semWhats);
           const reg = funil[PREFIXO_FUNIL + r.cnpj];
           return {
             'Enviado em': reg ? dataBR(reg.salvoEm) : '',
             WhatsApp: link ? { texto: 'Abrir conversa', link } : '',
+            'Checagem do número': checagemProblematico(r, semWhats, porTelefone),
             'Mensagem do WhatsApp': semFormatacao(msg),
           };
         };
@@ -530,6 +598,7 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
         }[];
         const larga = new Set([
           'Explicação',
+          'Checagem do número',
           'Motivo provável',
           'Motivo provável deste caso',
           'Situação encontrada',
@@ -689,10 +758,11 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
                   id="rotulo-prob-envio"
                   rotulo="Mensagem"
                   valor={envio}
-                  opcoes={ENVIOS.map((x) => ({ id: x.id, nome: x.nome, n: x.id === 'enviado' ? nEnviados : filtrada.length - nEnviados }))}
+                  opcoes={ENVIOS.map((x) => ({ id: x.id, nome: x.nome, n: nEnvio[x.id] }))}
                   mudar={(v) => filtrar(() => setEnvio(v))}
+                  nota='"Falta enviar" é quem ainda tem número para tentar. "Sem WhatsApp" é quem não tem telefone no cadastro ou só tem número que vocês já marcaram: ligue ou mande e-mail.'
                 />
-                <label className="block lg:w-80">
+                <label className="block lg:w-80 lg:shrink-0">
                   <span className="text-sm font-bold text-slate-700">Seu nome na mensagem (opcional)</span>
                   <input value={remetente} onChange={(ev) => mudarRemetente(ev.target.value)} placeholder="ex.: Allan" className={`mt-1 ${campo}`} />
                 </label>
@@ -706,6 +776,15 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
                     className="w-5 h-5 accent-[#0F2053]"
                   />
                   Com telefone
+                </label>
+                <label className="flex items-center gap-2 text-base text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={celular}
+                    onChange={(ev) => filtrar(() => setCelular(ev.target.checked))}
+                    className="w-5 h-5 accent-[#0F2053]"
+                  />
+                  Com celular (deve ter WhatsApp)
                 </label>
                 <label className="flex items-center gap-2 text-base text-slate-800 cursor-pointer">
                   <input type="checkbox" checked={email} onChange={(ev) => filtrar(() => setEmail(ev.target.checked))} className="w-5 h-5 accent-[#0F2053]" />
@@ -739,7 +818,7 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
                 </strong>{' '}
                 com esses filtros. Primeiro os de prioridade alta e, dentro dela, os casos mais recentes.{' '}
                 <span className="text-slate-600">
-                  Mensagem enviada a {nEnviados.toLocaleString('pt-BR')} de {filtrada.length.toLocaleString('pt-BR')}.
+                  Mensagem enviada a {nEnvio.enviado.toLocaleString('pt-BR')} de {comCelular.length.toLocaleString('pt-BR')}.
                 </span>
               </p>
               <div role="group" aria-label="Exportar em Excel" className="lg:shrink-0 flex flex-wrap gap-2">
@@ -770,11 +849,22 @@ export default function CnpjProblematico({ onConsultar }: { onConsultar: (cnpj: 
             </div>
             <p className="mt-2 text-sm text-slate-600">
               A planilha vem em abas: Leia-me, Resumo por cidade, Contatos (todos, com sócios, telefones, e-mail e a etapa da prospecção), Inaptas e as
-              excluídas do Simples e do MEI por ano. Cada linha traz o link "Abrir conversa" do WhatsApp com a mensagem pronta e a data do envio marcada aqui.
+              excluídas do Simples e do MEI por ano. Cada linha traz o link "Abrir conversa" do WhatsApp com a mensagem pronta, a checagem do número e a data do
+              envio marcada aqui.
             </p>
             <ul className="mt-4 space-y-3">
               {lista.slice(0, mostrar).map((r) => (
-                <Cartao key={r.cnpj} r={r} dados={dados} registro={funil[PREFIXO_FUNIL + r.cnpj]} onConsultar={onConsultar} remetente={remetente} />
+                <Cartao
+                  key={r.cnpj}
+                  r={r}
+                  dados={dados}
+                  registro={funil[PREFIXO_FUNIL + r.cnpj]}
+                  onConsultar={onConsultar}
+                  remetente={remetente}
+                  semWhats={semWhats}
+                  porTelefone={porTelefone}
+                  aoMexer={() => setMexidas((v) => (v.has(r.cnpj) ? v : new Set(v).add(r.cnpj)))}
+                />
               ))}
             </ul>
             {lista.length > mostrar && (

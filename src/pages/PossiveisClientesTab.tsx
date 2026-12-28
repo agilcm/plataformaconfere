@@ -12,7 +12,7 @@ import { buscarContato, linkWhatsApp } from '../lib/contatoCnpj.js';
 import { listaDe, listaPronta } from '../lib/listasEditais.ts';
 import { dateText, downloadPdf, slug } from '../lib/pdfReport.ts';
 import { COMPANY_PROFILE } from '../data/servicesData.ts';
-import { atualizarFunil, ETAPAS_FUNIL, PREFIXO_FUNIL, useFunil, type EtapaFunil, type MeuEdital } from '../lib/meusEditais.ts';
+import { atualizarFunil, ETAPAS_FUNIL, PREFIXO_FUNIL, useFunil, useSemWhats, type EtapaFunil, type MeuEdital } from '../lib/meusEditais.ts';
 import {
   campo,
   chip,
@@ -189,6 +189,7 @@ function CartaoEmpresa({
   const licitacoes = dados.licitacoes;
   // o diagnóstico da empresa no site, para ir junto na mensagem
   const linkDiagnostico = `${COMPANY_PROFILE.siteUrl}/diagnostico-licitacoes/?cnpj=${e.cnpj}`;
+  const semWhats = useSemWhats();
   const [copiado, setCopiado] = useState('');
   const [gerando, setGerando] = useState(false);
   const [contato, setContato] = useState<{ estado: 'nada' | 'buscando' | 'ok' | 'erro'; dados?: Contato; erro?: string }>({ estado: 'nada' });
@@ -201,8 +202,8 @@ function CartaoEmpresa({
     }
   };
   // primeira abordagem: entra no funil como "Mensagem enviada", com retorno em 3 dias
-  const marcarContato = () => {
-    if (!registro) atualizarFunil(e, { etapa: 'contato', retornarEm: somarDias(3) });
+  const marcarContato = (para = '') => {
+    if (!registro) atualizarFunil(e, { etapa: 'contato', retornarEm: somarDias(3), para });
   };
   const copiarEdital = async (x: Combina) => {
     try {
@@ -369,13 +370,13 @@ function CartaoEmpresa({
           {contato.dados.telefones.length || contato.dados.email ? (
             <p className="flex flex-wrap gap-x-4 gap-y-1">
               {contato.dados.telefones.map((t) =>
-                t.celular ? (
+                t.celular && !semWhats[t.numero] ? (
                   <a
                     key={t.numero}
                     href={linkWhatsApp(t.numero, mensagemContato(completa, dados, { abrangencia, link: linkDiagnostico }))}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={marcarContato}
+                    onClick={() => marcarContato(t.numero)}
                     className="font-bold text-emerald-800 underline underline-offset-4"
                   >
                     WhatsApp {t.texto}
@@ -384,6 +385,7 @@ function CartaoEmpresa({
                 ) : (
                   <a key={t.numero} href={`tel:+55${t.numero}`} className="font-bold text-[#0369B3] underline underline-offset-4">
                     Telefone {t.texto}
+                    {semWhats[t.numero] && ' (sem WhatsApp)'}
                   </a>
                 ),
               )}
