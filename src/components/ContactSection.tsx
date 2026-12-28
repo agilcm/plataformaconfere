@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from 'react';
 import { COMPANY_PROFILE, CONTACT_OPTIONS, whatsappLink } from '../data/servicesData.ts';
 import { PROSPECTO_PDF } from '../lib/routes.ts';
-import { openMailto, sendEmail } from '../lib/sendEmail.ts';
-import { AvisoPrivacidade, btnPrimary, btnWhatsApp, CampoIsca, Container, Icon, SectionHeader, WhatsAppIcon } from './ui.tsx';
+import { enviar, openMailto, type EstadoEnvio } from '../lib/sendEmail.ts';
+import { AvisoEnvio, AvisoPrivacidade, btnPrimary, btnWhatsApp, CampoIsca, Container, Icon, SectionHeader, WhatsAppIcon } from './ui.tsx';
 
 interface ContactSectionProps {
   defaultService?: string;
@@ -27,7 +27,8 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
   const [preference, setPreference] = useState(PREFERENCES[0]);
   const [message, setMessage] = useState('');
   const [isca, setIsca] = useState('');
-  const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [status, setStatus] = useState<EstadoEnvio>('idle');
+  const enviando = status === 'sending' || status === 'slow';
 
   useEffect(() => {
     if (defaultService) setServiceType(defaultService);
@@ -55,22 +56,11 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isca) return setStatus('error');
-    setStatus('sending');
-    try {
-      await sendEmail({
-        subject,
-        name,
-        email,
-        message: message.trim() || '(sem mensagem)',
-        fields: {
-          ...Object.fromEntries(preenchidos.filter(([rotulo]) => rotulo !== 'Nome' && rotulo !== 'E-mail')),
-          'Prefere ser atendido por': preference,
-        },
-      });
-      setStatus('sent');
-    } catch {
-      setStatus('error');
-    }
+    const fields = {
+      ...Object.fromEntries(preenchidos.filter(([rotulo]) => rotulo !== 'Nome' && rotulo !== 'E-mail')),
+      'Prefere ser atendido por': preference,
+    };
+    await enviar({ subject, name, email, message: message.trim() || '(sem mensagem)', fields }, setStatus);
   };
 
   const whatsHref = whatsappLink(
@@ -259,8 +249,8 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
                 <WhatsAppIcon className="w-5 h-5" />
                 Enviar pelo WhatsApp
               </a>
-              <button type="submit" disabled={status === 'sending'} className={`${btnPrimary} flex-1 disabled:opacity-60`}>
-                {status === 'sending' ? 'Enviando…' : 'Enviar por e-mail'}
+              <button type="submit" disabled={enviando} className={`${btnPrimary} flex-1 disabled:opacity-60`}>
+                {enviando ? 'Enviando…' : 'Enviar por e-mail'}
               </button>
             </div>
 
@@ -269,20 +259,12 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
               <p className="text-sm text-slate-500">No envio por e-mail, você recebe uma cópia da mensagem.</p>
               <AvisoPrivacidade />
             </div>
-            {status === 'sent' && (
-              <p role="status" className="text-[15px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
-                Mensagem enviada! Uma cópia foi para {email}. Responderemos em breve.
-              </p>
-            )}
-            {status === 'error' && (
-              <p role="alert" className="text-[15px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
-                Não conseguimos enviar agora.{' '}
-                <button type="button" onClick={() => openMailto(subject, summary, email)} className="font-bold underline cursor-pointer">
-                  Abrir no seu e-mail
-                </button>{' '}
-                ou use o WhatsApp.
-              </p>
-            )}
+            <AvisoEnvio
+              estado={status}
+              enviado={`Mensagem enviada! Uma cópia foi para ${email}. Responderemos em breve.`}
+              whatsapp={whatsHref}
+              abrirEmail={() => openMailto(subject, summary, email)}
+            />
           </form>
         </div>
       </Container>

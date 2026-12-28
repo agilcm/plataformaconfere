@@ -16,8 +16,13 @@ export interface EmailPayload {
   fields?: Record<string, string>;
 }
 
-/** Sem resposta neste tempo, a tela mostra o plano B (WhatsApp ou o e-mail do visitante) em vez de ficar em "Enviando…" */
-const ESPERA_MAX = 20_000;
+/** O FormSubmit pode levar um minuto para confirmar. Passado este tempo, a tela avisa e oferece o WhatsApp, mas segue esperando */
+const DEMORA = 8_000;
+/** Depois disto, para de esperar. A mensagem pode ter chegado assim mesmo: ela já saiu, só não veio a confirmação */
+const ESPERA_MAX = 90_000;
+
+/** O pedido saiu, mas o FormSubmit não respondeu a tempo: não dá para dizer nem que chegou, nem que falhou */
+export class SemConfirmacao extends Error {}
 
 /** Envia ou dá erro: só conta como enviada quando o FormSubmit confirma (sem a ativação ele responde "false" ou nem responde) */
 export async function sendEmail({ subject, name, email, message, fields = {} }: EmailPayload, espera = ESPERA_MAX) {
@@ -43,8 +48,27 @@ export async function sendEmail({ subject, name, email, message, fields = {} }: 
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || String(data.success) !== 'true') throw new Error(data.message || 'Falha no envio');
+  } catch (e) {
+    throw corta.signal.aborted ? new SemConfirmacao('O serviço de e-mail não confirmou o envio') : e;
   } finally {
     clearTimeout(relogio);
+  }
+}
+
+/** Em que pé está o envio: parado, enviando, demorando (segue tentando), enviado, sem confirmação ou com erro */
+export type EstadoEnvio = 'idle' | 'sending' | 'slow' | 'sent' | 'unconfirmed' | 'error';
+
+/** Envia e vai contando à tela em que pé está */
+export async function enviar(pedido: EmailPayload, mudar: (estado: EstadoEnvio) => void, { demora = DEMORA, espera = ESPERA_MAX } = {}) {
+  mudar('sending');
+  const aviso = setTimeout(() => mudar('slow'), demora);
+  try {
+    await sendEmail(pedido, espera);
+    mudar('sent');
+  } catch (e) {
+    mudar(e instanceof SemConfirmacao ? 'unconfirmed' : 'error');
+  } finally {
+    clearTimeout(aviso);
   }
 }
 

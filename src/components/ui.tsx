@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ROUTES } from '../lib/routes.ts';
+import type { EstadoEnvio } from '../lib/sendEmail.ts';
 
 // Cabeçalho padrão das seções: rótulo curto + título (h2) + frase de apoio
 export function SectionHeader({ eyebrow, title, lead, center = false, id }: { eyebrow: string; title: string; lead?: string; center?: boolean; id?: string }) {
@@ -81,6 +82,41 @@ export function CampoIsca({ value, onChange }: { value: string; onChange: (v: st
     <div aria-hidden="true" className="absolute w-px h-px overflow-hidden opacity-0 pointer-events-none">
       <input type="text" name="nao_preencher" tabIndex={-1} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} />
     </div>
+  );
+}
+
+/** O que a tela diz durante e depois do envio por e-mail. Na demora e no erro, oferece o WhatsApp e o e-mail da própria pessoa */
+export function AvisoEnvio({ estado, enviado, whatsapp, abrirEmail }: { estado: EstadoEnvio; enviado: ReactNode; whatsapp: string; abrirEmail: () => void }) {
+  if (estado === 'idle' || estado === 'sending') return null;
+  const caixa = 'text-[15px] border rounded-xl px-4 py-3';
+  if (estado === 'sent')
+    return (
+      <p role="status" className={`${caixa} text-emerald-800 bg-emerald-50 border-emerald-200`}>
+        {enviado}
+      </p>
+    );
+  const peloWhatsApp = (
+    <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="font-bold underline">
+      mande pelo WhatsApp
+    </a>
+  );
+  if (estado === 'slow')
+    return (
+      <p role="status" className={`${caixa} text-sky-900 bg-sky-50 border-sky-200`}>
+        Ainda enviando: o serviço de e-mail está lento e pode levar um minuto. Se não quiser esperar, {peloWhatsApp}.
+      </p>
+    );
+  return (
+    <p role="alert" className={`${caixa} text-amber-900 bg-amber-50 border-amber-200`}>
+      {estado === 'unconfirmed'
+        ? 'Não recebemos a confirmação do envio. Se a cópia chegar no seu e-mail, deu certo. Para garantir, '
+        : 'Não conseguimos enviar agora. Se puder, '}
+      {peloWhatsApp} ou{' '}
+      <button type="button" onClick={abrirEmail} className="font-bold underline cursor-pointer">
+        abra no seu e-mail
+      </button>
+      .
+    </p>
   );
 }
 

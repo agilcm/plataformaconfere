@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { OPERATIONAL_SERVICES, COMPANY_PROFILE, whatsappLink } from '../data/servicesData.ts';
-import { openMailto, sendEmail } from '../lib/sendEmail.ts';
-import { AvisoPrivacidade, CampoIsca, SectionHeader } from './ui.tsx';
+import { enviar, openMailto, type EstadoEnvio } from '../lib/sendEmail.ts';
+import { AvisoEnvio, AvisoPrivacidade, CampoIsca, SectionHeader } from './ui.tsx';
 
 const MAX_STAFF = 50;
 
@@ -51,7 +51,8 @@ export default function QuoteCalculator({ preselectedServiceId, onContact }: Quo
   const [contactPhone, setContactPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [isca, setIsca] = useState('');
-  const [mailStatus, setMailStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [mailStatus, setMailStatus] = useState<EstadoEnvio>('idle');
+  const enviando = mailStatus === 'sending' || mailStatus === 'slow';
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -129,19 +130,8 @@ Aguardo a análise e a proposta da Ágil CM.`;
   const handleSendEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isca) return setMailStatus('error');
-    setMailStatus('sending');
-    try {
-      await sendEmail({
-        subject,
-        name: contactName,
-        email: contactEmail,
-        message: getRequestText(),
-        fields: { Empresa: companyName, ...(contactPhone.trim() ? { Telefone: contactPhone } : {}), Serviço: selectedServiceObj.title },
-      });
-      setMailStatus('sent');
-    } catch {
-      setMailStatus('error');
-    }
+    const fields = { Empresa: companyName, ...(contactPhone.trim() ? { Telefone: contactPhone } : {}), Serviço: selectedServiceObj.title };
+    await enviar({ subject, name: contactName, email: contactEmail, message: getRequestText(), fields }, setMailStatus);
   };
 
   const inputCls =
@@ -378,10 +368,10 @@ Aguardo a análise e a proposta da Ágil CM.`;
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="submit"
-                  disabled={mailStatus === 'sending'}
+                  disabled={enviando}
                   className="w-full py-3.5 px-3 bg-[#0478CA] hover:bg-[#03609F] disabled:opacity-60 text-white font-bold text-[15px] whitespace-nowrap rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-md"
                 >
-                  {mailStatus === 'sending' ? 'Enviando…' : 'Enviar por e-mail'}
+                  {enviando ? 'Enviando…' : 'Enviar por e-mail'}
                 </button>
                 <button
                   type="button"
@@ -394,20 +384,12 @@ Aguardo a análise e a proposta da Ágil CM.`;
               <p className="text-sm text-slate-500 text-center">No envio por e-mail, o pedido vai para {COMPANY_PROFILE.email} e você recebe uma cópia.</p>
               <AvisoPrivacidade className="text-center" />
 
-              {mailStatus === 'sent' && (
-                <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-[15px]">
-                  Pedido enviado! Uma cópia foi para {contactEmail}. Nossa equipe vai analisar e retornar com a proposta.
-                </div>
-              )}
-              {mailStatus === 'error' && (
-                <div role="alert" className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-[15px]">
-                  Não conseguimos enviar agora.{' '}
-                  <button type="button" onClick={() => openMailto(subject, getRequestText(), contactEmail)} className="font-bold underline cursor-pointer">
-                    Abrir no seu e-mail
-                  </button>{' '}
-                  ou use o WhatsApp.
-                </div>
-              )}
+              <AvisoEnvio
+                estado={mailStatus}
+                enviado={`Pedido enviado! Uma cópia foi para ${contactEmail}. Nossa equipe vai analisar e retornar com a proposta.`}
+                whatsapp={whatsappLink(getRequestText())}
+                abrirEmail={() => openMailto(subject, getRequestText(), contactEmail)}
+              />
             </form>
           </div>
         </div>
