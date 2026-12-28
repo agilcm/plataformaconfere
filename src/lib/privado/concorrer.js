@@ -62,6 +62,12 @@ export function montarConcorrer(editais, disputas = [], agora = new Date()) {
   return out;
 }
 
+const semAcento = (t) =>
+  String(t || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 const idDaPlanilha = (link) => String(link || '').match(/\/d\/([\w-]{20,})/)?.[1] || '';
 
 /**
@@ -74,19 +80,31 @@ export function planilhasForaDaLista(abas, editais, agora = new Date(), diasRece
   const hoje = diaBrasilia(agora);
   const limite = diaBrasilia(new Date(agora.getTime() - diasRecentes * 864e5));
   const jaTem = new Set(Object.values(editais || {}).map((m) => idDaPlanilha(m?.edital?.planilha)));
-  const nomes = new Set(Object.values(editais || {}).flatMap((m) => String(`${m?.edital?.titulo || ''}`).match(/\d+\/\d{4}/g) || []));
+  const naLista = Object.values(editais || {}).flatMap((m) =>
+    (String(m?.edital?.titulo || '').match(/\d+\/\d{4}/g) || []).map((pregao) => ({
+      pregao,
+      cidade: semAcento(m.edital.municipio || cidadeDe(m.edital.orgao || '')),
+    })),
+  );
   const porArquivo = new Map();
   for (const a of abas || []) {
     const id = a.arquivoId || idDaPlanilha(a.link);
     if (!id || jaTem.has(id)) continue;
     const comData = /^20\d{2}-\d{2}-\d{2}/.test(a.data || '') && a.data.slice(0, 10) >= hoje;
     if (!comData && String(a.modificado || '').slice(0, 10) < limite) continue;
-    // o pregão desta planilha já está na lista, guardado sem o link dela
+    // o pregão desta planilha ("Pregão 20-2026 - Cidade") já está na lista, guardado sem o link dela; o mesmo número em outra
+    // cidade é outra licitação
+    const cidade = semAcento(
+      String(a.arquivo || '')
+        .split(/\s[-–]\s/)
+        .slice(1)
+        .join(' '),
+    );
     const pregao =
       String(a.arquivo || '')
         .match(/\d+[/_-]\d{4}/)?.[0]
         ?.replace(/[_-]/, '/') || '';
-    if (pregao && nomes.has(pregao)) continue;
+    if (pregao && naLista.some((x) => x.pregao === pregao && (!cidade || !x.cidade || cidade.includes(x.cidade) || x.cidade.includes(cidade)))) continue;
     const antes = porArquivo.get(id);
     if (antes && !(comData && !antes.data)) continue;
     porArquivo.set(id, {

@@ -2,7 +2,7 @@
 // Dados inventados (órgãos, números e produtos de exemplo).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { avisosDaCentral, casarItens, conferirEmpenhos, estadoDaNotaNoControle, estadoDoPregao, fino, montarCentral, notasRepetidas, numeroProcesso, pacote, recadosDosPedidos, refChave, situacaoItem } from '../src/lib/privado/central.js';
+import { avisosDaCentral, casarItens, conferirEmpenhos, estadoDaNotaNoControle, estadoDoPregao, fino, montarCentral, notasRepetidas, numeroProcesso, pacote, pedidosCobrados, pedidosParaEntregar, recadosDosPedidos, refChave, situacaoItem } from '../src/lib/privado/central.js';
 import { cancelamentoEm, dataIso, lerPedido, numero } from '../src/lib/privado/pedidos.js';
 import { juntarLotes, juntarPedido } from '../scripts/equipe.mjs';
 import { documentosDoPdf, idDoPedido } from '../scripts/pedidos.mjs';
@@ -925,6 +925,40 @@ test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, a
   assert.ok(!c.get(613).itens[0].certo);
   assert.deepEqual([sit(615), c.get(615).itens[0].sugestao], ['processo', '5131/2026'], 'cita o processo: o empenho provável pelo valor');
   assert.equal(sit(617), 'nao-achado', 'basta um número sem explicação para a nota não conferir');
+});
+
+test('pedidos para entregar: atrasado primeiro, depois o prazo vencido sem nota lida, os com prazo e o resto do mais novo para o mais velho', () => {
+  const pd = (id, data, total = 10) => ({ id, total, data, email: { data: `${data}T10:00:00Z` }, orgao: 'Prefeitura Municipal de Vila Exemplo', documento: { tipo: 'AF', numero: id } });
+  const pedidos = ['novo', 'velho', 'prazo', 'venceu', 'atrasado2', 'atrasado1', 'parado', 'faturado', 'parte'].map((id, i) => pd(id, `2026-0${i === 1 ? 6 : 9}-1${i}`));
+  const central = {
+    pedidos: new Map([
+      ['novo', { situacao: 'aberto', prazo: '' }],
+      ['velho', { situacao: 'aberto', prazo: '' }],
+      ['prazo', { situacao: 'aberto', prazo: '2026-12-30' }],
+      ['venceu', { situacao: 'aberto', prazo: '2026-12-11', prazoPassou: true }],
+      ['atrasado2', { situacao: 'atrasado', prazo: '2026-10-19', prazoPassou: true, atrasou: true }],
+      ['atrasado1', { situacao: 'atrasado', prazo: '2026-10-13', prazoPassou: true, atrasou: true }],
+      ['parado', { situacao: 'conferir', prazo: '' }],
+      ['faturado', { situacao: 'faturado', prazo: '' }],
+      ['parte', { situacao: 'parcial', falta: 4, prazo: '', antigo: false }],
+    ]),
+  };
+  const r = pedidosParaEntregar(pedidos, central);
+  assert.deepEqual(r.abertos.map((x) => x.id), ['atrasado1', 'atrasado2', 'venceu', 'prazo', 'parte', 'novo', 'velho']);
+  assert.deepEqual([r.antigos.map((x) => x.id), r.atrasados, r.valor], [['parado'], 2, 64]);
+  assert.equal(pedidosParaEntregar(pedidos, central, (x) => x.id === 'novo').abertos.length, 6);
+
+  // o que o órgão escreveu: só o recente, o que ainda pede resposta e, com nota, o que veio depois dela
+  const em = (data, depoisDaNota = false) => [{ data, texto: 'x', depoisDaNota }];
+  const recados = new Map([
+    ['novo', em('2026-12-01T10:00:00Z')],
+    ['velho', em('2026-05-01T10:00:00Z')],
+    ['faturado', em('2026-12-10T10:00:00Z', true)],
+    ['parado', em('2026-11-30T10:00:00Z')],
+  ]);
+  const cobrados = (rec) => pedidosCobrados(pedidos, rec, central, new Date('2026-12-28T12:00:00Z')).map((x) => x.id);
+  assert.deepEqual(cobrados(recados), ['faturado', 'novo', 'parado']);
+  assert.deepEqual(cobrados(new Map([...recados, ['faturado', em('2026-12-10T10:00:00Z')]])), ['novo', 'parado']);
 });
 
 test('empenho da nota pelo pedido que a central ligou: número solto e nota sem empenho', () => {

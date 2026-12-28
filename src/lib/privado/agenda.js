@@ -4,8 +4,10 @@
 //            que já têm planilha de custos (participacoes.js)
 //   entrega  prazo de entrega de um pedido (empenho, AF, OF) ainda sem nota
 //   ata      fim da validade de uma ata que ainda tem saldo a pedir
-// Fica fora o que já passou há mais de 7 dias (entrega atrasada continua, até a nota sair).
+// Fica fora o que já passou há mais de 7 dias (a entrega continua, até a nota sair: atrasada ou, quando as notas lidas ainda não
+// chegaram ao prazo dela, em `semNota`).
 import { mesmoValor } from './montagem.js';
+import { nomeDoPedido } from './nomePedido.js';
 import { quandoDisputa } from './participacoes.js';
 import { EVENTOS_PORTAL } from './portal.js';
 
@@ -26,7 +28,8 @@ export function mesmaDisputa(d, e) {
  * @param {{ disputas?: any[], pedidos?: any[], central?: any, processos?: any[], participacoes?: any[] }} fontes
  *   participacoes: licitações em que a Ágil vai entrar (participacoes.js)
  * @param {Date} [agora]
- * @returns {{ data: string, dia: string, tipo: 'prazo'|'disputa'|'entrega'|'ata', titulo: string, detalhe: string, orgao: string, processo: string, chave: string, link: string, atrasado: boolean, participacao?: string, etapa?: string, planilha?: string, doPortal?: boolean }[]}
+ * @returns {{ data: string, dia: string, tipo: 'prazo'|'disputa'|'entrega'|'ata', titulo: string, detalhe: string, orgao: string, processo: string, chave: string, link: string, atrasado: boolean, semNota?: boolean, participacao?: string, etapa?: string, planilha?: string, doPortal?: boolean }[]}
+ *   semNota: a entrega passou do prazo, mas a nota pode ter saído depois da última que a central leu;
  *   participacao: o id em Meus editais, com a etapa e o link da planilha de custos; doPortal: o portal também avisou esta disputa
  */
 export function montarAgenda({ disputas = [], pedidos = [], central = null, processos = [], participacoes = [] } = {}, agora = new Date()) {
@@ -99,20 +102,22 @@ export function montarAgenda({ disputas = [], pedidos = [], central = null, proc
   }
   for (const pd of pedidos) {
     const s = central?.pedidos?.get(pd.id);
-    if (!s || (s.situacao !== 'aberto' && s.situacao !== 'atrasado') || !s.prazo) continue;
-    if (s.situacao === 'aberto' && dia(s.prazo) < limite) continue;
+    // faturado em parte também: falta entregar o resto (o que está parado há meses fica em "a conferir")
+    if (!s?.prazo || !(s.situacao === 'aberto' || s.situacao === 'atrasado' || (s.situacao === 'parcial' && !s.antigo))) continue;
+    const atrasado = s.situacao === 'atrasado' || !!s.atrasou;
     por({
       data: quando(dia(s.prazo)),
       dia: dia(s.prazo),
       tipo: 'entrega',
-      titulo: `Entregar ${pd.documento?.tipo || 'pedido'} ${pd.documento?.numero || ''}`.trim(),
-      detalhe: `${moeda(pd.total)}${pd.empenho?.length ? ` · empenho ${pd.empenho.join(', ')}` : ''}`,
+      titulo: `Entregar ${nomeDoPedido(pd)}`,
+      detalhe: `${s.falta ? `faltam ${moeda(s.falta)}` : moeda(pd.total)}${pd.empenho?.length ? ` · empenho ${pd.empenho.join(', ')}` : ''}`,
       orgao: pd.orgao || '',
       processo: pd.processo || '',
       chave: pd.id,
       link: '',
       // atrasada é o que a central diz (pedido mais novo que as notas lidas não conta como atraso)
-      atrasado: s.situacao === 'atrasado',
+      atrasado,
+      ...(!atrasado && dia(s.prazo) < hoje ? { semNota: true } : {}),
     });
   }
   for (const p of processos) {

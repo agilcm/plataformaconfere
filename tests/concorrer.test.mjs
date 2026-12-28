@@ -96,3 +96,15 @@ test('licitação posta à mão: a mesma chave da planilha de custos', () => {
   assert.deepEqual([e.titulo, e.propostasAte, e.municipio, e.itens, e.valor], ['Pregão 12/2027', '2027-01-20T09:00', 'Vila Inventada', undefined, null]);
   assert.equal(e.linkLocal, 'https://app2.ammlicita.org.br/pesquisa/900100');
 });
+
+test('planilhas do Drive: o mesmo número de pregão em outra cidade não some', () => {
+  const agora = new Date('2026-12-28T12:00:00Z');
+  const aba = (n, arquivo) => ({ arquivoId: String(n).repeat(30), arquivo, modificado: '2026-12-27T10:00:00Z', data: '' });
+  const editais = { a: { etapa: 'participar', edital: { titulo: 'Pregão 20/2026', orgao: 'Prefeitura Municipal de São João Inventado', municipio: 'São João Inventado' } } };
+  const nomes = planilhasForaDaLista(
+    [aba(1, 'Pregão 20-2026 - Sao Joao Inventado'), aba(2, 'Pregão 20-2026 - Vila Teste'), aba(3, 'Pregão 20-2026'), aba(4, 'Pregão 21-2026 - São João Inventado')],
+    editais,
+    agora,
+  ).map((x) => x.nome);
+  assert.deepEqual(nomes.sort(), ['Pregão 20-2026 - Vila Teste', 'Pregão 21-2026 - São João Inventado']);
+});

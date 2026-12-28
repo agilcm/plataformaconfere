@@ -23,6 +23,7 @@
 import { cidadeDoOrgao } from '../historicoVitorias.js';
 import { tokens } from '../termoReferencia.js';
 import { DIAS_ALERTA, vigencia } from './relatorios.js';
+import { nomeDoPedido } from './nomePedido.js';
 
 const soDigitos = (s) => String(s || '').replace(/\D/g, '');
 const semAcento = (s) =>
@@ -834,6 +835,11 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     s.situacao =
       s.falta && !maoDaEquipe ? 'parcial' : s.notas.length ? 'faturado' : maoDaEquipe ? 'resolvido' : antigo ? 'conferir' : atrasou ? 'atrasado' : 'aberto';
     if (maoDaEquipe) s.resolvido = maoDaEquipe;
+    // o prazo passou e o pedido ainda pede entrega. Só é atraso (atrasou) quando as notas lidas já passaram do prazo: senão a
+    // nota pode ter saído depois da última que a central leu, e a tela diz isso em vez de esconder o pedido
+    const pendente = s.situacao === 'aberto' || s.situacao === 'atrasado' || (s.situacao === 'parcial' && !antigo);
+    s.prazoPassou = pendente && !!vale && prazo < hojeTexto;
+    s.atrasou = pendente && !!atrasou;
     // parado há meses: vai para "a conferir", não para a lista do que entregar agora
     s.antigo = antigo;
     s.prazo = vale ? prazo : '';
@@ -861,7 +867,7 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
       x.ligacoes.push({
         tipo: 'pedido',
         id: pd.id,
-        doc: `${pd.documento?.tipo || 'Pedido'} ${pd.documento?.numero || ''}`.trim(),
+        doc: nomeDoPedido(pd),
         data: dia(pd.data),
         quantidade,
         total: Number(it.total) || 0,
@@ -1265,6 +1271,53 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
   return out;
 }
 
+/** Por quantos dias a cobrança do órgão fica no Painel e no resumo da semana */
+export const DIAS_COBRANCA = 90;
+
+/**
+ * Os pedidos que pedem ação, na ordem do que fazer: os atrasados (o prazo mais velho primeiro), os que passaram do prazo depois
+ * da última nota lida, os que têm prazo pela frente e, por fim, os sem prazo, do mais novo para o mais velho.
+ * @param {any[]} pedidos
+ * @param {any} central  montarCentral
+ * @param {(pd: any) => boolean} [fora]  pedidos que ficam de fora (a nota deles foi achada com um dígito trocado)
+ * @returns {{ abertos: any[], antigos: any[], atrasados: number, valor: number }}
+ *   antigos: sem nota (ou com parte sem nota) há mais de seis meses, para dizer como ficaram; valor: o que falta faturar dos abertos
+ */
+export function pedidosParaEntregar(pedidos, central, fora = () => false) {
+  const de = (pd) => central?.pedidos?.get(pd.id) || { situacao: pd.cancelado ? 'cancelado' : 'aberto' };
+  const chegada = (pd) => String(pd.email?.data || pd.data || '');
+  const antigo = (pd) => de(pd).situacao === 'conferir' || (de(pd).situacao === 'parcial' && !!de(pd).antigo);
+  const vez = (pd) => (de(pd).situacao === 'atrasado' || de(pd).atrasou ? 0 : de(pd).prazoPassou ? 1 : de(pd).prazo ? 2 : 3);
+  const semNota = pedidos.filter((pd) => ['aberto', 'atrasado', 'parcial', 'conferir'].includes(de(pd).situacao) && !fora(pd));
+  const abertos = semNota
+    .filter((pd) => !antigo(pd))
+    .sort((a, b) => vez(a) - vez(b) || (vez(a) < 3 ? de(a).prazo.localeCompare(de(b).prazo) : 0) || chegada(b).localeCompare(chegada(a)));
+  return {
+    abertos,
+    antigos: semNota.filter(antigo).sort((a, b) => chegada(b).localeCompare(chegada(a))),
+    atrasados: abertos.filter((pd) => vez(pd) === 0).length,
+    valor: somar(abertos, (pd) => de(pd).falta ?? (Number(pd.total) || 0)),
+  };
+}
+
+/**
+ * Os pedidos em que o órgão escreveu nos últimos meses e que ainda pedem resposta, do recado mais novo para o mais velho. O que já
+ * tem nota só entra quando o recado veio depois dela.
+ * @param {any[]} pedidos
+ * @param {Map<string, any[]>} recados  recadosDosPedidos
+ */
+export function pedidosCobrados(pedidos, recados, central, agora = new Date()) {
+  const desde = dia(new Date(agora.getTime() - DIAS_COBRANCA * 864e5).toISOString());
+  return pedidos
+    .filter((pd) => {
+      const r = recados.get(pd.id)?.[0];
+      const situacao = central?.pedidos?.get(pd.id)?.situacao || (pd.cancelado ? 'cancelado' : 'aberto');
+      if (!r || dia(r.data) < desde || ['resolvido', 'cancelado', 'substituido'].includes(situacao)) return false;
+      return situacao !== 'faturado' || !!r.depoisDaNota;
+    })
+    .sort((a, b) => recados.get(b.id)[0].data.localeCompare(recados.get(a.id)[0].data));
+}
+
 /**
  * O que o órgão escreveu sobre cada pedido depois de mandar (cobrança, notificação, divergência): os recados que vieram com
  * o lote de pedidos e os alertas do monitor da mesma conversa de e-mail ou que citam o número do documento.
@@ -1321,7 +1374,6 @@ export function recadosDosPedidos(pedidos, alertas = [], central = null, notas =
 export const DIAS_SEM_PEDIDO = 60;
 
 const rotulo = (p) => `${p.orgao} · ${p.processo?.numero}/${p.processo?.ano}`;
-const docDe = (pd) => `${pd.documento?.tipo || 'Pedido'} ${pd.documento?.numero || ''}`.trim();
 const dataBr = (d) => dia(d).split('-').reverse().join('/');
 
 /**
@@ -1339,7 +1391,7 @@ export function avisosDaCentral(processos, central, notas = [], pedidos = []) {
         nivel: 'alto',
         tipo: 'atrasado',
         pedido: pd.id,
-        texto: `${pd.orgao}: ${docDe(pd)} passou do prazo de entrega (${dataBr(pd.prazo?.ate)}) e não tem nota`,
+        texto: `${pd.orgao}: ${nomeDoPedido(pd)} passou do prazo de entrega (${dataBr(pd.prazo?.ate)}) e não tem nota`,
         valor: pd.total,
       });
   }
@@ -1391,7 +1443,7 @@ export function avisosDaCentral(processos, central, notas = [], pedidos = []) {
         nivel: 'medio',
         tipo: 'nota-a-mais',
         pedido: pd.id,
-        texto: `${pd.orgao}: a nota ${k} (${dataBr(n.emissao)}) cita a ${docDe(pd)}, que já está toda ${s.notas.length === 1 ? `na nota ${s.notas[0]}` : `nas notas ${s.notas.join(', ')}`}. Confira se a ${k} foi cancelada.`,
+        texto: `${pd.orgao}: a nota ${k} (${dataBr(n.emissao)}) cita a ${nomeDoPedido(pd)}, que já está toda ${s.notas.length === 1 ? `na nota ${s.notas[0]}` : `nas notas ${s.notas.join(', ')}`}. Confira se a ${k} foi cancelada.`,
         valor: n.total,
       });
     }
@@ -1409,13 +1461,13 @@ export function avisosDaCentral(processos, central, notas = [], pedidos = []) {
     if (s?.situacao !== 'aberto') continue;
     const ate = central.notasAte ? ` (as notas lidas vão até ${dataBr(central.notasAte)})` : '';
     if (!s.alemDasNotas && s.diasSemNota != null && s.diasSemNota > DIAS_PEDIDO_PARADO)
-      avisos.push({ nivel: 'medio', tipo: 'aberto', pedido: pd.id, texto: `${pd.orgao}: ${docDe(pd)} sem nota há ${s.dias} dias`, valor: pd.total });
+      avisos.push({ nivel: 'medio', tipo: 'aberto', pedido: pd.id, texto: `${pd.orgao}: ${nomeDoPedido(pd)} sem nota há ${s.dias} dias`, valor: pd.total });
     else
       avisos.push({
         nivel: 'info',
         tipo: 'aberto',
         pedido: pd.id,
-        texto: `${pd.orgao}: ${docDe(pd)} ainda sem nota${s.prazo ? `, prazo ${dataBr(s.prazo)}` : ''}${ate}`,
+        texto: `${pd.orgao}: ${nomeDoPedido(pd)} ainda sem nota${s.prazo ? `, prazo ${dataBr(s.prazo)}` : ''}${ate}`,
         valor: pd.total,
       });
   }

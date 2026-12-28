@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { daVespera, deHoje, montarAgenda, proximoDiaUtil } from '../src/lib/privado/agenda.js';
-import { atasVencendo, textoAtas, textoVespera } from '../scripts/avisos-licitacoes.mjs';
+import { atasVencendo, textoAtas, textoSemana, textoVespera } from '../scripts/avisos-licitacoes.mjs';
 
 const agora = new Date('2026-12-18T10:00:00-03:00'); // sexta-feira
 const disputas = [
@@ -24,8 +24,11 @@ const central = {
     ['p1', { situacao: 'aberto', prazo: '2026-12-22' }],
     ['p2', { situacao: 'atrasado', prazo: '2026-12-10' }],
     ['p3', { situacao: 'faturado', prazo: '2026-12-22' }],
-    // prazo passou, mas o pedido é mais novo que as notas lidas: a central não diz atrasado e a agenda não alarma
+    // prazo passou, mas o pedido é mais novo que as notas lidas: a central não diz atrasado; a agenda mostra sem alarmar
     ['p4', { situacao: 'aberto', prazo: '2026-11-20' }],
+    // faturado em parte: falta entregar o resto; o que está parado há meses fica em "a conferir"
+    ['p5', { situacao: 'parcial', prazo: '2026-12-23', falta: 30 }],
+    ['p6', { situacao: 'parcial', prazo: '2026-02-23', falta: 30, antigo: true }],
   ]),
   processos: new Map([
     ['ata-1', { saldo: 500, v: { validoAte: '2027-01-20', dias: 33 } }],
@@ -38,6 +41,8 @@ const pedidos = [
   { id: 'p2', orgao: 'Câmara Municipal de Vila Teste', documento: { tipo: 'OF', numero: '7' }, total: 50, empenho: [] },
   { id: 'p3', orgao: 'Prefeitura Municipal de Vila Teste', documento: { tipo: 'AF', numero: '11/2026' }, total: 99, empenho: [] },
   { id: 'p4', orgao: 'Prefeitura Municipal de Vila Teste', documento: { tipo: 'AF', numero: '12/2026' }, total: 10, empenho: [] },
+  { id: 'p5', orgao: 'Prefeitura Municipal de Vila Teste', documento: { tipo: 'AF', numero: '13/2026' }, total: 90, empenho: [] },
+  { id: 'p6', orgao: 'Prefeitura Municipal de Vila Teste', documento: { tipo: 'AF', numero: '14/2026' }, total: 90, empenho: [] },
 ];
 const processos = [
   { chave: 'ata-1', situacao: 'homologado', orgao: 'Prefeitura Municipal de Vila Teste', processo: { numero: '050', ano: '2026' } },
@@ -48,18 +53,43 @@ const processos = [
 test('agenda: prazos e disputas do portal, entregas sem nota e atas com saldo, atrasadas primeiro', () => {
   const a = montarAgenda({ disputas, pedidos, central, processos }, agora);
   assert.deepEqual(
-    a.map((e) => [e.tipo, e.dia, e.atrasado]),
+    a.map((e) => [e.tipo, e.dia, e.atrasado, !!e.semNota]),
     [
-      ['entrega', '2026-12-10', true],
-      ['disputa', '2026-12-19', false],
-      ['prazo', '2026-12-21', false],
-      ['entrega', '2026-12-22', false],
-      ['ata', '2027-01-20', false],
-      ['ata', '2027-06-01', false],
+      ['entrega', '2026-12-10', true, false],
+      ['entrega', '2026-11-20', false, true],
+      ['disputa', '2026-12-19', false, false],
+      ['prazo', '2026-12-21', false, false],
+      ['entrega', '2026-12-22', false, false],
+      ['entrega', '2026-12-23', false, false],
+      ['ata', '2027-01-20', false, false],
+      ['ata', '2027-06-01', false, false],
     ],
   );
-  assert.equal(a[2].titulo, 'Documentos complementares');
-  assert.equal(a[4].processo, '50/2026');
+  assert.equal(a[3].titulo, 'Documentos complementares');
+  assert.match(a[5].detalhe, /^faltam R\$\s?30,00/);
+  assert.equal(a[6].processo, '50/2026');
+});
+
+test('avisos: resumo da semana com o que o órgão cobrou, os pedidos em aberto e as licitações a concorrer', () => {
+  const recado = { data: '2026-12-15T10:00:00Z', texto: 'Falta entregar os itens <1> da ordem.' };
+  const recados = new Map([
+    ['p1', [recado]],
+    ['p2', [{ ...recado, texto: 'Outra cobrança.' }]],
+    ['p4', [recado]],
+  ]);
+  const t = textoSemana({
+    recados,
+    cobrados: [pedidos[0], pedidos[1], pedidos[3]],
+    entregar: { abertos: [pedidos[0], pedidos[1]], antigos: [pedidos[5]], atrasados: 1, valor: 170 },
+    concorrer: { concorrer: [{ passo: { id: 'sem-data' } }, { passo: { id: 'proposta' } }], resultado: [{}], estudo: [], fechadas: [] },
+  });
+  assert.match(t, /• AF 10\/2026, AF 12\/2026 · Prefeitura Municipal de Vila Teste, em 15\/12\/2026: Falta entregar os itens &lt;1&gt; da ordem\./);
+  assert.equal((t.match(/em 15\/12\/2026/g) || []).length, 2, 'o mesmo recado para duas ordens é uma linha só');
+  assert.match(t, /<b>2<\/b> pedidos para entregar e faturar \(R\$\s?170,00\), 1 com o prazo vencido/);
+  assert.match(t, /1 pedido antigo sem nota, para dizer como ficou/);
+  assert.match(t, /<b>2<\/b> licitações a concorrer, 1 sem a data da disputa/);
+  assert.match(t, /1 disputa que já passou, sem o resultado/);
+  assert.equal(textoSemana({}), '');
 });
 
 test('agenda: véspera de sexta vai até segunda (o próximo dia útil)', () => {

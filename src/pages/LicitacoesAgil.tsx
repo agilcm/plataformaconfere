@@ -36,10 +36,13 @@ import {
   DIAS_PEDIDO_ANTIGO,
   ESTADOS_PREGAO,
   montarCentral,
+  pedidosCobrados,
+  pedidosParaEntregar,
   recadosDosPedidos,
   SITUACOES_EMPENHO,
   SITUACOES_ITEM,
 } from '../lib/privado/central.js';
+import { nomeDoPedido } from '../lib/privado/nomePedido.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
 import { EVENTOS_PORTAL, montarDisputas } from '../lib/privado/portal.js';
 import { montarAgenda } from '../lib/privado/agenda.js';
@@ -304,6 +307,9 @@ interface Central {
       itensFaltando?: { descricao: string; un: string; quantidade: number; total: number }[];
       /** chegou há mais de seis meses */
       antigo?: boolean;
+      /** o prazo passou e falta entregar; atrasou: e as notas lidas já passaram do prazo (senão a nota pode ter saído depois) */
+      prazoPassou?: boolean;
+      atrasou?: boolean;
       outro?: string;
       /** notas que citam este pedido depois de ele já estar todo faturado */
       aMais?: number[];
@@ -802,7 +808,7 @@ export default function LicitacoesAgil() {
     [disputas, pedidos, provaveis, central, processos, meus],
   );
   const concorrer = useMemo(() => gruposDe(meus, disputas), [meus, disputas]);
-  const agendaSemana = agenda.filter((e) => e.atrasado || (e.dia >= hojeBrasilia() && new Date(e.data).getTime() - Date.now() < 7 * 864e5)).length;
+  const agendaSemana = agenda.filter((e) => e.atrasado || e.semNota || (e.dia >= hojeBrasilia() && new Date(e.data).getTime() - Date.now() < 7 * 864e5)).length;
   const urgentes = avisosVisiveis.filter((a) => a.nivel === 'alto').length;
   const prazosAbertos = disputas.filter((d) => d.situacao === 'prazo').length;
   const disputasAtivas = disputas.filter((d) => d.situacao === 'prazo' || d.situacao === 'sessao' || d.situacao === 'andamento').length;
@@ -978,6 +984,7 @@ export default function LicitacoesAgil() {
             {aba === 'agenda' && (
               <Agenda
                 agenda={agenda}
+                notasAte={central?.notasAte || ''}
                 semData={concorrer.concorrer.filter((l) => l.passo.id === 'sem-data').length}
                 verPedido={verPedido}
                 verItens={verItens}
@@ -2640,8 +2647,6 @@ function Painel({
   const marcadas = disputas.filter((d) => d.situacao === 'sessao');
   // novidade nas disputas dos últimos 15 dias (sem prazo aberto)
   const novidades = disputas.filter((d) => d.situacao === 'andamento' && d.dias <= 15).slice(0, 5);
-  const atrasados = resolver.abertos.filter((pd) => central?.pedidos.get(pd.id)?.situacao === 'atrasado');
-  const valorAberto = soma(resolver.abertos, (pd) => central?.pedidos.get(pd.id)?.falta ?? pd.total);
   const aVir = concorrer.concorrer.length;
   // o mesmo recado do órgão para várias ordens vira uma linha só
   const cobrancas = [
@@ -2670,7 +2675,7 @@ function Painel({
       prazos.length
         ? `o próximo vence em ${quantoFalta(prazos.map((d) => d.prazo).sort()[0])}`
         : marcadas.length
-          ? `${marcadas.length} disputa(s) marcada(s)`
+          ? `${marcadas.length} ${marcadas.length === 1 ? 'disputa marcada' : 'disputas marcadas'}`
           : 'pelos e-mails dos portais',
       'disputa',
       prazos.length ? 'text-red-700' : 'text-[#0F2053]',
@@ -2678,9 +2683,9 @@ function Painel({
     [
       'Pedidos para entregar',
       `${resolver.abertos.length + resolver.empenhos.length}`,
-      atrasados.length ? `${atrasados.length} atrasado(s) · ${moeda(valorAberto)}` : moeda(valorAberto),
+      `${moeda(resolver.valor)} no total${resolver.atrasados ? ` · ${resolver.atrasados} ${resolver.atrasados === 1 ? 'atrasado' : 'atrasados'}` : ''}`,
       'pedidos',
-      atrasados.length ? 'text-red-700' : resolver.abertos.length ? 'text-amber-800' : 'text-[#0F2053]',
+      resolver.atrasados ? 'text-red-700' : resolver.abertos.length ? 'text-amber-800' : 'text-[#0F2053]',
     ],
     ['Notas a corrigir', `${resumo.notasCorrigir}`, 'empenho errado ou cancelado', 'notas', resumo.notasCorrigir ? 'text-amber-800' : 'text-[#0F2053]'],
     ['Falta pedir nas atas', moeda(resumo.saldoValendo), `${resumo.atasValendo} atas valendo`, 'acompanhamento', 'text-[#0369B3]'],
@@ -2913,6 +2918,8 @@ interface ItemAgenda {
   chave: string;
   link: string;
   atrasado: boolean;
+  /** a entrega passou do prazo, mas a nota pode ter saído depois da última que a central leu */
+  semNota?: boolean;
   /** licitação em que a Ágil vai entrar: o id em Meus editais, a etapa e o link da planilha de custos */
   participacao?: string;
   etapa?: string;
@@ -2939,12 +2946,15 @@ const onde = (link: string) => (/pncp\.gov\.br/.test(link) ? 'Abrir no PNCP' : '
 
 function Agenda({
   agenda,
+  notasAte,
   semData,
   verPedido,
   verItens,
   irPara,
 }: {
   agenda: ItemAgenda[];
+  /** data da última nota lida */
+  notasAte: string;
   /** licitações a concorrer que ainda não têm data (não aparecem aqui) */
   semData: number;
   verPedido: (id: string) => void;
@@ -2967,11 +2977,19 @@ function Agenda({
   const grupos = new Map<string, ItemAgenda[]>();
   for (const e of lista) {
     // entrega atrasada continua até a nota sair; prazo do portal que passou fica 7 dias como "encerrado"
-    const k = e.atrasado ? (e.tipo === 'entrega' ? 'atrasado' : 'encerrado') : e.dia < hoje ? 'passou' : e.dia;
+    const k = e.atrasado ? (e.tipo === 'entrega' ? 'atrasado' : 'encerrado') : e.semNota ? 'sem-nota' : e.dia < hoje ? 'passou' : e.dia;
     if (k === 'passou') continue;
     grupos.set(k, [...(grupos.get(k) || []), e]);
   }
-  const titulo = (k: string) => (k === 'atrasado' ? 'Entrega atrasada' : k === 'encerrado' ? 'Prazo encerrado nos últimos 7 dias' : diaDaAgenda(k));
+  const titulo = (k: string) =>
+    k === 'atrasado'
+      ? 'Entrega atrasada'
+      : k === 'sem-nota'
+        ? 'Prazo de entrega vencido, sem nota na central'
+        : k === 'encerrado'
+          ? 'Prazo encerrado nos últimos 7 dias'
+          : diaDaAgenda(k);
+  const conta = (e: ItemAgenda) => e.atrasado || !!e.semNota || e.dia >= hoje;
   return (
     <section aria-label="Agenda" className="space-y-4">
       <div className={cartao}>
@@ -3026,8 +3044,7 @@ function Agenda({
               tipo === k ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0F2053]'
             }`}
           >
-            {rotulo} ·{' '}
-            {k ? agenda.filter((e) => e.tipo === k && (e.atrasado || e.dia >= hoje)).length : agenda.filter((e) => e.atrasado || e.dia >= hoje).length}
+            {rotulo} · {agenda.filter((e) => (!k || e.tipo === k) && conta(e)).length}
           </button>
         ))}
       </div>
@@ -3036,7 +3053,12 @@ function Agenda({
         .sort(([a], [b]) => (a === 'encerrado' ? 1 : b === 'encerrado' ? -1 : 0))
         .map(([k, itens]) => (
           <div key={k} className={`${cartao} ${k === 'atrasado' ? 'border-red-300' : k === hoje || k === amanha ? 'border-[#0478CA]/40' : ''}`}>
-            <h3 className={`text-lg font-bold ${k === 'atrasado' ? 'text-red-700' : 'text-[#0F2053]'}`}>{titulo(k)}</h3>
+            <h3 className={`text-lg font-bold ${k === 'atrasado' ? 'text-red-700' : k === 'sem-nota' ? 'text-amber-900' : 'text-[#0F2053]'}`}>{titulo(k)}</h3>
+            {k === 'sem-nota' && (
+              <p className="mt-0.5 text-sm text-slate-600">
+                {notasAte ? `As notas lidas vão até ${dataBR(notasAte)}: a destes pedidos pode ter saído depois. ` : ''}Já entregou? Abra o pedido e marque.
+              </p>
+            )}
             <ul className="mt-2 divide-y divide-slate-100">
               {itens.map((e) => {
                 const [rotulo, cor] = TIPO_AGENDA[e.tipo];
@@ -3049,6 +3071,7 @@ function Agenda({
                         <span className={`px-2 py-0.5 rounded-lg text-xs font-bold ${cor}`}>{rotulo}</span>
                         <strong className="text-[15px] text-[#0F2053]">{e.titulo}</strong>
                         {k === 'atrasado' && <span className="text-xs font-bold text-red-700">desde {dataBR(e.dia)}</span>}
+                        {k === 'sem-nota' && <span className="text-xs font-bold text-amber-900">venceu em {dataBR(e.dia)}</span>}
                         {k === 'encerrado' && <span className="text-xs font-bold text-slate-500">encerrou em {dataBR(e.dia)}</span>}
                       </span>
                       <span className="mt-0.5 block text-sm text-slate-700">
@@ -3865,7 +3888,6 @@ const SITUACAO_PEDIDO: Record<string, [string, string]> = {
 };
 /** id do pedido → o que o órgão escreveu depois de mandar, do mais novo para o mais velho */
 type Recados = Map<string, { data: string; texto: string; link: string; depoisDaNota: boolean }[]>;
-const nomeDoPedido = (pd: Pedido) => `${pd.documento.tipo} ${pd.documento.numero}${pd.documento.parte ? ` (${pd.documento.parte}ª)` : ''}`;
 
 // ---------------------------------------------------------------- A resolver (monitor de e-mail)
 
@@ -3896,11 +3918,12 @@ function useVistos() {
 
 /** Dias em que um alerta a verificar fica na lista */
 const DIAS_ALERTA_VERIFICAR = 60;
-/** Dias em que uma cobrança do órgão fica no alto do painel */
-const DIAS_COBRANCA = 90;
 interface AResolverDados {
-  /** pedidos (empenho, AF, OF, OC) sem nota ou faturados em parte: saem sozinhos quando a nota sai */
+  /** pedidos (empenho, AF, OF, OC) sem nota ou faturados em parte, os atrasados primeiro: saem sozinhos quando a nota sai */
   abertos: Pedido[];
+  atrasados: number;
+  /** o que falta faturar dos abertos */
+  valor: number;
   /** pedidos em que o órgão escreveu nos últimos dias (cobrança, notificação), mesmo já com nota, se foi depois dela */
   cobrados: Pedido[];
   /** sem nota (ou com parte faltando) há mais de seis meses: para conferir */
@@ -3920,20 +3943,8 @@ function montarAResolver(
   provaveis: Map<string, NotaProvavel> = new Map(),
   recados: Recados = new Map(),
 ): AResolverDados {
-  const situacao = (pd: Pedido) => central?.pedidos.get(pd.id)?.situacao || (pd.cancelado ? 'cancelado' : 'aberto');
-  const chegada = (a: Pedido, b: Pedido) => (b.email?.data || b.data).localeCompare(a.email?.data || a.data);
-  const antigo = (pd: Pedido) => situacao(pd) === 'conferir' || (situacao(pd) === 'parcial' && !!central?.pedidos.get(pd.id)?.antigo);
-  const semNota = pedidos.filter((pd) => ['aberto', 'atrasado', 'parcial', 'conferir'].includes(situacao(pd)) && !notaProvavelDe(pd, provaveis));
-  const desde = new Date(Date.now() - DIAS_COBRANCA * 864e5).toISOString().slice(0, 10);
-  const cobrados = pedidos
-    .filter((pd) => {
-      const r = recados.get(pd.id)?.[0];
-      if (!r || r.data.slice(0, 10) < desde || ['resolvido', 'cancelado', 'substituido'].includes(situacao(pd))) return false;
-      return situacao(pd) !== 'faturado' || r.depoisDaNota;
-    })
-    .sort((a, b) => recados.get(b.id)![0].data.localeCompare(recados.get(a.id)![0].data));
-  const abertos = semNota.filter((pd) => !antigo(pd)).sort(chegada);
-  const antigos = semNota.filter(antigo).sort(chegada);
+  const { abertos, antigos, atrasados, valor } = pedidosParaEntregar(pedidos, central, (pd: Pedido) => !!notaProvavelDe(pd, provaveis));
+  const cobrados = pedidosCobrados(pedidos, recados, central);
   const ids = new Set(pedidos.map((pd) => pd.id));
   const limite = new Date(Date.now() - DIAS_ALERTA_VERIFICAR * 864e5).toISOString().slice(0, 10);
   const empenhos = alertas.filter((a) => a.tipo === 'empenho' && !(a.pedido && ids.has(a.pedido)) && !vistos.has(a.id) && a.data.slice(0, 10) >= limite);
@@ -3941,7 +3952,17 @@ function montarAResolver(
   const verificar = alertas
     .filter((a) => a.tipo !== 'empenho' && !a.idPortal && !a.processo && a.data.slice(0, 10) >= limite)
     .sort((a, b) => b.data.localeCompare(a.data));
-  return { abertos, cobrados, antigos, empenhos, verificar, novos: empenhos.length + verificar.filter((a) => !vistos.has(a.id)).length, vistos };
+  return {
+    abertos,
+    atrasados,
+    valor,
+    cobrados,
+    antigos,
+    empenhos,
+    verificar,
+    novos: empenhos.length + verificar.filter((a) => !vistos.has(a.id)).length,
+    vistos,
+  };
 }
 
 const ROTULO_TIPO: Record<Alerta['tipo'], string> = { empenho: 'Empenho', licitacao: 'Licitação', nota: 'Nota fiscal', orgao: 'Órgão' };
@@ -4046,7 +4067,16 @@ function AResolver({
                     <span className="block text-sm text-slate-600">
                       {pd.orgao} · chegou em {dataBR(pd.email?.data || pd.data)}
                       {s?.prazo ? ` · prazo ${dataBR(s.prazo)}` : ''}
-                      {s?.situacao === 'atrasado' && <strong className="text-red-700"> · passou do prazo</strong>}
+                      {s?.situacao === 'atrasado' || s?.atrasou ? (
+                        <strong className="text-red-700"> · passou do prazo</strong>
+                      ) : (
+                        s?.prazoPassou && (
+                          <strong className="text-amber-900">
+                            {' '}
+                            · o prazo venceu{central?.notasAte ? ` (as notas lidas vão até ${dataBR(central.notasAte)})` : ''}
+                          </strong>
+                        )
+                      )}
                     </span>
                     <ComLink linhas={comprar.get(pd.id)} />
                   </span>
@@ -4244,7 +4274,7 @@ function Pedidos({
     const valor: Record<string, (pd: Pedido) => string | number | null> = {
       data: (pd) => `${pd.data}#${pd.id}`,
       orgao: (pd) => pd.orgao,
-      documento: (pd) => `${pd.documento.tipo} ${pd.documento.numero}`,
+      documento: (pd) => nomeDoPedido(pd),
       total: (pd) => pd.total,
       prazo: (pd) => pd.prazo?.ate || null,
     };
@@ -4432,7 +4462,9 @@ function Pedidos({
                         pd.prazo?.texto || <span className="text-slate-400">—</span>
                       )}
                       {s && ['aberto', 'atrasado', 'parcial', 'conferir'].includes(s.situacao) && s.dias != null && (
-                        <span className="block text-xs text-slate-500">chegou há {s.dias} dias</span>
+                        <span className="block text-xs text-slate-500">
+                          {s.prazoPassou && !s.atrasou && <strong className="block text-amber-900">o prazo venceu</strong>}chegou há {s.dias} dias
+                        </span>
                       )}
                     </td>
                     <td className="p-3">
@@ -4635,7 +4667,12 @@ function PastaDrive({ leitura, recarregar }: { leitura: Leitura; recarregar: () 
                   <strong>{ver.arquivos.toLocaleString('pt-BR')} arquivos</strong> em {ver.grupos.toLocaleString('pt-BR')} licitações conferidas:{' '}
                   <strong className="text-emerald-800">{ver.agil} com a Ágil</strong> (vão para a pasta do processo, com o nome no padrão) e{' '}
                   <strong>{ver.semAgil} sem a Ágil</strong> (vão para "Sem Ágil", separadas por órgão).
-                  {ver.conferir > 0 && <strong className="text-red-700"> {ver.conferir} arquivo(s) não deu para identificar e ficam na VER.</strong>}
+                  {ver.conferir > 0 && (
+                    <strong className="text-red-700">
+                      {' '}
+                      {ver.conferir === 1 ? '1 arquivo não deu para identificar e fica' : `${ver.conferir} arquivos não deu para identificar e ficam`} na VER.
+                    </strong>
+                  )}
                 </>
               ) : (
                 'A VER está vazia: tudo o que chegou já foi organizado.'
@@ -4807,7 +4844,9 @@ function PastaDrive({ leitura, recarregar }: { leitura: Leitura; recarregar: () 
 
       {res.avisos.length > 0 && (
         <details className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-[15px] text-amber-900">
-          <summary className="font-bold cursor-pointer">{res.avisos.length} aviso(s) da organização</summary>
+          <summary className="font-bold cursor-pointer">
+            {res.avisos.length} {res.avisos.length === 1 ? 'aviso' : 'avisos'} da organização
+          </summary>
           <ul className="mt-2 space-y-1">
             {res.avisos.map((a, i) => (
               <li key={`${a.id}${i}`}>

@@ -2,8 +2,9 @@ name: Avisos das licitações
 run-name: Avisos das licitações${{ (inputs.teste || inputs.so_ver) && ' (teste)' || '' }}
 
 # Licitações Ágil pelo Telegram (scripts/avisos-licitacoes.mjs): todo dia útil, de manhã, as disputas e os prazos de hoje e a
-# agenda da véspera (disputa, prazo do portal, entrega de pedido, ata que vence); na segunda-feira, também as atas que vencem
-# em até 60 dias com saldo a pedir. Lê do site as listas cifradas com a senha das listas e, da planilha da equipe (Meus
+# agenda da véspera (disputa, prazo do portal, entrega de pedido, ata que vence); na segunda-feira, também o resumo da semana (o
+# que o órgão está cobrando, pedidos para entregar, licitações a concorrer e disputas sem o resultado) e as atas que vencem em até
+# 60 dias com saldo a pedir. Lê do site as listas cifradas com a senha das listas e, da planilha da equipe (Meus
 # editais), as licitações em que a Ágil vai entrar. Quem chama é o Relógio dos avisos (relogio.yml), uma vez por dia e de novo
 # se falhar.
 # Segredos: PRIVADO_SENHA, MEUS_EDITAIS_SENHA, TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID (os mesmos dos outros avisos).
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       semanal:
-        description: 'Mandar também o aviso das atas vencendo (como na segunda-feira)'
+        description: 'Mandar também o resumo da semana e as atas vencendo (como na segunda-feira)'
         type: boolean
         default: false
       teste:

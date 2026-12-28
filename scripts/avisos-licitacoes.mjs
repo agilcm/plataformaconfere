@@ -1,21 +1,24 @@
 // Avisos da Licitações Ágil pelo Telegram (workflow "Avisos das licitações", dias úteis de manhã):
 //   todo dia útil   a agenda: as disputas e os prazos de hoje e o que tem data de amanhã até o próximo dia útil (disputa,
 //                   prazo do portal, entrega de pedido, ata que vence), mais quantas entregas estão atrasadas
-//   segunda-feira   as atas que vencem em até 60 dias e ainda têm saldo, para ligar para o órgão antes de perder
+//   segunda-feira   o resumo da semana (o que o órgão está cobrando, pedidos para entregar, licitações a concorrer e disputas
+//                   sem o resultado) e as atas que vencem em até 60 dias e ainda têm saldo, para ligar para o órgão antes de perder
 // Lê do site o que a central usa: privado/leitura.json (público) e as listas cifradas (notas, pedidos, planilha de
 // controle, alertas), que abre com a senha das listas (segredo PRIVADO_SENHA). As disputas das planilhas de custo criadas vêm
 // da planilha da equipe (Meus editais, segredo MEUS_EDITAIS_SENHA). O log do Actions é público: só mostra quantidades, nunca o
 // conteúdo.
 //
 //   node scripts/avisos-licitacoes.mjs [--semanal] [--teste] [--so-ver]
-//     --semanal  manda também o aviso das atas (sem isso, só na segunda-feira)
+//     --semanal  manda também o resumo da semana e o aviso das atas (sem isso, só na segunda-feira)
 //     --teste    monta tudo e manda só "teste" (confere a senha e o Telegram)
 //     --so-ver   monta tudo e não manda nada (o log mostra as quantidades)
 import { gunzipSync } from 'node:zlib';
 import { chaveDaSenha, decifrar } from '../src/lib/cofre.js';
 import { diaUtil } from '../src/lib/docpref.js';
 import { daVespera, deHoje, montarAgenda } from '../src/lib/privado/agenda.js';
-import { montarCentral } from '../src/lib/privado/central.js';
+import { montarCentral, pedidosCobrados, pedidosParaEntregar, recadosDosPedidos } from '../src/lib/privado/central.js';
+import { montarConcorrer } from '../src/lib/privado/concorrer.js';
+import { nomeDoPedido } from '../src/lib/privado/nomePedido.js';
 import { participacoes } from '../src/lib/privado/participacoes.js';
 import { pedidosResolvidos } from '../src/lib/privado/pedidosResolvidos.js';
 import { montarDisputas } from '../src/lib/privado/portal.js';
@@ -81,6 +84,44 @@ export function textoVespera(eventos, atrasadas, hoje) {
   return linhas.join('\n');
 }
 
+/**
+ * Resumo da semana: o que está esperando alguém da equipe, ou '' se não houver nada. O mesmo recado do órgão para várias ordens é
+ * uma linha só, como no Painel.
+ * @param {{ cobrados?: any[], recados?: Map<string, any[]>, entregar?: ReturnType<typeof pedidosParaEntregar>, concorrer?: ReturnType<typeof montarConcorrer> }} d
+ */
+export function textoSemana({ cobrados = [], recados = new Map(), entregar, concorrer } = {}) {
+  const linhas = [];
+  const porRecado = new Map();
+  for (const pd of cobrados) {
+    const r = recados.get(pd.id)[0];
+    const k = `${pd.orgao}|${r.texto}`;
+    porRecado.set(k, { r, orgao: pd.orgao, docs: [...(porRecado.get(k)?.docs || []), nomeDoPedido(pd)] });
+  }
+  if (porRecado.size) {
+    linhas.push('', '<b>O órgão está cobrando</b>');
+    for (const { r, orgao, docs } of [...porRecado.values()].slice(0, 8))
+      linhas.push(
+        `• ${esc(docs.join(', '))} · ${esc(orgao)}, em ${dataBr(r.data.slice(0, 10))}: ${esc(r.texto.length > 220 ? `${r.texto.slice(0, 219)}…` : r.texto)}`,
+      );
+    if (porRecado.size > 8) linhas.push(`• e mais ${porRecado.size - 8} no Painel`);
+  }
+  const conta = [];
+  const n = entregar?.abertos.length || 0;
+  if (n)
+    conta.push(
+      `• <b>${n}</b> ${n === 1 ? 'pedido' : 'pedidos'} para entregar e faturar (${moeda(entregar.valor)})${entregar.atrasados ? `, ${entregar.atrasados} com o prazo vencido` : ''}`,
+    );
+  const velhos = entregar?.antigos.length || 0;
+  if (velhos) conta.push(`• ${velhos} ${velhos === 1 ? 'pedido antigo' : 'pedidos antigos'} sem nota, para dizer como ${velhos === 1 ? 'ficou' : 'ficaram'}`);
+  const vir = concorrer?.concorrer.length || 0;
+  const semData = (concorrer?.concorrer || []).filter((l) => l.passo.id === 'sem-data').length;
+  if (vir) conta.push(`• <b>${vir}</b> ${vir === 1 ? 'licitação' : 'licitações'} a concorrer${semData ? `, ${semData} sem a data da disputa` : ''}`);
+  const falta = concorrer?.resultado.length || 0;
+  if (falta) conta.push(`• ${falta} ${falta === 1 ? 'disputa que já passou' : 'disputas que já passaram'}, sem o resultado`);
+  if (conta.length) linhas.push('', '<b>O que está em aberto</b>', ...conta);
+  return linhas.length ? ['📌 <b>Resumo da semana da Licitações Ágil</b>', ...linhas, '', `<a href="${CENTRAL}">Abrir a central</a>`].join('\n') : '';
+}
+
 /** Texto do aviso da semana: atas que vencem em até 60 dias com saldo */
 export function textoAtas(atas) {
   const dentro = atas.filter((a) => a.dentro);
@@ -130,17 +171,28 @@ async function main() {
   const vespera = [...deHoje(agenda, hoje, agora), ...daVespera(agenda, hoje, (d) => !diaUtil(d) && new Date(`${d}T12:00:00Z`).getUTCDay() % 6 !== 0)];
   const atrasadas = agenda.filter((e) => e.tipo === 'entrega' && e.atrasado);
   const atas = atasVencendo(processos, central);
+  const recados = recadosDosPedidos(pedidos?.pedidos || [], alertas?.alertas || [], central, notas?.notas || []);
+  const semana = {
+    recados,
+    cobrados: pedidosCobrados(pedidos?.pedidos || [], recados, central, agora),
+    entregar: pedidosParaEntregar(pedidos?.pedidos || [], central),
+    concorrer: montarConcorrer(editais, disputas, agora),
+  };
   const semanal = args.includes('--semanal') || new Date(`${hoje}T12:00:00Z`).getUTCDay() === 1;
   console.log(
     `Avisos: ${processos.length} licitações, ${vaiEntrar.length} em que a Ágil vai entrar, ${agenda.length} compromissos na agenda, ` +
       `${vespera.length} para avisar (hoje e véspera), ` +
-      `${atrasadas.length} entregas atrasadas, ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
+      `${atrasadas.length} entregas atrasadas, ${semana.entregar.abertos.length} pedidos para entregar, ${semana.cobrados.length} cobrados pelo órgão, ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
   );
   if (soVer) return;
   if (args.includes('--teste')) return enviar(`✅ Teste dos avisos da Licitações Ágil: ${agenda.length} compromissos na agenda.`);
   const v = textoVespera(vespera, atrasadas, hoje);
   if (v) await enviar(v);
-  if (semanal) await enviar(textoAtas(atas));
+  if (semanal) {
+    const t = textoSemana(semana);
+    if (t) await enviar(t);
+    await enviar(textoAtas(atas));
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`)
