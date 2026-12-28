@@ -115,10 +115,10 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
                 <Icon name="building" className="w-6 h-6" />
               </span>
               <span>
-                <span className="block text-sm text-slate-500">Sede</span>
-                <span className="block text-lg font-bold text-[#0F2053]">{COMPANY_PROFILE.city}</span>
+                <span className="block text-sm text-slate-500">Onde estamos</span>
+                <span className="block text-lg font-bold text-[#0F2053]">{COMPANY_PROFILE.cities}, MG</span>
                 <span className="block text-sm text-slate-600">
-                  {COMPANY_PROFILE.street} - {COMPANY_PROFILE.district}, {COMPANY_PROFILE.postalCode}
+                  Sede: {COMPANY_PROFILE.street} - {COMPANY_PROFILE.district}, {COMPANY_PROFILE.city}, {COMPANY_PROFILE.postalCode}
                 </span>
                 <span className="block text-sm text-slate-600">CNPJ {COMPANY_PROFILE.cnpj}</span>
                 <a
@@ -127,7 +127,7 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
                   rel="noopener noreferrer"
                   className="mt-1 inline-block text-[15px] font-bold text-[#0369B3] hover:text-[#03609F] underline underline-offset-4"
                 >
-                  Ver no mapa
+                  Ver a sede no mapa
                 </a>
               </span>
             </div>

@@ -1,3 +1,5 @@
+import { CIDADES_DA_AGIL } from './agilOnde.js';
+
 export interface OperationalServiceItem {
   id: string;
   category: 'facilities' | 'seguranca' | 'urbana' | 'paisagismo' | 'suprimentos';
@@ -40,6 +42,8 @@ export const COMPANY_PROFILE = {
   city: 'Astolfo Dutra, MG',
   region: 'Zona da Mata mineira',
   cityShort: 'Astolfo Dutra',
+  /** As cidades onde a Ágil está (a sede é a de cima) */
+  cities: CIDADES_DA_AGIL,
   // Endereço escrito igual ao do Perfil da Empresa no Google (nome, endereço e telefone têm de bater letra por letra)
   street: 'Av. Olintho Almada, 563',
   district: 'Nossa Senhora de Fátima',

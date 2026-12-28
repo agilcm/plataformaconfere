@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { COMPANY_PROFILE } from '../data/servicesData.ts';
 import { btnPrimary, btnSecondary, Container, Icon } from './ui.tsx';
 
 const SLIDES = [
@@ -95,7 +96,7 @@ export default function Hero() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
           {/* Texto principal */}
           <div className="lg:col-span-6">
-            <p className="text-sm font-bold text-[#0369B3] mb-3">Astolfo Dutra · Zona da Mata · MG</p>
+            <p className="text-sm font-bold text-[#0369B3] mb-3">{COMPANY_PROFILE.cities} · Zona da Mata · MG</p>
             <h1 id="titulo-principal" className="text-4xl sm:text-5xl font-bold font-display text-[#0F2053] leading-[1.1] tracking-tight [text-wrap:balance]">
               Terceirização, licitações e RH para empresas e prefeituras
             </h1>

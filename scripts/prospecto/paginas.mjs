@@ -21,15 +21,17 @@ export async function paginas({ EMPRESA, onde, qr, RAIZ }) {
 
   const regiao = await mapaRegiao({
     ganhos: cidades,
+    casas: EMPRESA.cities.split(' e '),
     w: 210,
     h: 297,
     oeste: -43.36,
     leste: -41.26,
     norte: -18.97,
     rotulos: {
-      'Astolfo Dutra': { em: [8.2, -0.8, 'start'] },
+      'Astolfo Dutra': { texto: 'Astolfo|Dutra', em: [0, -0.4] },
+      Cataguases: { em: [1.2, 5.6] },
       'Santa Bárbara': { ponto: [16.5, 106, 'start'], fora: true },
-      Rodeiro: { em: [6, 1, 'start'], fora: true },
+      Rodeiro: { em: [4.6, -2.8, 'start'], fora: true },
       Ubá: { em: [0, 1] },
       Guarani: { em: [0, 1] },
       Goianá: { em: [0, 1] },
@@ -47,14 +49,14 @@ export async function paginas({ EMPRESA, onde, qr, RAIZ }) {
     vizinhas: {
       Viçosa: [1.4, 0.9, 'start'],
       Muriaé: [1.4, 0.9, 'start'],
-      Cataguases: [1.4, 0.9, 'start'],
       Leopoldina: [1.4, 0.9, 'start'],
       Manhuaçu: [1.4, 0.9, 'start'],
     },
     estados: [
-      { t: 'nossa sede', lon: -42.797, lat: -21.345, classe: 'casa-legenda', ancora: 'start' },
+      { t: 'Astolfo Dutra|e Cataguases', lon: -42.49, lat: -21.299, classe: 'casa-nome', ancora: 'start' },
+      { t: 'onde estamos', lon: -42.488, lat: -21.394, classe: 'casa-legenda', ancora: 'start' },
       { t: 'Espírito Santo', lon: -41.5, lat: -20.75 },
-      { t: 'Rio de Janeiro', lon: -42.05, lat: -21.33 },
+      { t: 'Rio de Janeiro', lon: -41.86, lat: -21.33 },
     ],
   });
 
@@ -70,7 +72,7 @@ export async function paginas({ EMPRESA, onde, qr, RAIZ }) {
       { t: 'Minas Gerais', lon: -45.6, lat: -17.4 },
       { t: 'São Paulo', lon: -49.0, lat: -22.6 },
       { t: 'Rio de Janeiro', lon: -42.1, lat: -23.6 },
-      { t: 'Astolfo Dutra', lon: -42.4, lat: -21.72, classe: 'sede-nome', ancora: 'start' },
+      { t: 'Astolfo Dutra|e Cataguases', lon: -42.4, lat: -21.62, classe: 'sede-nome', ancora: 'start' },
       { t: 'Presidente|Prudente', lon: -51.39, lat: -21.55, classe: 'cidade' },
       { t: 'Itaobim', lon: -41.5, lat: -16.15, classe: 'cidade' },
       { t: 'Lagoa da Prata', lon: -45.9, lat: -19.95, classe: 'cidade', ancora: 'end' },
@@ -155,7 +157,7 @@ export async function paginas({ EMPRESA, onde, qr, RAIZ }) {
   const contato = `<section class="pagina onde">
   <div class="miolo">
     <h1>Onde estamos</h1>
-    <p class="abre">Sede em Astolfo Dutra, na Zona da Mata mineira, entre Ubá e Cataguases. Atendemos MG, RJ, SP e, conforme o contrato, outros estados.</p>
+    <p class="abre">Somos de Astolfo Dutra, onde fica a sede, e de Cataguases, na Zona da Mata mineira. Atendemos MG, RJ, SP e, conforme o contrato, outros estados.</p>
     <div class="dois">
       ${estado}
       <div>
@@ -174,7 +176,7 @@ export async function paginas({ EMPRESA, onde, qr, RAIZ }) {
       <p class="telefone"><a href="${zap}">${EMPRESA.phoneDisplay}</a></p>
       <p>WhatsApp e telefone. De segunda a sexta, das 8h às 18h, e aos sábados, das 8h às 12h.</p>
       <p><a href="mailto:${EMPRESA.email}">${EMPRESA.email}</a></p>
-      <p><a href="${EMPRESA.mapsUrl.replaceAll('&', '&amp;')}">${EMPRESA.street}, ${EMPRESA.district}<br>Astolfo Dutra, MG, CEP ${EMPRESA.postalCode}</a></p>
+      <p><a href="${EMPRESA.mapsUrl.replaceAll('&', '&amp;')}">${EMPRESA.street}, ${EMPRESA.district}<br>Astolfo Dutra, MG, CEP ${EMPRESA.postalCode}</a><br>Também em Cataguases, MG</p>
       <p class="registro">CNPJ ${EMPRESA.cnpj}, inscrição estadual ${EMPRESA.inscricaoEstadual}</p>
     </div>
     <figure>${codigo(qr.whatsapp, 'abrir conversa no WhatsApp')}<figcaption>WhatsApp</figcaption></figure>

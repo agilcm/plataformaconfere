@@ -89,6 +89,8 @@ export function headServico(slug: string) {
         url,
         provider: { '@id': `${SITE}/#empresa` },
         areaServed: [
+          { '@type': 'City', name: 'Astolfo Dutra' },
+          { '@type': 'City', name: 'Cataguases' },
           { '@type': 'State', name: 'Minas Gerais' },
           { '@type': 'State', name: 'Rio de Janeiro' },
           { '@type': 'State', name: 'São Paulo' },
@@ -303,13 +305,13 @@ ${urls.map((u) => `  <url>\n    <loc>${u.loc}</loc>\n    <lastmod>${u.lastmod}</
 export function llmsTxt() {
   return `# ${EMPRESA}
 
-> Terceirização de limpeza, portaria e manutenção urbana, fornecimento de suprimentos, assessoria em licitações, folha de pagamento, RH e consultoria tributária para empresas e prefeituras. Sede em ${COMPANY_PROFILE.city}, na ${COMPANY_PROFILE.region}.
+> Terceirização de limpeza, portaria e manutenção urbana, fornecimento de suprimentos, assessoria em licitações, folha de pagamento, RH e consultoria tributária para empresas e prefeituras. De ${COMPANY_PROFILE.cities}, na ${COMPANY_PROFILE.region}.
 
 ## O que fazemos
 ${PAGINAS_SERVICO.map((p) => `- [${p.nav}](${urlServico(p.slug)}): ${p.description}`).join('\n')}
 
 ## Onde atendemos
-Sede em ${COMPANY_PROFILE.city} (${COMPANY_PROFILE.region}). ${COMPANY_PROFILE.coverage}
+Sede em ${COMPANY_PROFILE.city}, e também em Cataguases, MG (${COMPANY_PROFILE.region}). ${COMPANY_PROFILE.coverage}
 
 ## Onde já fornecemos ao poder público
 ${resumoEmFrase()}. Tipos de material: ${[...ATUACAO.categorias]
@@ -323,7 +325,7 @@ Lista completa, com os órgãos e o objeto de cada processo: ${URL_ONDE}
 Segunda a sexta, das 8h às 18h. Sábado, das 8h às 12h.
 
 ## Contato
-- Endereço: ${COMPANY_PROFILE.street} - ${COMPANY_PROFILE.district}, ${COMPANY_PROFILE.cityShort} - MG, ${COMPANY_PROFILE.postalCode}
+- Endereço da sede: ${COMPANY_PROFILE.street} - ${COMPANY_PROFILE.district}, ${COMPANY_PROFILE.cityShort} - MG, ${COMPANY_PROFILE.postalCode}
 - WhatsApp e telefone: ${COMPANY_PROFILE.phoneDisplay}
 - E-mail: ${COMPANY_PROFILE.email}
 - CNPJ: ${COMPANY_PROFILE.cnpj}
@@ -333,7 +335,7 @@ Segunda a sexta, das 8h às 18h. Sábado, das 8h às 12h.
 - [Painel de licitações de Minas Gerais](${SITE}/licitacoes/): editais abertos e contratos das prefeituras, com dados oficiais do PNCP e foco na Zona da Mata
 - [Onde já atuamos](${URL_ONDE}): prefeituras, câmaras e autarquias que já compraram da Ágil CM e o que foi fornecido
 - [Diagnóstico de licitações grátis](${URL_DIAGNOSTICO}): a empresa digita o CNPJ e vê em quais licitações de Minas Gerais dos últimos 12 meses ficou do 2º ao 5º lugar e por quanto perdeu
-- [Prospecto de serviços em PDF](${SITE}/prospecto-agil-cm.pdf): os serviços para prefeituras e empresas, a sede e os municípios atendidos, em 4 páginas
+- [Prospecto de serviços em PDF](${SITE}/prospecto-agil-cm.pdf): os serviços para prefeituras e empresas, onde estamos e os municípios atendidos, em 4 páginas
 
 ## Perguntas frequentes
 ${FAQ_ITEMS.map((f) => `### ${f.q}\n${f.a}`).join('\n\n')}

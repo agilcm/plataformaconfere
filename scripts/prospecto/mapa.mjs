@@ -87,15 +87,15 @@ const texto = (x, y, t, classe, ancora = 'middle') =>
     .join('')}</text>`;
 
 /**
- * Zona da Mata de perto. Municípios com licitação vencida em azul, a sede em destaque.
- * @param {{ ganhos: string[], w: number, h: number, oeste: number, leste: number, norte: number, rotulos: Record<string, { texto?: string, em?: [number, number, string?], ponto?: [number, number, string], fora?: boolean, menor?: boolean }>, vizinhas: Record<string, [number, number, string]>, estados: { t: string, lon: number, lat: number, classe?: string, ancora?: string }[] }} o
+ * Zona da Mata de perto. Municípios com licitação vencida em azul, as cidades da Ágil em branco.
+ * @param {{ ganhos: string[], casas: string[], w: number, h: number, oeste: number, leste: number, norte: number, rotulos: Record<string, { texto?: string, em?: [number, number, string?], ponto?: [number, number, string], fora?: boolean, menor?: boolean }>, vizinhas: Record<string, [number, number, string]>, estados: { t: string, lon: number, lat: number, classe?: string, ancora?: string }[] }} o
  */
-export async function mapaRegiao({ ganhos, w, h, oeste, leste, norte, rotulos, vizinhas, estados }) {
+export async function mapaRegiao({ ganhos, casas, w, h, oeste, leste, norte, rotulos, vizinhas, estados }) {
   const escalaX = w / (leste - oeste);
   const latMedia = -20.9;
   const escala = escalaX / Math.cos((latMedia * Math.PI) / 180);
   const xy = projecao({ oeste, norte, escala, latMedia });
-  const codigos = new Map(ganhos.filter((n) => CODIGO.has(n)).map((n) => [CODIGO.get(n), n]));
+  const codigos = new Map([...ganhos, ...casas].filter((n) => CODIGO.has(n)).map((n) => [CODIGO.get(n), n]));
   let base = '';
   let azul = '';
   let casa = '';
@@ -104,7 +104,7 @@ export async function mapaRegiao({ ganhos, w, h, oeste, leste, norte, rotulos, v
     const d = contorno(f.geometry, xy, { w, h }, 0.25);
     if (!d) continue;
     const nome = codigos.get(f.properties.codarea);
-    if (nome === 'Astolfo Dutra') casa = d;
+    if (casas.includes(nome)) casa += d;
     else if (nome) azul += d;
     else base += d;
     if (nome) vistos.set(nome, centro(f.geometry, xy));
@@ -116,13 +116,7 @@ export async function mapaRegiao({ ganhos, w, h, oeste, leste, norte, rotulos, v
     const { x, y } = r.ponto ? { x: 0, y: 0 } : vistos.get(nome);
     const [dx = 0, dy = 0, ancora = 'middle'] = r.ponto || r.em || [];
     marcas.push(
-      texto(
-        x + dx,
-        y + dy,
-        r.texto || nome,
-        nome === 'Astolfo Dutra' ? 'casa-nome' : r.fora ? 'fora-nome' : r.menor ? 'ganho-nome menor' : 'ganho-nome',
-        ancora,
-      ),
+      texto(x + dx, y + dy, r.texto || nome, casas.includes(nome) ? 'casa-dentro' : r.fora ? 'fora-nome' : r.menor ? 'ganho-nome menor' : 'ganho-nome', ancora),
     );
   }
   for (const [nome, [dx, dy, ancora]] of Object.entries(vizinhas)) {
@@ -162,7 +156,7 @@ export async function mapaEstado({ ganhos, w, h, oeste, norte, leste, atendidos,
     const [x, y] = xy(lon, lat);
     return texto(x, y, t, classe, ancora);
   });
-  return `<svg class="mapa-estado" viewBox="0 0 ${w} ${h}" style="width:${w}mm;height:${h}mm" role="img" aria-label="Mapa de Minas Gerais, Rio de Janeiro e São Paulo com a sede da Ágil CM em Astolfo Dutra e os municípios onde já venceu licitações">
+  return `<svg class="mapa-estado" viewBox="0 0 ${w} ${h}" style="width:${w}mm;height:${h}mm" role="img" aria-label="Mapa de Minas Gerais, Rio de Janeiro e São Paulo com a Ágil CM em Astolfo Dutra e Cataguases e os municípios onde já venceu licitações">
 <path d="${dentro}" class="atendido"/>${pontos}
 <circle cx="${xs.toFixed(1)}" cy="${ys.toFixed(1)}" r="2.1" class="sede-ponto"/>${nomes.join('')}</svg>`;
 }

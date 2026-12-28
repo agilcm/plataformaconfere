@@ -193,8 +193,8 @@ export default function OndeAtuamosPage() {
               Municípios e órgãos atendidos
             </h2>
             <p className="mt-3 max-w-3xl text-lg text-slate-700 leading-relaxed">
-              A sede fica em Astolfo Dutra, na Zona da Mata mineira, e a maior parte das entregas é na região. Também há entregas em outras regiões de Minas
-              Gerais{outrosEstados && ` e ${outrosEstados}`}.
+              Somos de Astolfo Dutra, onde fica a sede, e de Cataguases, na Zona da Mata mineira, e a maior parte das entregas é na região. Também há entregas
+              em outras regiões de Minas Gerais{outrosEstados && ` e ${outrosEstados}`}.
             </p>
             <nav aria-label="Municípios atendidos" className="mt-5">
               <ul className="flex flex-wrap gap-2">

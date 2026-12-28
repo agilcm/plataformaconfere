@@ -36,6 +36,7 @@ h3 { font-size: 12.2pt; line-height: 1.22; }
 .mapa-regiao text { font-family: 'Plus Jakarta Sans', sans-serif; }
 .ganho-nome { font-size: 2.55px; font-weight: 700; fill: var(--marinho); }
 .casa-nome { font: 600 5.2px Outfit, sans-serif !important; fill: #fff; }
+.casa-dentro { font-size: 2.55px; font-weight: 700; fill: var(--marinho); }
 .casa-legenda { font-size: 3px; font-weight: 500; fill: #fff; }
 .ganho-nome.menor { font-size: 2.3px; }
 .fora-nome { font-size: 2.65px; font-weight: 700; fill: #fff; }

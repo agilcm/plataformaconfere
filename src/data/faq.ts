@@ -8,7 +8,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Em quais cidades vocês atuam?',
-    a: `Nossa sede fica em ${COMPANY_PROFILE.city}, na Zona da Mata. Atendemos Minas Gerais, Rio de Janeiro, São Paulo e outros estados, conforme o contrato.`,
+    a: `Somos de ${COMPANY_PROFILE.cityShort}, onde fica a sede, e de Cataguases, na Zona da Mata mineira. Atendemos Minas Gerais, Rio de Janeiro, São Paulo e outros estados, conforme o contrato.`,
   },
   {
     q: 'Quanto custa um funcionário para a minha empresa?',

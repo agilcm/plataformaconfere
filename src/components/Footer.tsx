@@ -15,8 +15,8 @@ export default function Footer({ page = 'home' }: { page?: Pagina }) {
           <div className="lg:col-span-4">
             <BrandLogo variant="stacked" size="md" theme="dark" />
             <p className="mt-5 text-base leading-relaxed max-w-sm">
-              Terceirização, licitações, RH, folha de pagamento e consultoria tributária para empresas e prefeituras. Sede na Zona da Mata mineira, atendimento
-              em MG, RJ, SP e outros estados.
+              Terceirização, licitações, RH, folha de pagamento e consultoria tributária para empresas e prefeituras. Somos de {COMPANY_PROFILE.cities}, na Zona
+              da Mata mineira, e atendemos MG, RJ, SP e outros estados.
             </p>
           </div>
 
@@ -79,9 +79,11 @@ export default function Footer({ page = 'home' }: { page?: Pagina }) {
                 {COMPANY_PROFILE.street} - {COMPANY_PROFILE.district}
                 <br />
                 {COMPANY_PROFILE.cityShort} - MG, {COMPANY_PROFILE.postalCode}
+                <br />
+                Também em Cataguases - MG
               </span>
               <a href={COMPANY_PROFILE.mapsUrl} target="_blank" rel="noopener noreferrer" className="block underline underline-offset-4 hover:text-white">
-                Ver no mapa
+                Ver a sede no mapa
               </a>
               <span className="block">Seg a sex, 8h às 18h · sáb, 8h às 12h</span>
             </address>
