@@ -16,10 +16,10 @@ export interface EmailPayload {
   fields?: Record<string, string>;
 }
 
-/** O FormSubmit pode levar um minuto para confirmar. Passado este tempo, a tela avisa e oferece o WhatsApp, mas segue esperando */
+/** O FormSubmit pode levar até dois minutos para entregar e confirmar. Passado este tempo, a tela avisa e oferece o WhatsApp, mas segue esperando */
 const DEMORA = 8_000;
 /** Depois disto, para de esperar. A mensagem pode ter chegado assim mesmo: ela já saiu, só não veio a confirmação */
-const ESPERA_MAX = 90_000;
+const ESPERA_MAX = 150_000;
 
 /** O pedido saiu, mas o FormSubmit não respondeu a tempo: não dá para dizer nem que chegou, nem que falhou */
 export class SemConfirmacao extends Error {}

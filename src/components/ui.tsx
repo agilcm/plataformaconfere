@@ -103,7 +103,7 @@ export function AvisoEnvio({ estado, enviado, whatsapp, abrirEmail }: { estado: 
   if (estado === 'slow')
     return (
       <p role="status" className={`${caixa} text-sky-900 bg-sky-50 border-sky-200`}>
-        Ainda enviando: o serviço de e-mail está lento e pode levar um minuto. Se não quiser esperar, {peloWhatsApp}.
+        Ainda enviando: o serviço de e-mail está lento e pode levar até dois minutos. Se não quiser esperar, {peloWhatsApp}.
       </p>
     );
   return (

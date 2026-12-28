@@ -1,5 +1,5 @@
 // Formulários do site (src/lib/sendEmail.ts): só dizem "enviada" quando o FormSubmit confirma, e não deixam o visitante
-// esperando para sempre quando ele não responde. O FormSubmit pode levar um minuto: a tela avisa e segue esperando.
+// esperando para sempre quando ele não responde. O FormSubmit pode levar até dois minutos: a tela avisa e segue esperando.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { enviar, SemConfirmacao, sendEmail } from '../src/lib/sendEmail.ts';
