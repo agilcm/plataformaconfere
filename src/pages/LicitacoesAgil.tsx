@@ -1,6 +1,8 @@
 // Licitações Ágil: a plataforma de controle das licitações da AGIL (área da equipe, atrás do login do Privado).
 //   Painel         o que fazer agora: prazos dos portais, pedidos para entregar, notas a corrigir, atas vencendo e os
 //                  e-mails a verificar (monitor de e-mail)
+//   A concorrer    as licitações em que a Ágil vai entrar: cada planilha de custos criada, com a data, o que fazer e o
+//                  resultado (AConcorrer.tsx, src/lib/privado/concorrer.js)
 //   Agenda         o que tem data: prazos e disputas dos portais, entregas de pedidos e atas que vencem
 //                  (src/lib/privado/agenda.js; aviso na véspera pelo Telegram, scripts/avisos-licitacoes.mjs)
 //   Em disputa     as licitações em andamento nos portais (AMM Licita e Licitar Digital), pelos e-mails que eles mandam
@@ -12,8 +14,9 @@
 //   Atas e saldos  avisos (ata vencendo, ata parada, pedido atrasado), saldo das atas valendo e o que cada órgão pede
 //                  na nota
 //   Itens          um item ganho por linha, com PEDIDO, Falta Pedir e SITUAÇÃO (src/lib/privado/central.js) e onde comprar
-//   Pedidos        os pedidos lidos do e-mail (AF, OF, OC, solicitação de empenho), ligados ao processo e à nota; aberto,
-//                  mostra onde comprar cada item: o link salvo antes da licitação (OndeComprar.tsx)
+//   Pedidos        os pedidos lidos do e-mail (AF, OF, OC, solicitação de empenho), ligados ao processo e à nota, com o que
+//                  falta faturar e o que o órgão cobrou depois; aberto, mostra onde comprar cada item: o link salvo antes da
+//                  licitação (OndeComprar.tsx). O que não tem nota há meses fica em "A conferir", para resolver à mão
 //   Notas          as notas fiscais emitidas, ligadas ao processo e conferidas com o empenho
 //   Relatórios     preço inicial (estimado pelo órgão) x valor ganho: desconto por órgão, edital, tipo de produto e item,
 //                  com Excel e versão para imprimir (RelatoriosLicitacoes.tsx, src/lib/privado/descontos.js)
@@ -27,19 +30,41 @@ import { PASTA_LICITACOES_ID } from '../data/privadoConfig.ts';
 import { baixarHistorico, salvarHistorico } from '../lib/historicoVitorias.js';
 import { lerClientId, salvarClientId } from '../lib/privado/googleLogin.ts';
 import type { Leitura as LeituraDrive } from '../lib/privado/organizar.ts';
-import { avisosDaCentral, conferirEmpenhos, ESTADOS_PREGAO, montarCentral, SITUACOES_EMPENHO, SITUACOES_ITEM } from '../lib/privado/central.js';
+import {
+  avisosDaCentral,
+  conferirEmpenhos,
+  DIAS_PEDIDO_ANTIGO,
+  ESTADOS_PREGAO,
+  montarCentral,
+  recadosDosPedidos,
+  SITUACOES_EMPENHO,
+  SITUACOES_ITEM,
+} from '../lib/privado/central.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
 import { EVENTOS_PORTAL, montarDisputas } from '../lib/privado/portal.js';
 import { montarAgenda } from '../lib/privado/agenda.js';
 import { participacoes } from '../lib/privado/participacoes.js';
-import { atualizarMeuEdital, equipe, ETAPAS, useMeusEditais, useSincronizacao, type Etapa } from '../lib/meusEditais.ts';
+import {
+  atualizarMeuEdital,
+  equipe,
+  ETAPAS,
+  resolverPedido,
+  useMeusEditais,
+  usePedidosResolvidos,
+  useSincronizacao,
+  type Etapa,
+  type PedidoResolvido,
+} from '../lib/meusEditais.ts';
+import { RESOLVIDO_COMO } from '../lib/privado/pedidosResolvidos.js';
 import { distanciaKm } from '../lib/filtrosEditais.js';
 import { consertarAcentos } from '../lib/privado/texto.js';
 import { COMPANY_PROFILE } from '../data/servicesData.ts';
 import { REPRESENTANTE } from '../data/representante.ts';
 import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
+import { baixarXlsx } from '../lib/xlsx.js';
 import { Cadeado, useClientesCifrados, useEquipeDoLogin, type EstadoCofre } from './prospeccaoUi.tsx';
+import { AConcorrer, gruposDe } from './AConcorrer.tsx';
 import RelatoriosLicitacoes from './RelatoriosLicitacoes.tsx';
 import { ComprasDoPedido, FonteDasPesquisas, JaPesquisei, LinkSalvo, usePesquisas, type LinhaCompra, type PesquisasDaAgil } from './OndeComprar.tsx';
 import type { Pesquisa } from '../lib/privado/cotacao.ts';
@@ -166,7 +191,8 @@ interface Pedido {
   orgao: string;
   cnpj: string;
   cidade: string;
-  documento: { tipo: string; nome: string; numero: string };
+  /** parte: a segunda autorização (terceira...) do mesmo empenho */
+  documento: { tipo: string; nome: string; numero: string; parte?: number };
   data: string;
   processo: string;
   modalidade: string;
@@ -271,12 +297,23 @@ interface Central {
       /** de que item ganho é cada linha ("processo#posição") e o fator de unidade (caixa → unidade) */
       itens: ({ chave: string; k: number } | null)[];
       notas: number[];
-      situacao: 'aberto' | 'atrasado' | 'faturado' | 'cancelado';
+      /** conferir: sem nota há mais de seis meses; substituido: o mesmo pedido em outro documento (`outro`) */
+      situacao: 'aberto' | 'atrasado' | 'parcial' | 'conferir' | 'faturado' | 'resolvido' | 'substituido' | 'cancelado';
+      /** faturado em parte: o valor que falta e, quando a conta fecha, os itens */
+      falta?: number;
+      itensFaltando?: { descricao: string; un: string; quantidade: number; total: number }[];
+      /** chegou há mais de seis meses */
+      antigo?: boolean;
+      outro?: string;
+      /** notas que citam este pedido depois de ele já estar todo faturado */
+      aMais?: number[];
+      resolvido?: PedidoResolvido;
       prazo?: string;
       alemDasNotas?: boolean;
       dias?: number | null;
-      /** a nota não cita o pedido: ligou pelo mesmo órgão e o mesmo valor */
+      /** a nota não cita o pedido: ligou pelo mesmo órgão e o mesmo valor (pelosItens: e os mesmos itens) */
       pelaSoma?: boolean;
+      pelosItens?: boolean;
     }
   >;
   repetidas: Map<number, number>;
@@ -625,9 +662,10 @@ function comparar(a: string | number | null | undefined, b: string | number | nu
   return dir === 'asc' ? r : -r;
 }
 
-type Aba = 'painel' | 'agenda' | 'disputa' | 'lance' | 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'relatorios' | 'pasta';
-/** /privado/#agenda abre na Agenda; #licitacoes-agil, no Painel */
-const abaDoEndereco = (): Aba => (window.location.hash === '#agenda' ? 'agenda' : 'painel');
+type Aba = 'painel' | 'concorrer' | 'agenda' | 'disputa' | 'lance' | 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'relatorios' | 'pasta';
+/** /privado/#agenda abre na Agenda; #a-concorrer, nas licitações a concorrer; #pedidos, nos pedidos; #licitacoes-agil, no Painel */
+const ABA_DO_ENDERECO: Record<string, Aba> = { '#agenda': 'agenda', '#a-concorrer': 'concorrer', '#pedidos': 'pedidos' };
+const abaDoEndereco = (): Aba => ABA_DO_ENDERECO[window.location.hash] || 'painel';
 
 export default function LicitacoesAgil() {
   const [leitura, setLeitura] = useState<Leitura | null>(null);
@@ -642,6 +680,7 @@ export default function LicitacoesAgil() {
   const [processoItens, setProcessoItens] = useState('');
   const [verReler, setVerReler] = useState(false);
   const [pedidoAberto, setPedidoAberto] = useState('');
+  const [filtroPedidos, setFiltroPedidos] = useState('');
   const cofreNotas = useClientesCifrados<NotasDados>('notas');
   const cofrePedidos = useClientesCifrados<PedidosDados>('pedidos');
   const cofreControle = useClientesCifrados<ControleDados>('controle');
@@ -698,9 +737,10 @@ export default function LicitacoesAgil() {
   const atencao = (leitura?.resultado.pendencias.length || 0) + (leitura?.resultado.ver?.arquivos || 0);
   const notas = useMemo(() => cofreNotas.dados?.notas || [], [cofreNotas.dados]);
   const pedidos = useMemo(() => cofrePedidos.dados?.pedidos || [], [cofrePedidos.dados]);
+  const resolvidos = usePedidosResolvidos();
   const central = useMemo(
-    () => (cofreNotas.dados ? (montarCentral(processos, notas, pedidos, undefined, cofreControle.dados) as unknown as Central) : null),
-    [processos, notas, pedidos, cofreNotas.dados, cofreControle.dados],
+    () => (cofreNotas.dados ? (montarCentral(processos, notas, pedidos, undefined, cofreControle.dados, resolvidos) as unknown as Central) : null),
+    [processos, notas, pedidos, cofreNotas.dados, cofreControle.dados, resolvidos],
   );
   // onde comprar cada item ganho (a pesquisa de antes da licitação) e, por ela, o custo dos que ninguém digitou
   const compras = useMemo(() => ondeComprar(processos, pesquisas.abas) as MapaCompras, [processos, pesquisas.abas]);
@@ -731,7 +771,11 @@ export default function LicitacoesAgil() {
   const alertas = useMemo(() => cofreAlertas.dados?.alertas || [], [cofreAlertas.dados]);
   // nota que cita um empenho com um dígito trocado: o pedido provavelmente já foi faturado (a nota é que precisa de correção)
   const provaveis = useMemo(() => notasProvaveis(conferencia), [conferencia]);
-  const resolver = useMemo(() => montarAResolver(pedidos, central, alertas, vistos, provaveis), [pedidos, central, alertas, vistos, provaveis]);
+  const recados = useMemo(() => recadosDosPedidos(pedidos, alertas, central, notas) as Recados, [pedidos, alertas, central, notas]);
+  const resolver = useMemo(
+    () => montarAResolver(pedidos, central, alertas, vistos, provaveis, recados),
+    [pedidos, central, alertas, vistos, provaveis, recados],
+  );
   const disputas = useMemo(() => montarDisputas(alertas, processos) as Disputa[], [alertas, processos]);
   const avisosVisiveis = useMemo(() => {
     const porId = new Map(pedidos.map((pd) => [pd.id, pd]));
@@ -755,6 +799,7 @@ export default function LicitacoesAgil() {
       }) as ItemAgenda[],
     [disputas, pedidos, provaveis, central, processos, meus],
   );
+  const concorrer = useMemo(() => gruposDe(meus, disputas), [meus, disputas]);
   const agendaSemana = agenda.filter((e) => e.atrasado || (e.dia >= hojeBrasilia() && new Date(e.data).getTime() - Date.now() < 7 * 864e5)).length;
   const urgentes = avisosVisiveis.filter((a) => a.nivel === 'alto').length;
   const prazosAbertos = disputas.filter((d) => d.situacao === 'prazo').length;
@@ -764,12 +809,19 @@ export default function LicitacoesAgil() {
     setAba('itens');
   };
   const verPedido = (id: string) => {
+    setFiltroPedidos('');
     setPedidoAberto(id);
+    setAba('pedidos');
+  };
+  const verPedidosDe = (situacao: string) => {
+    setPedidoAberto('');
+    setFiltroPedidos(situacao);
     setAba('pedidos');
   };
 
   const abas: [Aba, string, string, string | number | null][] = [
     ['painel', 'Painel', 'chart', prazosAbertos + resolver.abertos.length + resolver.empenhos.length + resolver.novos || null],
+    ['concorrer', 'A concorrer', 'flag', concorrer.concorrer.length + concorrer.resultado.length || null],
     ['agenda', 'Agenda', 'calendar', agendaSemana || null],
     ['disputa', 'Em disputa', 'gavel', disputasAtivas || null],
     ['lance', 'Antes do lance', 'calc', null],
@@ -888,7 +940,7 @@ export default function LicitacoesAgil() {
                       (id === 'painel' && (prazosAbertos || resolver.abertos.some((pd) => central?.pedidos.get(pd.id)?.situacao === 'atrasado'))) ||
                       id === 'acompanhamento'
                         ? 'bg-red-100 text-red-800'
-                        : ['painel', 'agenda', 'disputa', 'pasta', 'pedidos', 'notas'].includes(id)
+                        : ['painel', 'concorrer', 'agenda', 'disputa', 'pasta', 'pedidos', 'notas'].includes(id)
                           ? 'bg-amber-100 text-amber-900'
                           : 'bg-slate-100 text-slate-600'
                     }`}
@@ -906,7 +958,10 @@ export default function LicitacoesAgil() {
                 resumo={resumo}
                 reequilibrio={reequilibrio}
                 disputas={disputas}
+                concorrer={concorrer}
                 proximas={agenda.filter((e) => e.participacao && e.dia >= hojeBrasilia())}
+                recados={recados}
+                verPedidosDe={verPedidosDe}
                 resolver={resolver}
                 listas={listas}
                 central={central}
@@ -917,7 +972,16 @@ export default function LicitacoesAgil() {
                 marcarVisto={marcarVisto}
               />
             )}
-            {aba === 'agenda' && <Agenda agenda={agenda} verPedido={verPedido} verItens={verItens} irPara={setAba} />}
+            {aba === 'concorrer' && <AConcorrer grupos={concorrer} meus={meus} abas={pesquisas.abas} />}
+            {aba === 'agenda' && (
+              <Agenda
+                agenda={agenda}
+                semData={concorrer.concorrer.filter((l) => l.passo.id === 'sem-data').length}
+                verPedido={verPedido}
+                verItens={verItens}
+                irPara={setAba}
+              />
+            )}
             {aba === 'disputa' && <EmDisputa disputas={disputas} listas={listas} verItens={verItens} />}
             {aba === 'lance' && <AntesDoLance precos={cofrePrecos} processos={processos} notas={notas} central={central} pesquisas={pesquisas} />}
             {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} custos={custos} />}
@@ -953,6 +1017,9 @@ export default function LicitacoesAgil() {
                 provaveis={provaveis}
                 listas={listas}
                 processos={processos}
+                recados={recados}
+                situacao={filtroPedidos}
+                setSituacao={setFiltroPedidos}
                 aberto={pedidoAberto}
                 abrir={setPedidoAberto}
                 verItens={verItens}
@@ -2537,7 +2604,10 @@ function Painel({
   resumo,
   reequilibrio,
   disputas,
+  concorrer,
   proximas,
+  recados,
+  verPedidosDe,
   resolver,
   listas,
   central,
@@ -2550,8 +2620,11 @@ function Painel({
   resumo: ResumoPainel;
   reequilibrio: Reequilibrio[];
   disputas: Disputa[];
+  concorrer: ReturnType<typeof gruposDe>;
   /** as disputas em que a Ágil vai entrar, da mais próxima para a mais distante */
   proximas: ItemAgenda[];
+  recados: Recados;
+  verPedidosDe: (situacao: string) => void;
   resolver: AResolverDados;
   listas: Listas;
   central: Central | null;
@@ -2566,8 +2639,29 @@ function Painel({
   // novidade nas disputas dos últimos 15 dias (sem prazo aberto)
   const novidades = disputas.filter((d) => d.situacao === 'andamento' && d.dias <= 15).slice(0, 5);
   const atrasados = resolver.abertos.filter((pd) => central?.pedidos.get(pd.id)?.situacao === 'atrasado');
-  const valorAberto = soma(resolver.abertos, (pd) => pd.total);
+  const valorAberto = soma(resolver.abertos, (pd) => central?.pedidos.get(pd.id)?.falta ?? pd.total);
+  const aVir = concorrer.concorrer.length;
+  // o mesmo recado do órgão para várias ordens vira uma linha só
+  const cobrancas = [
+    ...resolver.cobrados
+      .reduce((m, pd) => {
+        const k = `${pd.orgao}|${recados.get(pd.id)![0].texto}`;
+        return m.set(k, [...(m.get(k) || []), pd]);
+      }, new Map<string, Pedido[]>())
+      .values(),
+  ];
   const cartoes: [string, string, string, Aba, string][] = [
+    [
+      'A concorrer',
+      `${aVir}`,
+      concorrer.resultado.length
+        ? `${concorrer.resultado.length} ${concorrer.resultado.length === 1 ? 'espera' : 'esperam'} o resultado`
+        : proximas.length
+          ? `a próxima: ${diaDaAgenda(proximas[0].dia).toLowerCase()}`
+          : 'planilhas de custo criadas',
+      'concorrer',
+      concorrer.resultado.length ? 'text-amber-800' : 'text-[#0369B3]',
+    ],
     [
       'Prazos nos portais',
       prazos.length ? `${prazos.length} aberto${prazos.length > 1 ? 's' : ''}` : 'Nenhum aberto',
@@ -2605,7 +2699,7 @@ function Painel({
   ];
   return (
     <section aria-label="Painel" className="space-y-6">
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
         {cartoes.map(([titulo, valor, sub, aba, cor]) => (
           <button
             key={titulo}
@@ -2619,6 +2713,51 @@ function Painel({
           </button>
         ))}
       </div>
+
+      {resolver.cobrados.length > 0 && (
+        <div className={`${cartao} border-red-300`}>
+          <h2 className="text-xl font-bold font-display text-red-800">
+            O órgão está cobrando <span className="font-semibold text-slate-500">· {resolver.cobrados.length}</span>
+          </h2>
+          <p className="mt-1 text-[15px] text-slate-600">
+            Pedidos em que o órgão escreveu depois de mandar: cobrança de entrega, notificação ou material trocado. Resolveu? Clique no pedido e diga como
+            ficou.
+          </p>
+          <ul className="mt-2 divide-y divide-slate-100">
+            {cobrancas.map((grupo) => {
+              const [ultimo, ...antes] = recados.get(grupo[0].id)!;
+              const notas = [...new Set(grupo.flatMap((pd) => central?.pedidos.get(pd.id)?.notas || []))];
+              return (
+                <li key={grupo[0].id} className="py-3">
+                  <strong className="block text-[15px] text-[#0F2053]">
+                    {grupo.map((pd, i) => (
+                      <Fragment key={pd.id}>
+                        {i > 0 && (i === grupo.length - 1 ? ' e ' : ', ')}
+                        <button type="button" onClick={() => verPedido(pd.id)} className="font-bold text-[#0369B3] underline cursor-pointer">
+                          {nomeDoPedido(pd)}
+                        </button>
+                      </Fragment>
+                    ))}{' '}
+                    · {grupo[0].orgao} · {moeda(soma(grupo, (pd) => pd.total))}
+                  </strong>
+                  <span className="block text-[15px] text-slate-800">
+                    <strong className="text-red-800">{dataBR(ultimo.data)}:</strong> {ultimo.texto}{' '}
+                    {ultimo.link && (
+                      <a href={ultimo.link} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline whitespace-nowrap">
+                        Abrir o e-mail
+                      </a>
+                    )}
+                  </span>
+                  <span className="block text-sm text-slate-600">
+                    {notas.length > 0 && `A nota ${notas.join(', ')} já saiu${ultimo.depoisDaNota ? ', mas a cobrança veio depois dela' : ''}. `}
+                    {antes.length > 0 && `Escreveu também em ${antes.map((r) => dataBR(r.data)).join(' e ')}.`}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       {proximas.length > 0 && (
         <div className={cartao}>
@@ -2641,9 +2780,14 @@ function Painel({
               </li>
             ))}
           </ul>
-          <button type="button" onClick={() => irPara('agenda')} className="mt-2 text-sm font-bold text-[#0369B3] underline cursor-pointer">
-            Ver a agenda{proximas.length > 5 ? ` (mais ${proximas.length - 5})` : ''}
-          </button>
+          <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+            <button type="button" onClick={() => irPara('concorrer')} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
+              Ver as licitações a concorrer{proximas.length > 5 ? ` (mais ${proximas.length - 5})` : ''}
+            </button>
+            <button type="button" onClick={() => irPara('agenda')} className="text-sm font-bold text-[#0369B3] underline cursor-pointer">
+              Ver a agenda
+            </button>
+          </p>
         </div>
       )}
 
@@ -2749,7 +2893,7 @@ function Painel({
         </div>
       )}
 
-      <AResolver r={resolver} listas={listas} central={central} comprar={comprar} verPedido={verPedido} marcarVisto={marcarVisto} />
+      <AResolver r={resolver} listas={listas} central={central} comprar={comprar} verPedido={verPedido} verPedidosDe={verPedidosDe} marcarVisto={marcarVisto} />
     </section>
   );
 }
@@ -2793,11 +2937,14 @@ const onde = (link: string) => (/pncp\.gov\.br/.test(link) ? 'Abrir no PNCP' : '
 
 function Agenda({
   agenda,
+  semData,
   verPedido,
   verItens,
   irPara,
 }: {
   agenda: ItemAgenda[];
+  /** licitações a concorrer que ainda não têm data (não aparecem aqui) */
+  semData: number;
   verPedido: (id: string) => void;
   verItens: (chave: string) => void;
   irPara: (a: Aba) => void;
@@ -2836,6 +2983,15 @@ function Agenda({
           úteis, de manhã, chega no Telegram o que é de hoje e de amanhã (na sexta, até segunda) e, na segunda-feira, as atas que vencem em até 60 dias com
           saldo.
         </p>
+        {semData > 0 && (
+          <p className="mt-2 text-[15px] text-amber-900">
+            {semData === 1 ? '1 licitação a concorrer ainda não tem a data' : `${semData} licitações a concorrer ainda não têm a data`} da disputa e não{' '}
+            {semData === 1 ? 'aparece' : 'aparecem'} aqui.{' '}
+            <button type="button" onClick={() => irPara('concorrer')} className="font-bold text-[#0369B3] underline cursor-pointer">
+              Colocar a data
+            </button>
+          </p>
+        )}
         {!equipe() && agenda.some((e) => e.participacao) && (
           <p className="mt-2 text-sm text-amber-900">
             As disputas das planilhas estão só neste navegador: a planilha da equipe não respondeu. Elas vão para o Telegram quando ela voltar.
@@ -3698,9 +3854,16 @@ function EmDisputa({ disputas, listas, verItens }: { disputas: Disputa[]; listas
 const SITUACAO_PEDIDO: Record<string, [string, string]> = {
   aberto: ['Em aberto', 'bg-sky-100 text-sky-900'],
   atrasado: ['Atrasado', 'bg-red-100 text-red-800'],
+  parcial: ['Faturado em parte', 'bg-amber-100 text-amber-900'],
+  conferir: ['A conferir', 'bg-amber-100 text-amber-900'],
   faturado: ['Com nota', 'bg-emerald-100 text-emerald-800'],
+  resolvido: ['Resolvido', 'bg-emerald-50 text-emerald-900'],
+  substituido: ['Virou outro', 'bg-slate-200 text-slate-700'],
   cancelado: ['Cancelado', 'bg-slate-200 text-slate-700'],
 };
+/** id do pedido → o que o órgão escreveu depois de mandar, do mais novo para o mais velho */
+type Recados = Map<string, { data: string; texto: string; link: string; depoisDaNota: boolean }[]>;
+const nomeDoPedido = (pd: Pedido) => `${pd.documento.tipo} ${pd.documento.numero}${pd.documento.parte ? ` (${pd.documento.parte}ª)` : ''}`;
 
 // ---------------------------------------------------------------- A resolver (monitor de e-mail)
 
@@ -3731,9 +3894,15 @@ function useVistos() {
 
 /** Dias em que um alerta a verificar fica na lista */
 const DIAS_ALERTA_VERIFICAR = 60;
+/** Dias em que uma cobrança do órgão fica no alto do painel */
+const DIAS_COBRANCA = 90;
 interface AResolverDados {
-  /** pedidos (empenho, AF, OF, OC) sem nota: saem sozinhos quando a nota sai */
+  /** pedidos (empenho, AF, OF, OC) sem nota ou faturados em parte: saem sozinhos quando a nota sai */
   abertos: Pedido[];
+  /** pedidos em que o órgão escreveu nos últimos dias (cobrança, notificação), mesmo já com nota, se foi depois dela */
+  cobrados: Pedido[];
+  /** sem nota (ou com parte faltando) há mais de seis meses: para conferir */
+  antigos: Pedido[];
   /** empenhos que chegaram e o monitor ainda não leu como pedido */
   empenhos: Alerta[];
   /** alertas a verificar (licitação, nota, órgão) dos últimos dias */
@@ -3747,11 +3916,22 @@ function montarAResolver(
   alertas: Alerta[],
   vistos: Set<string>,
   provaveis: Map<string, NotaProvavel> = new Map(),
+  recados: Recados = new Map(),
 ): AResolverDados {
   const situacao = (pd: Pedido) => central?.pedidos.get(pd.id)?.situacao || (pd.cancelado ? 'cancelado' : 'aberto');
-  const abertos = pedidos
-    .filter((pd) => (situacao(pd) === 'aberto' || situacao(pd) === 'atrasado') && !notaProvavelDe(pd, provaveis))
-    .sort((a, b) => (b.email?.data || b.data).localeCompare(a.email?.data || a.data));
+  const chegada = (a: Pedido, b: Pedido) => (b.email?.data || b.data).localeCompare(a.email?.data || a.data);
+  const antigo = (pd: Pedido) => situacao(pd) === 'conferir' || (situacao(pd) === 'parcial' && !!central?.pedidos.get(pd.id)?.antigo);
+  const semNota = pedidos.filter((pd) => ['aberto', 'atrasado', 'parcial', 'conferir'].includes(situacao(pd)) && !notaProvavelDe(pd, provaveis));
+  const desde = new Date(Date.now() - DIAS_COBRANCA * 864e5).toISOString().slice(0, 10);
+  const cobrados = pedidos
+    .filter((pd) => {
+      const r = recados.get(pd.id)?.[0];
+      if (!r || r.data.slice(0, 10) < desde || ['resolvido', 'cancelado', 'substituido'].includes(situacao(pd))) return false;
+      return situacao(pd) !== 'faturado' || r.depoisDaNota;
+    })
+    .sort((a, b) => recados.get(b.id)![0].data.localeCompare(recados.get(a.id)![0].data));
+  const abertos = semNota.filter((pd) => !antigo(pd)).sort(chegada);
+  const antigos = semNota.filter(antigo).sort(chegada);
   const ids = new Set(pedidos.map((pd) => pd.id));
   const limite = new Date(Date.now() - DIAS_ALERTA_VERIFICAR * 864e5).toISOString().slice(0, 10);
   const empenhos = alertas.filter((a) => a.tipo === 'empenho' && !(a.pedido && ids.has(a.pedido)) && !vistos.has(a.id) && a.data.slice(0, 10) >= limite);
@@ -3759,7 +3939,7 @@ function montarAResolver(
   const verificar = alertas
     .filter((a) => a.tipo !== 'empenho' && !a.idPortal && !a.processo && a.data.slice(0, 10) >= limite)
     .sort((a, b) => b.data.localeCompare(a.data));
-  return { abertos, empenhos, verificar, novos: empenhos.length + verificar.filter((a) => !vistos.has(a.id)).length, vistos };
+  return { abertos, cobrados, antigos, empenhos, verificar, novos: empenhos.length + verificar.filter((a) => !vistos.has(a.id)).length, vistos };
 }
 
 const ROTULO_TIPO: Record<Alerta['tipo'], string> = { empenho: 'Empenho', licitacao: 'Licitação', nota: 'Nota fiscal', orgao: 'Órgão' };
@@ -3795,6 +3975,7 @@ function AResolver({
   central,
   comprar,
   verPedido,
+  verPedidosDe,
   marcarVisto,
 }: {
   r: AResolverDados;
@@ -3802,6 +3983,7 @@ function AResolver({
   central: Central | null;
   comprar: ComprasPorPedido;
   verPedido: (id: string) => void;
+  verPedidosDe: (situacao: string) => void;
   marcarVisto: (id: string, sim?: boolean) => void;
 }) {
   const [verVistos, setVerVistos] = useState(false);
@@ -3817,7 +3999,8 @@ function AResolver({
           Pedidos para entregar e faturar <span className="text-slate-500 font-semibold">· {r.abertos.length + r.empenhos.length}</span>
         </h2>
         <p className="mt-1 text-[15px] text-slate-600">
-          Empenhos, AF, OF e ordens de compra que chegaram e ainda não têm nota. Cada um sai daqui sozinho quando a nota que cita o empenho entra na central.
+          Empenhos, AF, OF e ordens de compra que chegaram e ainda não têm nota (ou têm só de uma parte). Cada um sai daqui sozinho quando a nota entra na
+          central.
         </p>
         {r.abertos.length + r.empenhos.length === 0 ? (
           <p className="mt-3 text-[15px] font-semibold text-emerald-700">Nada pendente.</p>
@@ -3854,8 +4037,9 @@ function AResolver({
                 <li key={pd.id} className="py-3 flex flex-wrap items-start justify-between gap-3">
                   <span>
                     <span className="block text-[15px] font-bold text-[#0F2053]">
-                      {pd.documento.tipo} {pd.documento.numero}
-                      {pd.empenho?.length ? ` · empenho ${pd.empenho.join(', ')}` : ''} · {moeda(pd.total)}
+                      {nomeDoPedido(pd)}
+                      {pd.empenho?.length ? ` · empenho ${pd.empenho.join(', ')}` : ''} ·{' '}
+                      {s?.falta ? `faltam ${moeda(s.falta)} de ${moeda(pd.total)}` : moeda(pd.total)}
                     </span>
                     <span className="block text-sm text-slate-600">
                       {pd.orgao} · chegou em {dataBR(pd.email?.data || pd.data)}
@@ -3871,6 +4055,18 @@ function AResolver({
               );
             })}
           </ul>
+        )}
+        {r.antigos.length > 0 && (
+          <p className="mt-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[15px] text-amber-950">
+            <strong>
+              Mais {r.antigos.length} {r.antigos.length === 1 ? 'pedido antigo' : 'pedidos antigos'} (
+              {moeda(soma(r.antigos, (pd) => central?.pedidos.get(pd.id)?.falta ?? pd.total))})
+            </strong>{' '}
+            sem nota, ou com parte sem nota, há mais de {DIAS_PEDIDO_ANTIGO / 30} meses. Diga em cada um se foi entregue, cancelado ou se não vai ser entregue.{' '}
+            <button type="button" onClick={() => verPedidosDe('conferir')} className="font-bold text-[#0369B3] underline cursor-pointer">
+              Conferir um a um
+            </button>
+          </p>
         )}
       </div>
 
@@ -3916,12 +4112,101 @@ function AResolver({
   );
 }
 
+const COLUNAS_PEDIDOS = [
+  { titulo: 'Data', largura: 12, tipo: 'data' as const },
+  { titulo: 'Chegou em', largura: 12, tipo: 'data' as const },
+  { titulo: 'Órgão', largura: 38 },
+  { titulo: 'Secretaria', largura: 30 },
+  { titulo: 'Documento', largura: 18 },
+  { titulo: 'Empenho', largura: 16 },
+  { titulo: 'Processo', largura: 12 },
+  { titulo: 'Valor', largura: 14, tipo: 'moeda' as const },
+  { titulo: 'Situação', largura: 18 },
+  { titulo: 'Notas', largura: 14 },
+  { titulo: 'Falta faturar', largura: 14, tipo: 'moeda' as const },
+  { titulo: 'Prazo', largura: 12, tipo: 'data' as const },
+  { titulo: 'Itens', largura: 70 },
+  { titulo: 'O órgão escreveu', largura: 60 },
+];
+
+/** No pedido aberto: o que o órgão escreveu, o que falta faturar, a nota a mais e, sem nota, como a equipe resolveu */
+function ComoFicou({
+  pd,
+  s,
+  recados,
+}: {
+  pd: Pedido;
+  s: (Central['pedidos'] extends Map<string, infer V> ? V : never) | undefined;
+  recados: { data: string; texto: string; link: string }[];
+}) {
+  if (!s) return null;
+  // com nota, só entra aqui quando o órgão escreveu depois (a entrega que ele diz não ter recebido)
+  const resolver = ['aberto', 'atrasado', 'parcial', 'conferir'].includes(s.situacao) || (s.situacao === 'faturado' && recados.length > 0);
+  if (!recados.length && !s.falta && !s.aMais?.length && !resolver && !s.resolvido) return null;
+  return (
+    <div className="mt-3 p-3 rounded-xl bg-white border border-slate-200 grid gap-2 text-[15px] text-slate-800">
+      {recados.map((r) => (
+        <p key={r.data + r.texto}>
+          <strong className="text-red-800">O órgão escreveu em {dataBR(r.data)}:</strong> {r.texto}{' '}
+          {r.link && (
+            <a href={r.link} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#0369B3] underline">
+              Abrir o e-mail
+            </a>
+          )}
+        </p>
+      ))}
+      {s.falta != null && (
+        <p>
+          <strong>Faltam {moeda(s.falta)} em nota.</strong>{' '}
+          {s.itensFaltando?.length
+            ? `${s.itensFaltando.map((i) => `${qtd(i.quantidade)} ${i.un.toLowerCase()} de ${i.descricao.slice(0, 60)} (${moeda(i.total)})`).join('; ')}.`
+            : ''}
+        </p>
+      )}
+      {!!s.aMais?.length && (
+        <p>
+          A nota {s.aMais.join(', ')} também cita este pedido, que já está todo faturado: confira se{' '}
+          {s.aMais.length === 1 ? 'ela foi cancelada' : 'elas foram canceladas'}.
+        </p>
+      )}
+      {s.resolvido ? (
+        <p>
+          <strong>{RESOLVIDO_COMO.find(([k]) => k === s.resolvido!.como)?.[1]}</strong>, marcado em {dataBR(s.resolvido.em)}
+          {s.resolvido.por ? ` por ${s.resolvido.por}` : ''}.{' '}
+          <button type="button" onClick={() => resolverPedido(pd, '')} className="font-bold text-[#0369B3] underline cursor-pointer">
+            Desfazer
+          </button>
+        </p>
+      ) : (
+        resolver && (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Como este pedido ficou">
+            <span className="font-semibold">Como ficou?</span>
+            {RESOLVIDO_COMO.map(([k, nome]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => resolverPedido(pd, k)}
+                className="px-3.5 py-1.5 rounded-full border border-slate-300 bg-white text-sm font-bold text-slate-700 hover:border-[#0F2053] cursor-pointer"
+              >
+                {nome}
+              </button>
+            ))}
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
 function Pedidos({
   pedidos,
   central,
   provaveis,
   listas,
   processos,
+  recados,
+  situacao,
+  setSituacao,
   aberto,
   abrir,
   verItens,
@@ -3933,6 +4218,9 @@ function Pedidos({
   provaveis: Map<string, NotaProvavel>;
   listas: Listas;
   processos: Processo[];
+  recados: Recados;
+  situacao: string;
+  setSituacao: (s: string) => void;
   aberto: string;
   abrir: (id: string) => void;
   verItens: (chave: string) => void;
@@ -3941,11 +4229,15 @@ function Pedidos({
 }) {
   const [busca, setBusca] = useState('');
   const [orgao, setOrgao] = useState('');
-  const [situacao, setSituacao] = useState('');
+  const [ano, setAno] = useState('');
   const { ordem, ordenar } = useOrdem('data');
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
+  const porId = useMemo(() => new Map(pedidos.map((pd) => [pd.id, pd])), [pedidos]);
   const orgaos = useMemo(() => [...new Set(pedidos.map((pd) => pd.orgao))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [pedidos]);
+  const anos = useMemo(() => [...new Set(pedidos.map((pd) => pd.data.slice(0, 4)))].filter(Boolean).sort().reverse(), [pedidos]);
   const sit = (pd: Pedido) => central?.pedidos.get(pd.id)?.situacao || (pd.cancelado ? 'cancelado' : 'aberto');
+  // "A conferir" junta o antigo sem nota e o antigo faturado em parte
+  const noFiltro = (pd: Pedido, qual: string) => sit(pd) === qual || (qual === 'conferir' && sit(pd) === 'parcial' && !!central?.pedidos.get(pd.id)?.antigo);
   const lista = useMemo(() => {
     const valor: Record<string, (pd: Pedido) => string | number | null> = {
       data: (pd) => `${pd.data}#${pd.id}`,
@@ -3959,14 +4251,15 @@ function Pedidos({
       .filter(
         (pd) =>
           (!orgao || pd.orgao === orgao) &&
-          (!situacao || sit(pd) === situacao) &&
+          (!ano || pd.data.startsWith(ano)) &&
+          (!situacao || noFiltro(pd, situacao)) &&
           contem(
-            `${pd.orgao} ${pd.documento.tipo} ${pd.documento.numero} ${pd.processo} ${pd.empenho.join(' ')} ${pd.itens.map((i) => i.descricao).join(' ')}`,
+            `${pd.orgao} ${pd.setor} ${pd.documento.tipo} ${pd.documento.numero} ${pd.processo} ${pd.empenho.join(' ')} ${(central?.pedidos.get(pd.id)?.notas || []).map((n) => `nota ${n}`).join(' ')} ${pd.itens.map((i) => i.descricao).join(' ')}`,
             busca,
           ),
       )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir));
-  }, [pedidos, orgao, situacao, busca, ordem, central]);
+  }, [pedidos, orgao, ano, situacao, busca, ordem, central]);
   useEffect(() => {
     if (aberto) document.getElementById(`pedido-${aberto}`)?.scrollIntoView({ block: 'center' });
   }, [aberto]);
@@ -3982,7 +4275,29 @@ function Pedidos({
       </p>
     );
   if (listas.pedidos.estado === 'abrindo') return <p className={`${cartao} text-slate-600 animate-pulse`}>Abrindo os pedidos…</p>;
-  const contagem = (id: string) => pedidos.filter((pd) => sit(pd) === id).length;
+  const contagem = (id: string) => pedidos.filter((pd) => noFiltro(pd, id)).length;
+  const baixarExcel = () => {
+    const linhas = lista.map((pd) => {
+      const s = central?.pedidos.get(pd.id);
+      return [
+        pd.data,
+        (pd.email?.data || '').slice(0, 10),
+        pd.orgao,
+        pd.setor,
+        nomeDoPedido(pd),
+        pd.empenho.join(', '),
+        pd.processo,
+        pd.total,
+        SITUACAO_PEDIDO[sit(pd)]?.[0] || '',
+        s?.notas.join(', ') || '',
+        s?.falta ?? (['faturado', 'cancelado', 'substituido', 'resolvido'].includes(sit(pd)) ? 0 : pd.total),
+        s?.prazo || '',
+        pd.itens.map((i) => `${qtd(i.quantidade)} ${i.un} ${i.descricao.slice(0, 60)}`).join('; '),
+        (recados.get(pd.id) || []).map((r) => `${dataBR(r.data)}: ${r.texto}`).join(' | '),
+      ];
+    });
+    baixarXlsx(`pedidos-${hojeBrasilia()}.xlsx`, [{ nome: 'Pedidos', colunas: COLUNAS_PEDIDOS, linhas }]);
+  };
 
   return (
     <section aria-label="Pedidos">
@@ -4003,11 +4318,26 @@ function Pedidos({
           ))}
         </div>
         <Opcoes valor={orgao} mudar={setOrgao} rotulo="Órgão" todos="Todos os órgãos" opcoes={orgaos} />
-        <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por órgão, documento, empenho, processo ou produto" />
+        <Opcoes valor={ano} mudar={setAno} rotulo="Ano" todos="Todos os anos" opcoes={anos} />
+        <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por órgão, documento, empenho, nota, processo ou produto" />
+        <button
+          type="button"
+          onClick={baixarExcel}
+          disabled={!lista.length}
+          className={`${botao} border-2 border-slate-200 text-[#0F2053] hover:border-[#0478CA]`}
+        >
+          Baixar em Excel
+        </button>
       </div>
+      {situacao === 'conferir' && (
+        <p className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[15px] text-amber-950 max-w-4xl">
+          Estes chegaram há mais de {DIAS_PEDIDO_ANTIGO / 30} meses e não têm nota, ou têm nota só de uma parte. Abra cada um e diga como ficou: ele sai da
+          lista para a equipe toda, e dá para desfazer.
+        </p>
+      )}
       <p className="mt-3 text-sm text-slate-600">
-        {pedidos.length} pedidos lidos do e-mail · atualizado em {dataBR(listas.pedidos.dados?.atualizadoEm || '')}. "Com nota" quando uma nota cita o mesmo
-        empenho, AF, OF ou ordem de compra.
+        {pedidos.length} pedidos lidos do e-mail · atualizado em {dataBR(listas.pedidos.dados?.atualizadoEm || '')}. "Com nota" quando uma nota cita o empenho,
+        a AF, a OF ou a ordem de compra, ou tem o mesmo valor e os mesmos itens.
         {central?.notasAte && (
           <>
             {' '}
@@ -4074,9 +4404,7 @@ function Pedidos({
                       {pd.setor && <span className="block text-xs text-slate-500">{pd.setor}</span>}
                     </td>
                     <td className="p-3 whitespace-nowrap">
-                      <strong className="text-[#0F2053]">
-                        {pd.documento.tipo} {pd.documento.numero}
-                      </strong>
+                      <strong className="text-[#0F2053]">{nomeDoPedido(pd)}</strong>
                       <span className="block text-xs text-slate-500">{pd.itens.length === 1 ? '1 item' : `${pd.itens.length} itens`}</span>
                       <ComLink linhas={comprar.get(pd.id)} />
                     </td>
@@ -4101,12 +4429,19 @@ function Pedidos({
                       ) : (
                         pd.prazo?.texto || <span className="text-slate-400">—</span>
                       )}
-                      {s?.situacao !== 'faturado' && s?.situacao !== 'cancelado' && s?.dias != null && (
+                      {s && ['aberto', 'atrasado', 'parcial', 'conferir'].includes(s.situacao) && s.dias != null && (
                         <span className="block text-xs text-slate-500">chegou há {s.dias} dias</span>
                       )}
                     </td>
                     <td className="p-3">
                       <span className={`inline-block px-2 py-0.5 rounded-lg text-xs font-bold ${corSit}`}>{nomeSit}</span>
+                      {s?.falta != null && <span className="block text-xs text-amber-900 font-semibold whitespace-nowrap">faltam {moeda(s.falta)}</span>}
+                      {s?.resolvido && <span className="block text-xs text-slate-600">{RESOLVIDO_COMO.find(([k]) => k === s.resolvido!.como)?.[1]}</span>}
+                      {s?.outro && porId.get(s.outro) && (
+                        <button type="button" onClick={() => abrir(s.outro!)} className="block text-xs font-semibold text-[#0369B3] underline cursor-pointer">
+                          {nomeDoPedido(porId.get(s.outro)!)}
+                        </button>
+                      )}
                       {(sit(pd) === 'aberto' || sit(pd) === 'atrasado') && notaProvavelDe(pd, provaveis) && (
                         <span
                           className="block text-xs text-amber-800"
@@ -4118,12 +4453,19 @@ function Pedidos({
                       {s?.notas.length ? (
                         <span
                           className="block text-xs text-slate-600"
-                          title={s.pelaSoma ? 'A nota não cita o pedido: ligada pelo mesmo órgão e o mesmo valor' : undefined}
+                          title={
+                            s.pelaSoma
+                              ? `A nota cita outro número ou nenhum: ligada pelo mesmo órgão e o mesmo valor${s.pelosItens ? ', com os mesmos itens' : ''}`
+                              : undefined
+                          }
                         >
                           nota {s.notas.join(', ')}
-                          {s.pelaSoma ? ' (pelo valor)' : ''}
+                          {s.pelaSoma ? (s.pelosItens ? ' (pelo valor e itens)' : ' (pelo valor)') : ''}
                         </span>
                       ) : null}
+                      {recados.has(pd.id) && (
+                        <span className="block text-xs font-semibold text-red-700">o órgão escreveu em {dataBR(recados.get(pd.id)![0].data)}</span>
+                      )}
                     </td>
                   </tr>
                   {abre && (
@@ -4132,11 +4474,12 @@ function Pedidos({
                         {/* no celular a tabela rola para o lado; o pedido aberto fica na largura da tela */}
                         <div className="sticky left-4 w-[min(100%,calc(100vw-4rem))]">
                           <ComprasDoPedido
-                            titulo={`${pd.documento.tipo} ${pd.documento.numero} · ${pd.orgao}`}
+                            titulo={`${nomeDoPedido(pd)} · ${pd.orgao}`}
                             itens={pd.itens}
                             linhas={comprar.get(pd.id) || []}
                             pesquisas={pesquisas}
                           />
+                          <ComoFicou pd={pd} s={s} recados={recados.get(pd.id) || []} />
                           <div className="mt-2 grid gap-1 text-sm text-slate-700">
                             {pd.exigencias.length > 0 && (
                               <p>

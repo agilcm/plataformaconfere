@@ -2,22 +2,10 @@
 // Dados inventados (órgãos, números e produtos de exemplo).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  avisosDaCentral,
-  casarItens,
-  conferirEmpenhos,
-  estadoDaNotaNoControle,
-  estadoDoPregao,
-  fino,
-  montarCentral,
-  notasRepetidas,
-  numeroProcesso,
-  pacote,
-  refChave,
-  situacaoItem,
-} from '../src/lib/privado/central.js';
+import { avisosDaCentral, casarItens, conferirEmpenhos, estadoDaNotaNoControle, estadoDoPregao, fino, montarCentral, notasRepetidas, numeroProcesso, pacote, recadosDosPedidos, refChave, situacaoItem } from '../src/lib/privado/central.js';
 import { cancelamentoEm, dataIso, lerPedido, numero } from '../src/lib/privado/pedidos.js';
 import { juntarLotes, juntarPedido } from '../scripts/equipe.mjs';
+import { documentosDoPdf, idDoPedido } from '../scripts/pedidos.mjs';
 
 const HOJE = new Date('2026-12-24T12:00:00');
 const proc = (chave, extra = {}) => ({
@@ -223,8 +211,8 @@ test('pedido sem nota: depois da última nota lida não é atraso; nota sem refe
     ...base,
     id: 'oc',
     documento: { tipo: 'OC', nome: 'Ordem de compra', numero: '777/2026' },
-    data: '2026-02-02',
-    prazo: { texto: '', ate: '2026-02-20' },
+    data: '2026-08-03',
+    prazo: { texto: '', ate: '2026-08-20' },
   };
   const velha = nota(50, [item('PAPEL A4', 1, 30)], { emissao: '2026-11-30' });
   // OC sem nota: o prazo passou antes da última nota lida → atrasado; SE mais nova: aberto, e os dias contam até a última nota
@@ -246,16 +234,131 @@ test('pedido sem nota: depois da última nota lida não é atraso; nota sem refe
   const muda = nota(51, [item('MICROFONE S/ FIO', 1, 310)], { emissao: '2026-11-30' });
   const c3 = montarCentral([p], [muda], [se], HOJE);
   assert.deepEqual(c3.pedidos.get('se').notas, [51]);
-  // dois pedidos do mesmo valor: não dá para saber qual, fica sem ligar
+  // dois pedidos iguais e uma nota só: um fica faturado e o outro continua para entregar
   const outra = { ...se, id: 'se2', documento: { ...se.documento, numero: '3142/2026' } };
-  assert.deepEqual(montarCentral([p], [muda], [se, outra], HOJE).pedidos.get('se').notas, []);
+  const doisIguais = montarCentral([p], [muda], [se, outra], HOJE);
+  assert.deepEqual(
+    ['se', 'se2'].map((id) => doisIguais.pedidos.get(id).situacao).sort(),
+    ['aberto', 'faturado'],
+  );
+  // o mesmo valor com outro produto, e dois pedidos para uma nota: não dá para dizer que é dele
+  const semPar = nota(53, [item('CADEIRA GIRATORIA', 2, 155)], { emissao: '2026-11-30' });
+  assert.deepEqual(montarCentral([p], [semPar], [se, outra], HOJE).pedidos.get('se').notas, []);
   // "ORDEM DE COMPRA NUMERO: 777" na nota liga à OC 777/2026
   const daOc = nota(52, [item('MICROFONE', 1, 310)], {
-    emissao: '2026-03-17',
+    emissao: '2026-08-17',
     obs: 'ORDEM DE COMPRA NUMERO: 777',
     ref: { processo: [], empenho: [], ordem: ['777'], solicitacao: [], pregao: [], parcial: false },
   });
   assert.deepEqual(montarCentral([p], [daOc], [oc], HOJE).pedidos.get('oc').notas, [52]);
+});
+
+test('pedido e nota: número trocado, entrega em partes, empenho com várias ordens, nota a mais, nota refeita e pedido antigo', () => {
+  const p = proc('pm-vila|22|2026', {
+    itens: [
+      { descricao: 'EXTENSAO ELETRICA 30 METROS', quantidade: 100, unitario: 150, subtotal: 15000 },
+      { descricao: 'LIXEIRA COM PEDAL 20 LITROS', quantidade: 100, unitario: 40, subtotal: 4000 },
+      { descricao: 'CESTO DE LIXO TELADO', quantidade: 100, unitario: 12.5, subtotal: 1250 },
+    ],
+  });
+  const pedido = (id, tipo, numero, itens, extra = {}) => ({
+    id,
+    orgao: 'Prefeitura Municipal de Vila Exemplo',
+    cnpj: '11.111.111/0001-11',
+    cidade: 'Vila Exemplo',
+    documento: { tipo, nome: tipo, numero },
+    data: '2026-08-10',
+    processo: '22/2026',
+    modalidade: '',
+    ata: '',
+    empenho: [numero],
+    refs: [],
+    exigencias: [],
+    itens,
+    total: Math.round(itens.reduce((s, i) => s + i.total, 0) * 100) / 100,
+    ...extra,
+  });
+  const cita = (empenho, obs = '') => ({ obs, emissao: '2026-09-10', ref: { processo: [], empenho, ordem: [], solicitacao: [], pregao: [], parcial: false } });
+  const central = (notas, pedidos) => montarCentral([p], notas, pedidos, HOJE).pedidos;
+  const dois = [item('EXTENSAO 30M', 2, 150), item('LIXEIRA PEDAL 20L', 5, 40)];
+
+  // a nota cita um empenho que não existe, com o mesmo valor e os mesmos itens
+  let c = central([nota(60, dois, cita(['8111/2026']))], [pedido('a', 'AF', '811/2026', dois)]);
+  assert.deepEqual([c.get('a').situacao, c.get('a').pelosItens, c.get('a').notas], ['faturado', true, [60]]);
+  // "Empenho: 2324", sem o ano
+  c = central([nota(61, [item('LIXEIRA PEDAL 20L', 1, 40)], cita(['2324'], 'Empenho: 2324'))], [pedido('a', 'AF', '2324/2026', dois)]);
+  assert.deepEqual([c.get('a').situacao, c.get('a').falta, c.get('a').notas], ['parcial', 460, [61]]);
+  assert.deepEqual(
+    c.get('a').itensFaltando.map((i) => [i.quantidade, i.total]),
+    [
+      [2, 300],
+      [4, 160],
+    ],
+  );
+  // o empenho tem duas ordens: cada nota vai para a do valor dela
+  const o1 = pedido('o1', 'OC', '901/2026', [item('CESTO DE LIXO TELADO', 4, 12.5)], { empenho: ['77/2026'], data: '2026-08-01' });
+  const o2 = pedido('o2', 'OC', '902/2026', [item('CESTO DE LIXO TELADO', 10, 12.5)], { empenho: ['77/2026'], data: '2026-08-20' });
+  c = central([nota(62, [item('CESTO TELADO', 10, 12.5)], cita(['77/2026'])), nota(63, [item('CESTO TELADO', 4, 12.5)], cita(['77/2026']))], [o1, o2]);
+  assert.deepEqual([c.get('o1').notas, c.get('o2').notas], [[63], [62]]);
+  // entrega em partes, com o número trocado nas duas notas
+  c = central(
+    [nota(64, [dois[0]], cita(['7555/2026'])), nota(65, [dois[1]], { ...cita(['7555/2026']), emissao: '2026-09-20' })],
+    [pedido('a', 'OF', '755/2026', dois)],
+  );
+  assert.deepEqual([c.get('a').situacao, c.get('a').notas], ['faturado', [64, 65]]);
+  // a nota errada (2 no lugar de 20) e a refeita: vale a que fecha o pedido, a outra é nota a mais
+  const vinte = [item('LIXEIRA PEDAL 20L', 20, 40)];
+  const notas = [
+    nota(66, [item('LIXEIRA PEDAL 20L', 2, 40)], cita(['88/2026'])),
+    nota(67, vinte, { ...cita(['88/2026']), emissao: '2026-09-12' }),
+  ];
+  const lote = [pedido('a', 'AF', '88/2026', vinte)];
+  const cc = montarCentral([p], notas, lote, HOJE);
+  assert.deepEqual([cc.pedidos.get('a').notas, cc.pedidos.get('a').aMais], [[67], [66]]);
+  assert.match(avisosDaCentral([p], cc, notas, lote).find((a) => a.tipo === 'nota-a-mais').texto, /nota 66 .* na nota 67/);
+  // a nota do valor de um pedido cancelado fica nele, e ele continua cancelado
+  c = central([nota(68, dois, cita(['12/2026']))], [pedido('x', 'OC', '13/2026', dois, { cancelado: true })]);
+  assert.deepEqual([c.get('x').situacao, c.get('x').notas], ['cancelado', [68]]);
+  // a solicitação que virou AF é o mesmo pedido; sem nota há mais de seis meses é para conferir; o que a equipe resolveu sai da lista
+  const se = pedido('se', 'SE', '5/2026', dois, { empenho: [] });
+  const af = pedido('af', 'AF', '6/2026', dois, { solicitacao: '5/2026' });
+  const velho = pedido('velho', 'OF', '43001', [item('CESTO DE LIXO TELADO', 1, 12.5)], { data: '2026-01-10', empenho: ['9/2026'] });
+  c = central([], [se, af, velho]);
+  assert.deepEqual([c.get('se').situacao, c.get('se').outro, c.get('af').situacao, c.get('velho').situacao], ['substituido', 'af', 'aberto', 'conferir']);
+  const daEquipe = montarCentral([p], [], [af, velho], HOJE, null, new Map([['af', { como: 'nao-vai' }]]));
+  assert.equal(daEquipe.pedidos.get('af').situacao, 'resolvido');
+  assert.equal(daEquipe.processos.get(p.chave).itens[0].pedido, 0, 'o que não vai ser entregue não conta como pedido');
+  assert.equal(montarCentral([p], [], [af], HOJE).processos.get(p.chave).itens[0].pedido, 2);
+});
+
+test('cobranças do órgão no pedido: a mesma conversa, o número da ordem no texto e o recado do lote', () => {
+  const pd = {
+    id: 'a',
+    cidade: 'Vila Exemplo',
+    documento: { tipo: 'OC', numero: '2740/2026' },
+    data: '2026-06-17',
+    email: { conversa: 'c1', data: '2026-07-09T13:00:00Z' },
+    recados: [{ data: '2026-10-20', texto: 'Pediu previsão de entrega' }],
+  };
+  const alerta = (id, data, extra) => ({ id, tipo: 'orgao', data, assunto: '', resumo: '', conversa: '', orgao: 'Prefeitura de Vila Exemplo', ...extra });
+  const alertas = [
+    alerta('1', '2026-11-13T17:25:00Z', { conversa: 'c1', resumo: 'Reitera o pedido de entrega' }),
+    alerta('2', '2026-11-26T16:45:00Z', { resumo: 'Notificação: a OC 2740/2026 não foi entregue' }),
+    alerta('3', '2026-11-27T10:00:00Z', { resumo: 'A OC 2741/2026 foi entregue' }),
+    alerta('4', '2026-11-28T10:00:00Z', { resumo: 'OC 2740/2026 atrasada', orgao: 'Prefeitura de Outra Cidade' }),
+    alerta('5', '2026-06-30T10:00:00Z', { conversa: 'c1', resumo: 'antes do pedido chegar' }),
+  ];
+  const central = { pedidos: new Map([['a', { notas: [345] }]]) };
+  const r = recadosDosPedidos([pd], alertas, central, [nota(345, [], { emissao: '2026-11-01' })]).get('a');
+  assert.deepEqual(
+    r.map((x) => [x.data.slice(0, 10), x.depoisDaNota]),
+    [
+      ['2026-11-26', true],
+      ['2026-11-13', true],
+      ['2026-10-20', false],
+    ],
+  );
+  assert.equal(recadosDosPedidos([{ ...pd, recados: undefined }], []).size, 0);
 });
 
 test('avisos: ata parada, sem pedido e nota sem processo', () => {
@@ -375,6 +478,163 @@ test('leitor de pedidos: exigências do corpo do e-mail e número da ordem', () 
       '\n Ordem de Serviço / Compra                 Número do Empenho\n           006543/2026                         007654/2026\n',
   );
   assert.equal(os.documento.numero, '6543/2026');
+});
+
+test('leitor de pedidos: NAF, autorização de empenho, ordem de fornecimento nº, solicitação de fornecimento e nota de empenho', () => {
+  const naf = lerPedido(`               UF:        MG                                                   Folha: 1
+               Município: VILA EXEMPLO                                         Emitida por Fulano
+               Entidade: PREFEITURA MUNICIPAL
+                        NOTA DE AUTORIZAÇÃO DE FORNECIMENTO - PARCIAL
+                   Número da NAF: 001833 / 0001 - Ordinária Data: 09/05/2025       Empenho: 003738 de 09/05/2025
+C.N.P.J.: 11.111.111/0001-11          Inscrição Estadual:
+Número Processo:      000076 / 2025
+Data:                 11/04/2025         Modalidade: PREGÃO ELETRÔNICO          Sequencial: 000070 / 2025
+Fornecedor: 090783 - AGIL CM PRODUTOS ALIMENTICIOS LTDA
+CNPJ        51.328.978/0001-18                I.E.:
+Item      Código       Descrição do Material / Serviço               Unidade      Quantidade           Valor Unitário           Valor Total
+00002 000039358 CARREGADOR DE PAREDE:                                UN             2,0000                  165,0000                 330,00
+                Carregador adaptador de energia USB-C de
+                20w
+Especificação:
+Marca: Exemplo
+00007 00049720        HEADSET                                        UND            6,0000                   79,0000                 474,00
+Marca: Outra
+Valor Total:                    804,00 (Oitocentos e quatro reais.)
+Local de Entrega: Praça Central, 1. Das 7h às 12h.`);
+  assert.deepEqual([naf.documento.tipo, naf.documento.numero, naf.data, naf.empenho, naf.processo], ['NAF', '1833/2025', '2025-05-09', ['3738/2025'], '76/2025']);
+  assert.deepEqual([naf.orgao, naf.cidade, naf.modalidade, naf.total, naf.conferir], ['Prefeitura Municipal de Vila Exemplo', 'Vila Exemplo', 'Pregão Eletrônico 70/2025', 804, false]);
+  assert.deepEqual(
+    naf.itens.map((i) => [i.descricao, i.un, i.quantidade, i.marca]),
+    [
+      ['CARREGADOR DE PAREDE: Carregador adaptador de energia USB-C de 20w', 'UN', 2, 'Exemplo'],
+      ['HEADSET', 'UND', 6, 'Outra'],
+    ],
+  );
+
+  // duas páginas com o cabeçalho repetido, quantidade sem casas decimais e os números no meio da descrição
+  const topo = `                                  PREFEITURA MUNICIPAL DE VILA EXEMPLO
+                       Praça Central, 1, Centro - CNPJ 11.111.111/0001-11
+                                              Autorização de Empenho
+                                        Nº 002708/2025          20/10/2025
+  Secretaria    Secretaria Municipal de Educação                            Processo          000167/2025
+   Origem       Pregão Eletrônico Nº 000050/2025                            Termo         000185/2025
+ Fornecedor     Agil Cm Produtos Alimenticios LTDA                          CNPJ         51.328.978/0001-18
+ Item    Lote   Especificação                                          Unidade Quantidade       Marca         Unitário Valor Total
+`;
+  const rodape = `Autorizo a Entrega do(s) material(is)/Execução de Serviço(s):
+MATERIAL PEDAGOGICO
+Prazo de Entrega/Execução:       5 dia(s)              Condição de Pagamento:
+`;
+  const ae = lerPedido(`${topo}                BOLA DE FUTEBOL Tamanho: 5 (oficial)
+                Circunferência: 68-70 cm
+00001 00007                                                            UND          10                       53,2700       532,70
+                costura interna reforçada
+                para atividades recreativas
+                JOGO DE SEQUÊNCIA LÓGICA Jogo de sequência
+00002 00029                                                            UNIDA           3                     47,0000       141,00
+                composto por cartas ou blocos, confeccionados em madeira
+${rodape}                                                    1/2
+\f${topo}                ou plástico resistente.
+                JOGO DE XADREZ TABULEIRO EM MDF
+00003 00032                                                            UNIDA           5                     43,0000       215,00
+                26X26CM, COM FECHO METÁLICO
+Total Geral                                                                                                                888,70
+${rodape}`);
+  assert.deepEqual([ae.documento.tipo, ae.documento.numero, ae.data, ae.empenho, ae.processo, ae.prazo.ate], ['AE', '2708/2025', '2025-10-20', ['2708/2025'], '167/2025', '2025-10-25']);
+  assert.deepEqual([ae.total, ae.conferir, ae.modalidade], [888.7, false, 'Pregão Eletrônico 50/2025']);
+  assert.deepEqual(
+    ae.itens.map((i) => [i.quantidade, i.unitario, i.descricao]),
+    [
+      [10, 53.27, 'BOLA DE FUTEBOL Tamanho: 5 (oficial) Circunferência: 68-70 cm costura interna reforçada para atividades recreativas'],
+      [3, 47, 'JOGO DE SEQUÊNCIA LÓGICA Jogo de sequência composto por cartas ou blocos, confeccionados em madeira ou plástico resistente.'],
+      [5, 43, 'JOGO DE XADREZ TABULEIRO EM MDF 26X26CM, COM FECHO METÁLICO'],
+    ],
+  );
+
+  const of = lerPedido(`                                                MUNICIPIO DE VILA EXEMPLO - MG
+                                             CNPJ:11.111.111/0001-11
+                              ORDEM DE FORNECIMENTO Nº 4539                                          Página 1 de1
+FORNECEDOR: 151306: AGIL CM PRODUTOS ALIMENTICIOS LTDA
+CNPJ: 51.328.978/0001-18                                                                 TELEFONE:
+Processo: 96/2025 - Pregão Eletrônico (14.133/21) 23/2025 - Homologado em 24/06/2025 | Ata nº 206/2025 - De 27/06/2025
+     Nº EMPENHO : 8025/Ordinaria                          Cod. SE : 5452                     DATA: 14/07/2025
+          Descrição do Material/Serviço               UND           Qtde.           Vlr. Unitário         Subtotal
+13779 - BANDEJA INOX                                unidade         10,0000           103,0000            1.030,00
+32613 - CAIXA ORGANIZADORA 30 LITROS, EM PLASTICO
+VIRGEM, DIMENSOES 48,7X33,1X27,6 CM, unidade              100,0000          35,0000             3.500,00
+MARCA: Exemplo
+38508 - PANELA ALUMINIO REPUXADO 26CM MARCA: Outra
+              unidade              10,0000           95,0000              950,00
+                                                      Valor Total:       5.480,00
+Entregar até o dia 28/08/2025`);
+  assert.deepEqual([of.documento.tipo, of.documento.numero, of.data, of.empenho, of.ata], ['OF', '4539/2025', '2025-07-14', ['8025/2025'], '206/2025']);
+  assert.deepEqual([of.total, of.conferir, of.modalidade, of.prazo.ate], [5480, false, 'Pregão Eletrônico 23/2025', '2025-08-28']);
+  assert.deepEqual(
+    of.itens.map((i) => [i.descricao.slice(0, 22), i.un, i.quantidade, i.marca || '']),
+    [
+      ['BANDEJA INOX', 'UNIDADE', 10, ''],
+      ['CAIXA ORGANIZADORA 30 ', 'UNIDADE', 100, 'Exemplo'],
+      ['PANELA ALUMINIO REPUXA', 'UNIDADE', 10, 'Outra'],
+    ],
+  );
+
+  const sf = lerPedido(`          ESTADO DE MINAS GERAIS                                                         SOLICITAÇÃO DE FORNECIMENTO
+          MUNICIPIO DE VILA EXEMPLO                                                               Nr.: 345/2025
+          CEP: 35590-000 CNPJ: 11.111.111/0001-11                        Processo Administrativo:          103/2024
+                                                                         Data da Solicitação:            22/01/2025
+Fornecedor: AGIL CM PRODUTOS ALIMENTICIOS LTDA
+CPF/CNPJ: 51.328.978/0001-18
+Item   Quantidade     Unid. Cod.            Especificação do material                   Marca         Preço Un.        Preço Total
+14            3,000   UN   45018 Monitor: Tipo: LED Widescreen. Tamanho da tela: 23     AOC            637,9700            1.913,91
+                                 polegadas ou superior. Tensão de entrada: 110
+Total Geral:                                                                                                        1.913,91`);
+  assert.deepEqual([sf.documento.tipo, sf.documento.numero, sf.data, sf.processo, sf.total], ['SF', '345/2025', '2025-01-22', '103/2024', 1913.91]);
+  assert.match(sf.itens[0].descricao, /^Monitor: Tipo: LED/);
+
+  const ne = lerPedido(`          PREFEITURA MUNICIPAL DE VILA EXEMPLO                              Nota Empenho
+          CNPJ: 11.111.111/0001-11          Número da NE        Cód. Conta    Data Empenho          Página
+          003961          000709           09/12/2025          1/1
+          Fornecedor:        AGIL CM PRODUTOS ALIMENTICIOS LTDA - 10683
+          Processo N°:         133 / 2024          CPF/CNPJ: 51.328.978/0001-18
+          Quantitativo
+          Quant.          Unid.          Descrição                                    Valor Unitário          Total
+          6,0000          UNIDADE        PERFURADOR DE PAPEL, ABERTURA 10 MM          79,5000                 477,0000
+          Total          477,00`);
+  assert.deepEqual([ne.documento.tipo, ne.documento.numero, ne.data, ne.empenho, ne.processo], ['Empenho', '3961/2025', '2025-12-09', ['3961/2025'], '133/2024']);
+  assert.deepEqual([ne.itens[0].descricao, ne.itens[0].quantidade, ne.conferir], ['PERFURADOR DE PAPEL, ABERTURA 10 MM', 6, false]);
+
+  // a ata da sessão do pregão cita empenho e requisição, mas não é pedido
+  assert.equal(lerPedido('ATA PREGÃO ELETRÔNICO Nº 213/2024\nAGIL CM PRODUTOS ALIMENTICIOS LTDA 51.328.978/0001-18\nNota de Empenho'), null);
+});
+
+test('PDF de pedidos: várias ordens num arquivo, ordem de duas páginas, segunda via e a segunda AF do mesmo empenho', () => {
+  const pagina = (numero, linhas, fim) => `          PREFEITURA MUNICIPAL DE VILA EXEMPLO (ESTADO DE MINAS GERAIS)
+          CNPJ: 11.111.111/0001-11
+          ORDEM DE FORNECIMENTO DE MATERIAL OU SERVICOS - OFMS          22/07/2025
+CNPJ/CPF :  51.328.978/0001-18    Empenho : 3340/2025
+FORNECEDOR : AGIL CM PRODUTOS ALIMENTICIOS LTDA 6249
+Processo :          272/2025          Pregão          18/2025          Nº O.F.          ${numero}
+Item      Codigo           Descrição                 MARCA          Qtde          Unidade     Preço Unitário       %Desc      Preço Contratado
+${linhas}
+${fim ? `          TOTAL BRUTO R$          ${fim}\n          TOTAL LIQUIDO R$          ${fim}\n` : ''}          Autorizo Fornecimento de Bens e Serviço
+     22/07/2025          ___________________________
+Copyright © SISTEMA - Emitido em 22/08/2025 às 13:44:07          Pagina`;
+  const l1 = '     1      396460 BOBINA DE PAPEL PARDO 120CM            Exemplo          2,00 BOBINA          157,0000        0,00          314,00';
+  const l2 = '     2      396462 COLA BRANCA 90 GRS                     Exemplo          6    UNID.           18,0000        0,00          108';
+  const l3 = '     1      400000 CADERNO BROCHURAO                      Exemplo        2 0 , 0 0  UNID.        4,9400        0,00          9 8 , 8 0';
+  const pdf = [pagina('042735', l1, ''), pagina('042735', l2, '422,00'), pagina('042735', l2, '422,00'), pagina('042736', l3, '98,80')].join('\f');
+  const docs = documentosDoPdf(pdf);
+  assert.equal(docs.length, 2);
+  const [a, b] = docs.map((d) => lerPedido(d));
+  assert.deepEqual([a.documento.numero, a.total, a.conferir, a.itens.map((i) => [i.quantidade, i.total])], ['42735', 422, false, [[2, 314], [6, 108]]]);
+  assert.deepEqual([b.documento.numero, b.itens[0].quantidade, b.itens[0].total, b.conferir], ['42736', 20, 98.8, false]);
+
+  const af = (sequencia, data) =>
+    lerPedido(AF.replace(/(AF\/AS\s+Data AF\/AS[^\n]*\n[^\n]*?)0*1(\s+)\d{2}\/\d{2}\/\d{4}/, (_, x, y) => `${x}${sequencia}${y}${data}`));
+  const [primeira, segunda] = [af('000001', '14/01/2026'), af('000002', '25/11/2026')];
+  assert.equal(primeira.documento.numero, segunda.documento.numero);
+  assert.equal(segunda.documento.parte, 2);
+  assert.notEqual(idDoPedido(primeira), idDoPedido(segunda), 'são dois pedidos');
 });
 
 test('leitor de pedidos: o que não é pedido para a AGIL fica de fora', () => {

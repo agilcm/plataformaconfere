@@ -21,7 +21,7 @@ export const AREAS_PRIVADO: { id: AreaId; titulo: string; desc: string; href: st
   {
     id: 'licitacoes',
     titulo: 'Licitações Ágil',
-    desc: 'Central das licitações ganhas: processos homologados e em processo, itens ganhos e notas emitidas',
+    desc: 'Tudo das licitações num lugar só: as que você vai concorrer, a agenda, os pedidos para entregar, o que o órgão cobrou, as atas e as notas',
     href: `${ROUTES.privado}#licitacoes-agil`,
     icon: 'gavel',
   },

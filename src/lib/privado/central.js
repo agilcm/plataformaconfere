@@ -13,6 +13,9 @@
 // Notas iguais com o mesmo empenho contam uma vez só: quase sempre uma foi cancelada e emitida de novo.
 // O que não acha nada fica como "sem processo na pasta": venda direta, dispensa ou processo que não está no Drive.
 //
+// Como um pedido acha a nota: a que cita o empenho, a OF, a AF ou a solicitação; se a nota trocou o número (ou não cita
+// nenhum), a do mesmo órgão com o mesmo valor e os mesmos itens; entrega em partes, as notas que somam o valor do pedido.
+//
 // A planilha de controle do Allan (dados/privado/controle.equipe, conferida pregão a pregão) manda onde ela cobre:
 // a situação de cada nota (cancelada, inutilizada, anulada, duplicada, perda, dispensa), o processo de cada nota e o
 // item do edital de cada linha da nota. Nota cancelada não conta em nada. Depois da última nota da planilha, a central
@@ -414,6 +417,277 @@ export function notasRepetidas(notas) {
   return repetidas;
 }
 
+// ------------------------------------------------------------------ pedido ↔ nota
+
+/** Sem nota há mais que isto, o pedido é antigo: "a conferir" (entregue de outro jeito, cancelado ou trocado por outro) */
+export const DIAS_PEDIDO_ANTIGO = 180;
+/** O mesmo valor, com a folga dos centavos que cada sistema arredonda (R$ 1.261,04 no pedido e R$ 1.261,02 na nota) */
+const valorIgual = (a, b) => Number(a) > 0 && Number(b) > 0 && Math.abs(a - b) <= Math.max(0.021, b * 0.0001);
+const perto = (a, b, folga) => Math.abs((Number(a) || 0) - (Number(b) || 0)) <= folga;
+
+/** Quantas linhas do pedido estão na nota: a mesma quantidade e o mesmo preço, ou o mesmo total com a descrição parecida */
+function linhasIguais(doPedido, daNota) {
+  const livres = [...(daNota || [])];
+  let iguais = 0;
+  for (const it of doPedido || []) {
+    let j = livres.findIndex((x) => perto(x.quantidade, it.quantidade, 0.001) && perto(x.unitario, it.unitario, 0.011));
+    if (j < 0)
+      j = livres.findIndex((x) => perto(x.total, it.total, 0.011) && Math.max(parecido(x.descricao, it.descricao), fino(x.descricao, it.descricao)) >= 0.5);
+    if (j < 0) continue;
+    iguais++;
+    livres.splice(j, 1);
+  }
+  return iguais;
+}
+
+/**
+ * A solicitação de empenho (ou a nota de empenho) que virou autorização: a AF cita a solicitação, a OF traz o empenho. É o
+ * mesmo pedido: vale a ordem.
+ * @returns {Map<string, string>} id da solicitação → id da ordem
+ */
+function solicitacoesAtendidas(pedidos) {
+  const out = new Map();
+  for (const pd of pedidos) {
+    const tipo = pd.documento?.tipo;
+    const numero = refChave(pd.documento?.numero);
+    if (pd.cancelado || !numero || (tipo !== 'SE' && tipo !== 'Empenho')) continue;
+    const ordem = pedidos.find(
+      (o) =>
+        o !== pd &&
+        !o.cancelado &&
+        !['SE', 'Empenho'].includes(o.documento?.tipo) &&
+        soDigitos(o.cnpj) === soDigitos(pd.cnpj) &&
+        (tipo === 'SE' ? refChave(o.solicitacao) === numero : (o.empenho || []).some((e) => refChave(e) === numero)),
+    );
+    if (ordem) out.set(pd.id, ordem.id);
+  }
+  return out;
+}
+
+/** As notas que, somadas, mais chegam perto do valor sem passar dele (até 12 candidatas: todas as combinações) */
+function melhorSoma(cand, valor) {
+  const c = cand.slice(0, 12);
+  let melhor = [];
+  let soma = 0;
+  for (let m = 1; m < 1 << c.length; m++) {
+    const grupo = c.filter((_, i) => m & (1 << i));
+    const t = somar(grupo, (x) => x.total);
+    // na mesma soma, fica com menos notas
+    if (t <= valor * 1.001 + 0.021 && (t > soma + 0.005 || (t > soma - 0.005 && grupo.length < melhor.length))) [melhor, soma] = [grupo, t];
+  }
+  return melhor;
+}
+
+/** O que falta de um pedido, por preço: quantidade pedida menos a que as notas já levaram */
+function restantePorPreco(pd, notas) {
+  const linhas = (pd.itens || []).map((it) => ({ it, resta: Number(it.quantidade) || 0 }));
+  const semPar = [];
+  const parecidas = (lista, x) => [...lista].sort((a, b) => parecido(b.it.descricao, x.descricao) - parecido(a.it.descricao, x.descricao));
+  for (const n of notas)
+    for (const x of n.itens || []) {
+      let q = Number(x.quantidade) || 0;
+      const doPreco = linhas.filter((l) => perto(l.it.unitario, x.unitario, 0.011));
+      if (!doPreco.length) semPar.push(x);
+      for (const l of parecidas(doPreco, x)) {
+        const usa = Math.min(q, l.resta);
+        l.resta = arred(l.resta - usa);
+        q -= usa;
+      }
+    }
+  // a nota com outra embalagem (caixa no pedido, unidade na nota): baixa pelo valor, na linha de descrição parecida
+  for (const x of semPar) {
+    const l = parecidas(linhas, x).find((o) => o.resta * o.it.unitario >= x.total - 0.021 && parecido(o.it.descricao, x.descricao) >= 0.4);
+    if (l) l.resta = arred(Math.max(0, l.resta - x.total / l.it.unitario));
+  }
+  return linhas;
+}
+
+/**
+ * Liga cada nota ao pedido dela, no mesmo órgão e com a nota depois do pedido:
+ *   1. a nota cita o pedido (empenho, OF, AF, solicitação, nº da ordem). O mesmo empenho com várias ordens (global): vale a
+ *      do mesmo valor; senão, as notas que somam o que cabe em cada ordem. Nota de outra entrega de um empenho cuja ordem já
+ *      está toda faturada fica sem pedido (a ordem dela não veio por e-mail) ou, com os mesmos itens, é nota a mais (aMais);
+ *   2. a nota cita outro número (o empenho digitado errado, o pregão no lugar dele) ou nenhum, mas tem o mesmo valor e os
+ *      mesmos itens de um pedido sem nota;
+ *   3. entrega em partes: as notas que citam o mesmo número somam o valor do pedido; ou a nota sem pedido completa o que
+ *      falta, com os mesmos preços;
+ *   4. a nota não cita nada e tem o mesmo valor, quando há tantos pedidos quanto notas desse valor.
+ * @param {any[]} ativos      pedidos que valem
+ * @param {any[]} notas       notas que contam
+ * @param {any[]} cancelados  pedidos cancelados: a nota emitida para eles também se acha pelo valor e pelos itens
+ */
+function ligarPedidosENotas(ativos, notas, cancelados = []) {
+  const citadosDe = (n) => [...(n.ref?.empenho || []), ...(n.ref?.ordem || []), ...(n.ref?.solicitacao || [])];
+  const refsDaNota = (n) => new Set([...refsDoTexto(n.obs), ...citadosDe(n).map(refChave)].filter(Boolean));
+  const refsDoPedido = (pd) => new Set([...(pd.empenho || []), pd.documento?.numero, pd.solicitacao, ...(pd.refs || [])].map(refChave).filter(Boolean));
+  const semZero = (t) =>
+    String(t || '')
+      .split('/')[0]
+      .replace(/\D/g, '')
+      .replace(/^0+/, '');
+  const temAno = (t) => /\d\s*\/\s*\d/.test(String(t || ''));
+  const mesmoOrgao = (pd, n) => soDigitos(pd.cnpj) === soDigitos(n.cnpj) || (!!cidadeChave(pd.cidade) && cidadeChave(pd.cidade) === cidadeChave(n.municipio));
+  const P = [...ativos]
+    .sort((a, b) => dia(a.data).localeCompare(dia(b.data)))
+    .map((pd) => ({
+      pd,
+      refs: refsDoPedido(pd),
+      // nº da OF ("042123"), sem ano
+      soltos: new Set(
+        [pd.documento?.numero, ...(pd.refs || [])]
+          .filter((t) => !temAno(t))
+          .map(semZero)
+          .filter((t) => t.length >= 4),
+      ),
+      numero: semZero(pd.documento?.numero),
+      total: Number(pd.total) || 0,
+    }));
+  const N = [...notas]
+    .sort((a, b) => dia(a.emissao).localeCompare(dia(b.emissao)) || a.numero - b.numero)
+    .map((n) => ({
+      n,
+      refs: refsDaNota(n),
+      // "ORDEM DE COMPRA NUMERO: 681" na nota e "OC 681/2026" no pedido
+      ordens: new Set((n.ref?.ordem || []).map(semZero).filter((x) => x.length >= 3)),
+      // "Empenho No: 038510/2024" na nota, quando 038510 é o nº da OF
+      empenhos: new Set((n.ref?.empenho || []).map(semZero).filter((x) => x.length >= 4)),
+      // "Empenho: 2324", sem o ano: o ano da nota ou o anterior
+      semAno: new Set(
+        citadosDe(n)
+          .filter((t) => !temAno(t) && semZero(t).length >= 3)
+          .flatMap((t) => [0, 1].map((k) => `${semZero(t)}/${Number(dia(n.emissao).slice(0, 4)) - k}`)),
+      ),
+      texto: ` ${String(n.obs || '').replace(/\D+/g, ' ')} `,
+      total: Number(n.total) || 0,
+    }));
+  const pedidoDaNota = new Map();
+  /** @type {Map<string, { notas: number[], pelaSoma?: boolean, pelosItens?: boolean, aMais?: number[] }>} */
+  const ligacao = new Map();
+  const doPedido = new Map();
+  const ligar = (x, y, extra) => {
+    pedidoDaNota.set(x.n.numero, y.pd.id);
+    const l = ligacao.get(y.pd.id) || { notas: [] };
+    l.notas.push(x.n.numero);
+    Object.assign(l, extra);
+    ligacao.set(y.pd.id, l);
+    doPedido.set(y.pd.id, [...(doPedido.get(y.pd.id) || []), x.n]);
+  };
+  const falta = (y) => y.total - somar(doPedido.get(y.pd.id) || [], (n) => n.total);
+  const serve = (x, y) => mesmoOrgao(y.pd, x.n) && dia(x.n.emissao) >= dia(y.pd.data);
+  const cita = (x, y) =>
+    [...x.refs, ...x.semAno].some((r) => y.refs.has(r)) ||
+    [...y.soltos].some((t) => x.texto.includes(` ${t} `) || new RegExp(` 0+${t} `).test(x.texto) || x.empenhos.has(t)) ||
+    (y.numero.length >= 3 && x.ordens.has(y.numero));
+  const semPedido = () => N.filter((x) => !pedidoDaNota.has(x.n.numero));
+
+  // 1. pela citação: primeiro a nota com o valor do pedido (o mais recente que ela cita); depois, as que juntas mais chegam
+  // perto do valor dele sem passar (entrega em partes; nota errada, refeita depois com outro valor, fica de fora)
+  const citadosPor = new Map(N.map((x) => [x, P.filter((y) => serve(x, y) && cita(x, y))]));
+  for (const x of N) {
+    const certo = citadosPor.get(x).filter((y) => valorIgual(x.total, y.total) && !ligacao.has(y.pd.id));
+    if (certo.length) ligar(x, certo.at(-1));
+  }
+  for (const y of P) {
+    if (ligacao.has(y.pd.id) || !(y.total > 0)) continue;
+    const cand = semPedido().filter((x) => citadosPor.get(x).includes(y) && x.total <= y.total * 1.001 + 0.021);
+    for (const x of melhorSoma(cand, y.total)) ligar(x, y);
+  }
+  // sobraram: a que repete o valor de um pedido já faturado saiu duas vezes; as outras são de outra entrega do mesmo empenho
+  // (a ordem dela não veio por e-mail) ou nota a mais, quando o pedido já está todo faturado com os mesmos itens
+  const naoCabe = [];
+  for (const x of semPedido()) {
+    const citados = citadosPor.get(x);
+    if (!citados.length) continue;
+    const mesma = citados.filter((y) => valorIgual(x.total, y.total)).at(-1);
+    if (mesma) ligar(x, mesma);
+    else naoCabe.push([x, citados]);
+  }
+
+  // 2. pelo valor e pelos itens
+  const quase = (x, y) =>
+    [...x.refs].some((r) =>
+      [...y.refs].some((q) => {
+        const [a, b] = [r.split('/'), q.split('/')];
+        return a[0] === b[0] || (a[1] === b[1] && umDigito(a[0], b[0]));
+      }),
+    );
+  const pares = [];
+  for (const y of [...P, ...cancelados.map((pd) => ({ pd, refs: refsDoPedido(pd), total: Number(pd.total) || 0, cancelado: true }))]) {
+    if (ligacao.has(y.pd.id)) continue;
+    for (const x of semPedido()) {
+      if (!serve(x, y) || !valorIgual(x.total, y.total)) continue;
+      const dias = diasEntre(y.pd.data, x.n.emissao);
+      const iguais = linhasIguais(y.pd.itens, x.n.itens);
+      if (dias > 365 || iguais < Math.max(1, Math.ceil((y.pd.itens || []).length / 2))) continue;
+      pares.push({ x, y, dias, peso: (y.cancelado ? -10 : 0) + (quase(x, y) ? 2 : 0) + iguais / y.pd.itens.length });
+    }
+  }
+  for (const { x, y } of pares.sort((a, b) => b.peso - a.peso || a.dias - b.dias))
+    if (!pedidoDaNota.has(x.n.numero) && !ligacao.has(y.pd.id)) ligar(x, y, { pelaSoma: true, pelosItens: true });
+
+  // 3. entrega em partes, com o número trocado nas notas
+  const grupos = new Map();
+  for (const x of semPedido())
+    for (const r of x.refs) {
+      const k = `${soDigitos(x.n.cnpj)}|${r}`;
+      grupos.set(k, [...(grupos.get(k) || []), x]);
+    }
+  for (const g of grupos.values()) {
+    if (g.length < 2 || g.some((x) => pedidoDaNota.has(x.n.numero))) continue;
+    const total = somar(g, (x) => x.total);
+    const y = P.filter(
+      (o) =>
+        !ligacao.has(o.pd.id) &&
+        Math.abs(total - o.total) <= 0.021 * g.length &&
+        g.every((x) => serve(x, o) && x.n.itens.every((i) => o.pd.itens.some((j) => perto(i.unitario, j.unitario, 0.011)))),
+    ).at(-1);
+    if (y) for (const x of g) ligar(x, y, { pelaSoma: true, pelosItens: true });
+  }
+  // e a que completa um pedido faturado em parte: os mesmos preços, sem passar do que falta de cada um
+  for (const y of P) {
+    if (!ligacao.has(y.pd.id) || falta(y) <= 0.021) continue;
+    for (const x of semPedido()) {
+      if (!serve(x, y) || diasEntre(y.pd.data, x.n.emissao) > 365 || x.total > falta(y) + 0.021 || !(x.n.itens || []).length) continue;
+      const restam = restantePorPreco(y.pd, doPedido.get(y.pd.id));
+      const precos = new Map();
+      for (const i of x.n.itens) precos.set(Number(i.unitario).toFixed(2), (precos.get(Number(i.unitario).toFixed(2)) || 0) + (Number(i.quantidade) || 0));
+      const cabe = [...precos].every(([u, q]) => q <= somar(restam, (l) => (perto(l.it.unitario, u, 0.011) ? l.resta : 0)) + 0.001);
+      // um item só, de preço comum, pode ser de outro pedido: aí o valor tem de ser o que falta
+      if (cabe && (precos.size >= 3 || valorIgual(x.total, falta(y)))) ligar(x, y, { pelosItens: true });
+    }
+  }
+
+  // 4. nota que não cita documento nenhum: só o valor, quando sobram tantos pedidos quanto notas desse valor
+  const semReferencia = (x) =>
+    !x.refs.size && !x.ordens.size && !x.semAno.size && !/\d{3,}/.test(String(x.n.obs || '').replace(/\d{2}\/\d{2}\/\d{4}|\d{5}-?\d{3}/g, ''));
+  for (const y of P) {
+    if (ligacao.has(y.pd.id) || !(y.total > 0)) continue;
+    const doValor = semPedido().filter((x) => semReferencia(x) && mesmoOrgao(y.pd, x.n) && Math.abs(x.total - y.total) < 0.005);
+    const rivais = P.filter((o) => !ligacao.has(o.pd.id) && Math.abs(o.total - y.total) < 0.005 && doValor.some((x) => mesmoOrgao(o.pd, x.n)));
+    if (!doValor.length || rivais.length !== doValor.length || rivais.some((o, i) => !serve(doValor[i], o))) continue;
+    rivais.forEach((o, i) => ligar(doValor[i], o, { pelaSoma: true }));
+  }
+
+  // a nota que cita um pedido, não coube nele e nenhum outro tem o valor dela: fica com o que ainda não tem nota; se todos já
+  // têm, é nota a mais quando só traz itens do pedido
+  for (const [x, citados] of naoCabe) {
+    if (pedidoDaNota.has(x.n.numero)) continue;
+    const y = citados.filter((o) => !ligacao.has(o.pd.id)).at(-1);
+    if (y) ligar(x, y);
+    else {
+      const cheio = citados.filter(
+        (o) =>
+          falta(o) <= Math.max(0.5, o.total * 0.01) && (x.n.itens || []).every((i) => (o.pd.itens || []).some((j) => perto(i.unitario, j.unitario, 0.011))),
+      );
+      if (cheio.length) {
+        const l = ligacao.get(cheio.at(-1).pd.id);
+        l.aMais = [...(l.aMais || []), x.n.numero];
+      }
+    }
+  }
+  return { pedidoDaNota, ligacao };
+}
+
 /** Os processos que um texto cita (número do processo ou do pregão/edital) */
 const citadosEm = (texto, lista) => {
   const refs = refsDoTexto(texto);
@@ -438,8 +712,9 @@ const citadosEm = (texto, lista) => {
  * @param {any[]} pedidos    pedidos lidos do e-mail
  * @param {Date} hoje
  * @param {any} [controle]   planilha de controle do Allan: licitacoes, itens, notas, itensNota
+ * @param {Map<string, { como: string }>} [resolvidos]  pedidos que a equipe resolveu à mão ("entregue", "cancelado", "nao-vai")
  */
-export function montarCentral(processos, notas = [], pedidos = [], hoje = new Date(), controle = null) {
+export function montarCentral(processos, notas = [], pedidos = [], hoje = new Date(), controle = null, resolvidos = null) {
   const ctrl = indiceDoControle(controle);
   // a planilha manda; fora dela, a nota cancelada pelo e-mail (evento de cancelamento da NF-e) também não conta
   const estadoNota = (n) =>
@@ -461,7 +736,8 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     const daCidade = porCidade.get(cidadeChave(cidade));
     return daCidade?.length ? { lista: daCidade, modo: 'cidade' } : { lista: [], modo: '' };
   };
-  const ativos = (pedidos || []).filter((pd) => !pd.cancelado);
+  const substituidos = solicitacoesAtendidas(pedidos || []);
+  const ativos = (pedidos || []).filter((pd) => !pd.cancelado && !substituidos.has(pd.id));
 
   // pedidos primeiro: a "Vigência Final" do pedido mostra a ata prorrogada
   const pedidosOut = new Map();
@@ -484,83 +760,84 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
       // de que item ganho é cada linha do pedido ("processo#posição") e o fator de unidade (caixa → unidade); null: não achou
       itens: (pd.itens || []).map((_, j) => (ligados[j] ? { chave: ligados[j].chave, k: ligados[j].k } : null)),
       notas: [],
-      situacao: pd.cancelado ? 'cancelado' : 'aberto',
+      situacao: pd.cancelado ? 'cancelado' : substituidos.has(pd.id) ? 'substituido' : 'aberto',
+      ...(substituidos.has(pd.id) ? { outro: substituidos.get(pd.id) } : {}),
     });
   }
 
-  // pedido ↔ nota: o mesmo empenho, OF/AF ou solicitação, no mesmo órgão, com a nota depois do pedido
-  const refsDaNota = (n) =>
-    new Set([...refsDoTexto(n.obs), ...[...(n.ref?.empenho || []), ...(n.ref?.ordem || []), ...(n.ref?.solicitacao || [])].map(refChave)].filter(Boolean));
-  const refsDoPedido = (pd) => new Set([...(pd.empenho || []), pd.documento?.numero, pd.solicitacao, ...(pd.refs || [])].map(refChave).filter(Boolean));
-  const numerosSoltos = (pd) =>
-    new Set(
-      [pd.documento?.numero, ...(pd.refs || [])]
-        .filter((s) => !/\//.test(String(s || '')))
-        .map((s) =>
-          String(s || '')
-            .replace(/\D/g, '')
-            .replace(/^0+/, ''),
-        )
-        .filter((s) => s.length >= 4),
-    );
-  // "ORDEM DE COMPRA NUMERO: 681" na nota e "OC 681/2026" no pedido
-  const ordensDaNota = (n) =>
-    new Set((n.ref?.ordem || []).map((o) => String(o).split('/')[0].replace(/\D/g, '').replace(/^0+/, '')).filter((x) => x.length >= 3));
-  const numeroDoDoc = (pd) =>
-    String(pd.documento?.numero || '')
-      .split('/')[0]
-      .replace(/\D/g, '')
-      .replace(/^0+/, '');
-  const mesmoOrgao = (pd, n) => soDigitos(pd.cnpj) === soDigitos(n.cnpj) || (!!cidadeChave(pd.cidade) && cidadeChave(pd.cidade) === cidadeChave(n.municipio));
-  const pedidoDaNota = new Map();
-  for (const pd of [...ativos].sort((a, b) => dia(a.data).localeCompare(dia(b.data)))) {
-    const refs = refsDoPedido(pd);
-    const soltos = numerosSoltos(pd);
-    for (const n of notasQueContam) {
-      if (pedidoDaNota.has(n.numero) || !mesmoOrgao(pd, n) || dia(n.emissao) < dia(pd.data)) continue;
-      const textoNota = ` ${String(n.obs || '').replace(/\D+/g, ' ')} `;
-      const cita =
-        [...refsDaNota(n)].some((r) => refs.has(r)) ||
-        [...soltos].some((s) => textoNota.includes(` ${s} `) || new RegExp(` 0+${s} `).test(textoNota)) ||
-        (numeroDoDoc(pd).length >= 3 && ordensDaNota(n).has(numeroDoDoc(pd)));
-      if (!cita) continue;
-      pedidoDaNota.set(n.numero, pd.id);
-      pedidosOut.get(pd.id).notas.push(n.numero);
-    }
+  const { pedidoDaNota, ligacao } = ligarPedidosENotas(
+    ativos,
+    notasQueContam,
+    (pedidos || []).filter((pd) => pd.cancelado),
+  );
+  for (const [id, l] of ligacao) Object.assign(pedidosOut.get(id), l);
+  // a ordem emitida de novo (a prefeitura trocou o empenho, virou o ano): os mesmos itens de outra que já tem nota, e as duas
+  // juntas passariam da quantidade ganha
+  const pedidoPorItem = new Map();
+  for (const pd of ativos)
+    (ligadosDoPedido.get(pd.id) || []).forEach((m, j) => {
+      if (m) pedidoPorItem.set(m.chave, (pedidoPorItem.get(m.chave) || 0) + (Number(pd.itens[j].quantidade) || 0) * m.k);
+    });
+  const ganhoDe = (chave) => {
+    const corte = chave.lastIndexOf('#');
+    return Number(porChave.get(chave.slice(0, corte))?.p.itens[Number(chave.slice(corte + 1))]?.quantidade) || 0;
+  };
+  for (const pd of ativos) {
+    const s = pedidosOut.get(pd.id);
+    if (s.notas.length) continue;
+    const passa = (ligadosDoPedido.get(pd.id) || []).some((m) => m && ganhoDe(m.chave) > 0 && pedidoPorItem.get(m.chave) > ganhoDe(m.chave) * 1.001);
+    const outro =
+      passa &&
+      ativos.find(
+        (o) =>
+          o.id !== pd.id &&
+          pedidosOut.get(o.id).notas.length &&
+          soDigitos(o.cnpj) === soDigitos(pd.cnpj) &&
+          valorIgual(o.total, pd.total) &&
+          o.itens.length === pd.itens.length &&
+          linhasIguais(pd.itens, o.itens) === pd.itens.length &&
+          Math.abs(diasEntre(o.data, pd.data)) <= 150,
+      );
+    if (outro) Object.assign(s, { situacao: 'substituido', outro: outro.id });
   }
-  // nota que não cita documento nenhum (nem empenho, nem ordem): vale o mesmo órgão e o mesmo valor, com a nota depois
-  // do pedido, quando só um pedido e só uma nota se encaixam
-  const semReferencia = (n) =>
-    !refsDaNota(n).size && !ordensDaNota(n).size && !/\d{3,}/.test(String(n.obs || '').replace(/\d{2}\/\d{2}\/\d{4}|\d{5}-?\d{3}/g, ''));
-  const mesmoValor = (pd, n) => Math.abs((Number(n.total) || 0) - (Number(pd.total) || 0)) < 0.005 && Number(pd.total) > 0;
-  const soltosPed = [...ativos].filter((pd) => !pedidosOut.get(pd.id).notas.length);
-  for (const pd of soltosPed) {
-    const cand = notasQueContam.filter(
-      (n) => !pedidoDaNota.has(n.numero) && semReferencia(n) && mesmoOrgao(pd, n) && dia(n.emissao) >= dia(pd.data) && mesmoValor(pd, n),
-    );
-    if (cand.length !== 1) continue;
-    const rivais = soltosPed.filter((o) => o !== pd && mesmoOrgao(o, cand[0]) && dia(cand[0].emissao) >= dia(o.data) && mesmoValor(o, cand[0]));
-    if (rivais.length) continue;
-    pedidoDaNota.set(cand[0].numero, pd.id);
-    pedidosOut.get(pd.id).notas.push(cand[0].numero);
-    pedidosOut.get(pd.id).pelaSoma = true;
-  }
+  const contam = ativos.filter((pd) => pedidosOut.get(pd.id).situacao !== 'substituido');
   const hojeTexto = dia(hoje.toISOString());
+  const notasPorNumero = new Map(notasQueContam.map((n) => [n.numero, n]));
   // até quando as notas foram lidas: depois disso, pedido sem nota não quer dizer pedido atrasado
   const notasAte = notasQueContam.reduce((m, n) => (dia(n.emissao) > m ? dia(n.emissao) : m), '');
-  for (const pd of ativos) {
+  for (const pd of contam) {
     const s = pedidosOut.get(pd.id);
     const prazo = dia(pd.prazo?.ate);
     // o prazo vale quando vem depois da data do documento e de quando ele chegou: uma AF emitida meses antes e mandada
     // agora (ou com o "prazo" igual à data de emissão) não nasce atrasada
     const vale = prazo && prazo > dia(pd.data) && prazo >= (dia(pd.email?.data) || dia(pd.data));
     const atrasou = vale && prazo < hojeTexto && (!notasAte || prazo <= notasAte);
-    s.situacao = s.notas.length ? 'faturado' : atrasou ? 'atrasado' : 'aberto';
-    s.prazo = vale ? prazo : '';
     // desde quando o pedido está com a AGIL (o e-mail; sem ele, a data do documento)
     const desde = dia(pd.email?.data) || dia(pd.data);
     const entre = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 864e5);
-    s.alemDasNotas = !s.notas.length && !!notasAte && ((!!desde && desde > notasAte) || (!!vale && prazo > notasAte));
+    // sem nota há meses: já foi entregue de outro jeito, cancelado ou trocado; é para conferir, não para correr
+    const antigo = !!desde && entre(desde, hojeTexto) > DIAS_PEDIDO_ANTIGO;
+    const maoDaEquipe = resolvidos?.get(pd.id);
+    if (s.notas.length) {
+      // o que ainda não saiu em nota: pelo valor e, para dizer quais itens, pelo preço de cada linha
+      const dasNotas = s.notas.map((k) => notasPorNumero.get(k));
+      const falta = (Number(pd.total) || 0) - somar(dasNotas, (n) => Number(n.total) || 0);
+      if (falta > Math.max(0.5, pd.total * 0.01)) {
+        const itensFaltando = restantePorPreco(pd, dasNotas)
+          .filter((l) => l.resta > 0.001)
+          .map(({ it, resta }) => ({ descricao: it.descricao, un: it.un, quantidade: resta, total: Math.round(resta * it.unitario * 100) / 100 }));
+        s.falta = Math.round(falta * 100) / 100;
+        // só diz quais itens quando a conta deles fecha com o valor que falta
+        if (Math.abs(somar(itensFaltando, (i) => i.total) - falta) <= Math.max(0.05, falta * 0.02)) s.itensFaltando = itensFaltando;
+      }
+    }
+    s.situacao =
+      s.falta && !maoDaEquipe ? 'parcial' : s.notas.length ? 'faturado' : maoDaEquipe ? 'resolvido' : antigo ? 'conferir' : atrasou ? 'atrasado' : 'aberto';
+    if (maoDaEquipe) s.resolvido = maoDaEquipe;
+    // parado há meses: vai para "a conferir", não para a lista do que entregar agora
+    s.antigo = antigo;
+    s.prazo = vale ? prazo : '';
+    s.alemDasNotas = (!s.notas.length || s.situacao === 'parcial') && !!notasAte && ((!!desde && desde > notasAte) || (!!vale && prazo > notasAte));
     s.dias = desde ? entre(desde, hojeTexto) : null;
     // dias sem nota que dá para afirmar: até a última nota lida
     s.diasSemNota = desde ? entre(desde, notasAte && notasAte < hojeTexto ? notasAte : hojeTexto) : null;
@@ -573,7 +850,8 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     return itens.get(chave);
   };
   const cobertoPorPedido = new Set();
-  for (const pd of ativos) {
+  // o que a equipe resolveu como cancelado (ou que não vai entregar) não conta como pedido da ata
+  for (const pd of contam.filter((x) => !['cancelado', 'nao-vai'].includes(pedidosOut.get(x.id).resolvido?.como))) {
     const s = pedidosOut.get(pd.id);
     (ligadosDoPedido.get(pd.id) || []).forEach((m, j) => {
       if (!m) return;
@@ -589,7 +867,7 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
         total: Number(it.total) || 0,
         situacao: s.situacao,
       });
-      if (s.situacao !== 'faturado') x.emAberto += quantidade;
+      if (s.situacao === 'aberto' || s.situacao === 'atrasado') x.emAberto += quantidade;
       cobertoPorPedido.add(`${pd.id}|${m.chave}`);
     });
   }
@@ -974,6 +1252,58 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
   return out;
 }
 
+/**
+ * O que o órgão escreveu sobre cada pedido depois de mandar (cobrança, notificação, divergência): os recados que vieram com
+ * o lote de pedidos e os alertas do monitor da mesma conversa de e-mail ou que citam o número do documento.
+ * @param {any[]} pedidos
+ * @param {any[]} alertas   { data, assunto, resumo, conversa, tipo, orgao, link }
+ * @param {any} central
+ * @returns {Map<string, { data: string, texto: string, link: string, depoisDaNota: boolean }[]>}  id do pedido → do mais novo para o mais velho
+ */
+export function recadosDosPedidos(pedidos, alertas = [], central = null, notas = []) {
+  const emissao = new Map((notas || []).map((n) => [n.numero, dia(n.emissao)]));
+  const out = new Map();
+  for (const pd of pedidos || []) {
+    if (pd.cancelado) continue;
+    const s = central?.pedidos.get(pd.id);
+    const ultimaNota =
+      (s?.notas || [])
+        .map((k) => emissao.get(k) || '')
+        .sort()
+        .at(-1) || '';
+    const numero = refChave(pd.documento?.numero);
+    const solto = numero ? '' : soDigitos(pd.documento?.numero).replace(/^0+/, '');
+    const cidade = cidadeChave(pd.cidade);
+    const chegou = dia(pd.email?.data) || dia(pd.data);
+    const daConversa = (a) => a.conversa && a.conversa === pd.email?.conversa;
+    const cita = (a) => {
+      const texto = `${a.assunto || ''} ${a.resumo || ''}`;
+      if (cidade && !sem(`${texto} ${a.orgao || ''} ${a.origem || ''}`).includes(cidade)) return false;
+      if (numero) return refsDoTexto(texto).has(numero);
+      return solto.length >= 5 && new RegExp(`(?<!\\d)0*${solto}(?!\\d)`).test(texto);
+    };
+    const lista = [
+      ...(pd.recados || []).map((r) => ({ data: r.data, texto: r.texto, link: r.conversa ? `https://mail.google.com/mail/u/0/#all/${r.conversa}` : '' })),
+      ...(alertas || [])
+        .filter((a) => a.tipo === 'orgao' && dia(a.data) > chegou && (daConversa(a) || cita(a)))
+        .map((a) => ({
+          data: a.data,
+          texto: a.resumo || a.assunto,
+          link: a.link || (a.conversa ? `https://mail.google.com/mail/u/0/#all/${a.conversa}` : ''),
+        })),
+    ]
+      .sort((a, b) => String(b.data).localeCompare(String(a.data)))
+      // o recado do lote e o alerta do monitor do mesmo dia são o mesmo e-mail
+      .filter((r, i, l) => l.findIndex((x) => dia(x.data) === dia(r.data)) === i);
+    if (lista.length)
+      out.set(
+        pd.id,
+        lista.map((r) => ({ ...r, depoisDaNota: !!ultimaNota && dia(r.data) > ultimaNota })),
+      );
+  }
+  return out;
+}
+
 /** Quanto tempo sem pedido já merece aviso numa ata valendo */
 export const DIAS_SEM_PEDIDO = 60;
 
@@ -1038,6 +1368,29 @@ export function avisosDaCentral(processos, central, notas = [], pedidos = []) {
       valor: n?.total,
     });
   }
+  const umAnoAtras = new Date(Date.parse(central.notasAte || new Date().toISOString()) - 365 * 864e5).toISOString().slice(0, 10);
+  for (const pd of pedidos || []) {
+    const s = central.pedidos.get(pd.id);
+    for (const k of s?.aMais || []) {
+      const n = porNumero.get(k);
+      if (!n || dia(n.emissao) < umAnoAtras) continue;
+      avisos.push({
+        nivel: 'medio',
+        tipo: 'nota-a-mais',
+        pedido: pd.id,
+        texto: `${pd.orgao}: a nota ${k} (${dataBr(n.emissao)}) cita a ${docDe(pd)}, que já está toda ${s.notas.length === 1 ? `na nota ${s.notas[0]}` : `nas notas ${s.notas.join(', ')}`}. Confira se a ${k} foi cancelada.`,
+        valor: n.total,
+      });
+    }
+  }
+  const antigos = (pedidos || []).filter((pd) => central.pedidos.get(pd.id)?.situacao === 'conferir');
+  if (antigos.length)
+    avisos.push({
+      nivel: 'medio',
+      tipo: 'antigos',
+      texto: `${antigos.length} ${antigos.length === 1 ? 'pedido antigo sem nota' : 'pedidos antigos sem nota'} (mais de ${DIAS_PEDIDO_ANTIGO / 30} meses): confira se foi entregue, cancelado ou trocado por outro`,
+      valor: somar(antigos, (pd) => pd.total),
+    });
   for (const pd of pedidos || []) {
     const s = central.pedidos.get(pd.id);
     if (s?.situacao !== 'aberto') continue;

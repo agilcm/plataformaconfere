@@ -135,3 +135,41 @@ test('número sem WhatsApp: vale para a equipe, tira o envio que não saiu e dá
     delete globalThis.window;
   }
 });
+
+test('pedido resolvido à mão: fica na lista da equipe, fora dos editais e do funil, e dá para desfazer', async () => {
+  const guardado = new Map();
+  globalThis.localStorage = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => guardado.set(k, String(v)), removeItem: (k) => guardado.delete(k) };
+  globalThis.window = { dispatchEvent: () => true };
+  try {
+    const m = await import('../src/lib/meusEditais.ts?pedidos');
+    const { pedidosResolvidos } = await import('../src/lib/privado/pedidosResolvidos.js');
+    const { retornosDoFunil } = await import('../src/lib/funilAviso.js');
+    const { participacoes } = await import('../src/lib/privado/participacoes.js');
+    const lista = () => JSON.parse(guardado.get('agilcm:meus-editais') || '{}');
+    const pd = { id: 'abc123', documento: { tipo: 'OF', numero: '43001' }, orgao: 'Prefeitura Municipal de Vila Inventada', total: 6.8, itens: [{ descricao: 'CLIPS' }] };
+    m.resolverPedido(pd, 'nao-vai');
+    assert.deepEqual([...pedidosResolvidos(lista())].map(([id, r]) => [id, r.como]), [['abc123', 'nao-vai']]);
+    assert.doesNotMatch(JSON.stringify(lista()), /CLIPS|6\.8/, 'nem item nem valor vão para a planilha da equipe');
+    assert.deepEqual([retornosDoFunil(lista(), '2026-12-28').noFunil.size, participacoes(lista()).length], [0, 0]);
+    // a cópia de segurança leva a marca; desfazer vai para a equipe como remoção
+    const copia = m.exportarMeusEditais();
+    m.resolverPedido(pd, '');
+    assert.equal(pedidosResolvidos(lista()).size, 0);
+    assert.ok(JSON.parse(guardado.get('agilcm:meus-editais:removidos'))['funil:pedido:abc123']);
+    const v = JSON.parse(copia);
+    v.editais['funil:pedido:abc123'].atualizadoEm = '2999-01-01T00:00:00.000Z';
+    m.importarMeusEditais(JSON.stringify(v));
+    assert.equal(pedidosResolvidos(lista()).size, 1);
+
+    // a data da disputa corrigida na tela A concorrer
+    m.guardarParticipacao({ id: 'planilha:x|pregão|1/2027', provisorio: 'planilha:x|pregão|1/2027', titulo: 'Pregão 1/2027', orgao: 'X', propostasAte: null });
+    m.corrigirMeuEdital('planilha:x|pregão|1/2027', { propostasAte: '2027-01-20T09:00' });
+    assert.equal(lista()['planilha:x|pregão|1/2027'].edital.propostasAte, '2027-01-20T09:00');
+    // criar a planilha de novo, ainda sem data, não apaga a que já estava
+    m.guardarParticipacao({ id: 'planilha:x|pregão|1/2027', provisorio: 'planilha:x|pregão|1/2027', titulo: 'Pregão 1/2027', orgao: 'X', propostasAte: null, planilha: 'https://p' });
+    assert.deepEqual([lista()['planilha:x|pregão|1/2027'].edital.propostasAte, lista()['planilha:x|pregão|1/2027'].edital.planilha], ['2027-01-20T09:00', 'https://p']);
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.window;
+  }
+});

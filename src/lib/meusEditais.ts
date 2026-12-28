@@ -2,6 +2,7 @@
 // Ficam neste navegador (localStorage) e, com a planilha da equipe conectada, iguais para todos.
 import { useSyncExternalStore } from 'react';
 import { MEUS_EDITAIS_URL } from '../data/privadoConfig.ts';
+import { PREFIXO_PEDIDO, pedidosResolvidos } from './privado/pedidosResolvidos.js';
 
 export const ETAPAS = [
   { id: 'interesse', nome: 'Interesse', cor: 'bg-slate-100 text-slate-700' },
@@ -53,7 +54,7 @@ export interface MeuEdital {
     // do funil: o número do WhatsApp em que a mensagem foi aberta (ou "e-mail")
     para?: string;
   };
-  etapa: Etapa | EtapaFunil | 'semwhats';
+  etapa: Etapa | EtapaFunil | 'semwhats' | 'pedido';
   nota: string;
   por?: string; // quem salvou (nome digitado ao conectar à planilha da equipe)
   salvoEm: string;
@@ -118,9 +119,17 @@ function assinar(aviso: () => void) {
 }
 
 const VAZIO: Record<string, MeuEdital> = {};
-// a lista separada em editais, funil e números sem WhatsApp (refeita só quando a lista muda)
+// a lista separada em editais, funil, números sem WhatsApp e pedidos resolvidos (refeita só quando a lista muda)
 type Lista = Record<string, MeuEdital>;
-let separada: { base: Lista | null; editais: Lista; funil: Lista; semWhats: Lista } = { base: null, editais: VAZIO, funil: VAZIO, semWhats: VAZIO };
+export type PedidoResolvido = { como: string; por: string; em: string };
+const NENHUM: Map<string, PedidoResolvido> = new Map();
+let separada: { base: Lista | null; editais: Lista; funil: Lista; semWhats: Lista; resolvidos: Map<string, PedidoResolvido> } = {
+  base: null,
+  editais: VAZIO,
+  funil: VAZIO,
+  semWhats: VAZIO,
+  resolvidos: NENHUM,
+};
 function separar() {
   const base = ler();
   if (separada.base !== base) {
@@ -128,10 +137,11 @@ function separar() {
     const funil: Lista = {};
     const semWhats: Lista = {};
     for (const [id, m] of Object.entries(base)) {
+      if (id.startsWith(PREFIXO_PEDIDO)) continue;
       if (id.startsWith(PREFIXO_SEM_WHATS)) semWhats[id.slice(PREFIXO_SEM_WHATS.length)] = m;
       else (id.startsWith(PREFIXO_FUNIL) ? funil : editais)[id] = m;
     }
-    separada = { base, editais, funil, semWhats };
+    separada = { base, editais, funil, semWhats, resolvidos: pedidosResolvidos(base) as Map<string, PedidoResolvido> };
   }
   return separada;
 }
@@ -159,6 +169,46 @@ export function useSemWhats(): Record<string, MeuEdital> {
     () => separar().semWhats,
     () => VAZIO,
   );
+}
+
+/** Os pedidos (empenho, AF, OF) que a equipe resolveu à mão: id do pedido → como, quem e quando */
+export function usePedidosResolvidos(): Map<string, PedidoResolvido> {
+  return useSyncExternalStore(
+    assinar,
+    () => separar().resolvidos,
+    () => NENHUM,
+  );
+}
+
+/**
+ * Resolve um pedido à mão (entregue e com nota, cancelado pelo órgão, não vai entregar) ou, com '', devolve à lista. Para a
+ * planilha da equipe vai só o número do documento e o órgão.
+ */
+export function resolverPedido(pd: { id: string; documento: { tipo: string; numero: string }; orgao: string; cidade?: string }, como: string) {
+  const id = PREFIXO_PEDIDO + pd.id;
+  if (!como) return removerMeuEdital(id);
+  const removidos = lerRemovidos();
+  delete removidos[id];
+  const agora = new Date().toISOString();
+  const nova: MeuEdital = {
+    edital: {
+      id,
+      titulo: `${pd.documento.tipo} ${pd.documento.numero}`,
+      objeto: 'Pedido resolvido à mão',
+      orgao: pd.orgao,
+      municipio: pd.cidade || '',
+      modalidade: 'Pedido',
+      valor: null,
+      propostasAte: null,
+      link: '',
+    },
+    etapa: 'pedido',
+    nota: como,
+    por: equipe()?.nome || '',
+    salvoEm: agora,
+    atualizadoEm: agora,
+  };
+  gravar({ ...ler(), [id]: nova }, removidos);
 }
 
 /**
@@ -314,6 +364,13 @@ export function atualizarMeuEdital(id: string, p: Partial<Pick<MeuEdital, 'etapa
   gravar({ ...atual, [id]: { ...atual[id], ...p, atualizadoEm: new Date().toISOString() } });
 }
 
+/** Corrige a data da disputa, o link ou outro dado de uma licitação da lista (aba A concorrer) */
+export function corrigirMeuEdital(id: string, dados: Partial<MeuEdital['edital']>) {
+  const atual = ler();
+  if (!atual[id]) return;
+  gravar({ ...atual, [id]: { ...atual[id], edital: { ...atual[id].edital, ...dados, id }, atualizadoEm: new Date().toISOString() } });
+}
+
 export function removerMeuEdital(id: string) {
   const atual = { ...ler() };
   const m = atual[id];
@@ -334,7 +391,8 @@ export function importarMeusEditais(texto: string): number {
   const atual = { ...ler() };
   let n = 0;
   for (const [id, m] of Object.entries(vindos)) {
-    if (!m?.edital?.id || !(id.startsWith(PREFIXO_SEM_WHATS) || [...ETAPAS, ...ETAPAS_FUNIL].some((e) => e.id === m.etapa))) continue;
+    if (!m?.edital?.id || !(id.startsWith(PREFIXO_SEM_WHATS) || id.startsWith(PREFIXO_PEDIDO) || [...ETAPAS, ...ETAPAS_FUNIL].some((e) => e.id === m.etapa)))
+      continue;
     if (!atual[id] || (m.atualizadoEm || '') > (atual[id].atualizadoEm || '')) {
       atual[id] = m;
       n++;

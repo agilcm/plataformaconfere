@@ -17,6 +17,7 @@ import { diaUtil } from '../src/lib/docpref.js';
 import { daVespera, deHoje, montarAgenda } from '../src/lib/privado/agenda.js';
 import { montarCentral } from '../src/lib/privado/central.js';
 import { participacoes } from '../src/lib/privado/participacoes.js';
+import { pedidosResolvidos } from '../src/lib/privado/pedidosResolvidos.js';
 import { montarDisputas } from '../src/lib/privado/portal.js';
 import { meusEditais } from './meus-editais.mjs';
 import { esc, telegram } from './telegram.mjs';
@@ -120,10 +121,10 @@ async function main() {
   const leitura = JSON.parse(new TextDecoder().decode(await baixar('privado/leitura.json')));
   const processos = leitura.resultado?.processos || [];
   const [notas, pedidos, controle, alertas] = await Promise.all(['notas', 'pedidos', 'controle', 'alertas'].map((n) => lista(n, chave)));
-  const central = montarCentral(processos, notas?.notas || [], pedidos?.pedidos || [], agora, controle);
-  const disputas = montarDisputas(alertas?.alertas || [], processos, agora);
   // sem a planilha da equipe, o resto da agenda sai assim mesmo
   const editais = await meusEditais().catch((e) => console.log(`::warning::Avisos: ${e.message}`));
+  const central = montarCentral(processos, notas?.notas || [], pedidos?.pedidos || [], agora, controle, pedidosResolvidos(editais));
+  const disputas = montarDisputas(alertas?.alertas || [], processos, agora);
   const vaiEntrar = participacoes(editais);
   const agenda = montarAgenda({ disputas, pedidos: pedidos?.pedidos || [], central, processos, participacoes: vaiEntrar }, agora);
   const vespera = [...deHoje(agenda, hoje, agora), ...daVespera(agenda, hoje, (d) => !diaUtil(d) && new Date(`${d}T12:00:00Z`).getUTCDay() % 6 !== 0)];

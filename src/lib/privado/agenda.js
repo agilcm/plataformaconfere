@@ -15,7 +15,7 @@ const quando = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) ? `${s}T12:00
 const diaBrasilia = (d) => new Date(new Date(d).getTime() - 3 * 3600e3).toISOString().slice(0, 10);
 const moeda = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 /** A disputa que o portal avisou é a desta licitação? Pelo ID do portal; sem ele, pelo órgão e o número do processo ou do pregão. */
-function mesmaDisputa(d, e) {
+export function mesmaDisputa(d, e) {
   if (d.idPortal && e.idPortal) return d.idPortal === e.idPortal;
   const pregao = String(e.titulo || '').match(/\d+\/\d{4}/)?.[0];
   const igual = (a, b) => !!a && !!b && mesmoValor('processo', a, b);

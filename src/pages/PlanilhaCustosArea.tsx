@@ -63,29 +63,34 @@ const comPesquisas = (lista: Linha[], indice: any[]): Linha[] =>
     return { ...it, base: r.usar, igual: r.igual, parecidas: r.parecidas };
   });
 
-/** A disputa vai para a agenda? Credenciamento não tem dia de disputa; data que já passou não é "próxima". */
-function situacaoNaAgenda(dados: Trabalho['dados']): 'entra' | 'falta' | 'passou' | '' {
-  if (semDisputa(dados.modalidade)) return '';
+/** O que a licitação da planilha tem de data. A que já passou não é "a concorrer"; credenciamento não tem dia de disputa. */
+function situacaoDaData(dados: Trabalho['dados']): 'tem' | 'falta' | 'passou' | 'sem-disputa' {
+  if (semDisputa(dados.modalidade)) return 'sem-disputa';
   if (!/^20\d{2}-/.test(dados.data)) return 'falta';
-  return dados.data < new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10) ? 'passou' : 'entra';
+  return dados.data < new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10) ? 'passou' : 'tem';
 }
-/** O que aconteceu com a agenda, para a pessoa saber */
-function NaAgenda({ dados }: { dados: Trabalho['dados'] }) {
-  const situacao = situacaoNaAgenda(dados);
+/** Para onde a licitação foi, para a pessoa saber */
+function NaLista({ dados }: { dados: Trabalho['dados'] }) {
+  const situacao = situacaoDaData(dados);
   const dia = `${dataBR(dados.data)}${dados.hora ? ` às ${dados.hora}` : ''}`;
-  if (situacao === 'entra')
+  if (situacao === 'passou') return <>A disputa foi em {dia}: por já ter passado, não entrou em A concorrer.</>;
+  const lista = (
+    <a href={`${ROUTES.privado}#a-concorrer`} className="font-bold underline">
+      A concorrer
+    </a>
+  );
+  if (situacao === 'tem')
     return (
       <>
-        A disputa de <strong>{dia}</strong> está na{' '}
+        Esta licitação já está em {lista} e na{' '}
         <a href={`${ROUTES.privado}#agenda`} className="font-bold underline">
           Agenda
         </a>
-        . Nos dias úteis, o Telegram avisa de manhã, na véspera e no dia.
+        : disputa em <strong>{dia}</strong>. Nos dias úteis, o Telegram avisa de manhã, na véspera e no dia.
       </>
     );
-  if (situacao === 'falta') return <>Falta a data da disputa: preencha no passo 2 e ela entra na Agenda sozinha.</>;
-  if (situacao === 'passou') return <>A disputa foi em {dia}: por já ter passado, não entrou na Agenda.</>;
-  return null;
+  if (situacao === 'falta') return <>Esta licitação já está em {lista}. Falta a data da disputa: preencha no passo 2 (ou lá) e ela entra na Agenda sozinha.</>;
+  return <>Este credenciamento já está em {lista}, com o link da planilha.</>;
 }
 
 /** Trabalho guardado na aba (volta quando a pessoa abre outra área e retorna). */
@@ -117,7 +122,7 @@ export default function PlanilhaCustosArea() {
   agora.current = { pesquisas, temPesquisas };
   const [aviso, setAviso] = useState('');
   const [filtro, setFiltro] = useState<Filtro>('todos');
-  /** baixou em Excel este pregão: mostra o que foi para a agenda */
+  /** baixou em Excel este pregão: mostra para onde a licitação foi */
   const [excel, setExcel] = useState(false);
 
   const nomeSugerido = nomePlanilha(dados);
@@ -170,11 +175,11 @@ export default function PlanilhaCustosArea() {
     return () => window.removeEventListener('beforeunload', avisar);
   }, [itens.length, criado]);
 
-  // a disputa entra na agenda (Licitações Ágil e Telegram) quando a planilha é criada. Preencheu ou mudou a data depois, ou o
-  // PNCP achou a licitação: a agenda acompanha. `criado.agenda` diz o que já foi para lá, para não repetir ao voltar à tela.
+  // a licitação entra em A concorrer (e, com data, na Agenda e no Telegram) quando a planilha é criada. Preencheu ou mudou a data
+  // depois, ou o PNCP achou a licitação: a lista acompanha. `criado.agenda` diz o que já foi para lá, para não repetir ao voltar.
   useEquipeDoLogin();
-  const naAgenda = situacaoNaAgenda(dados);
-  const paraAgenda = criado && naAgenda === 'entra' ? editalDaPlanilha(trab, criado.link) : null;
+  const aConcorrer = situacaoDaData(dados) !== 'passou';
+  const paraAgenda = criado && aConcorrer ? editalDaPlanilha(trab, criado.link) : null;
   const marca = paraAgenda ? [paraAgenda.id, paraAgenda.propostasAte, paraAgenda.planilha].join('|') : '';
   useEffect(() => {
     if (!marca || marca === criado?.agenda) return;
@@ -354,7 +359,7 @@ export default function PlanilhaCustosArea() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    if (naAgenda === 'entra') guardarParticipacao(editalDaPlanilha({ ...trab, itens: lista }));
+    if (aConcorrer) guardarParticipacao(editalDaPlanilha({ ...trab, itens: lista }));
     setExcel(true);
   };
 
@@ -700,10 +705,10 @@ export default function PlanilhaCustosArea() {
                   Baixar em Excel
                 </button>
               </div>
-              {excel && situacaoNaAgenda(dados) && (
+              {excel && (
                 <p role="status" className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-[15px]">
                   <Icon name="calendar" className="inline w-5 h-5 -mt-0.5 mr-1" />
-                  <NaAgenda dados={dados} />
+                  <NaLista dados={dados} />
                 </p>
               )}
               <p className="mt-2 text-sm text-slate-600">
@@ -717,12 +722,10 @@ export default function PlanilhaCustosArea() {
                 <Icon name="check" className="inline w-5 h-5 -mt-0.5 mr-1" />
                 Planilha criada: {criado.nome}
               </p>
-              {situacaoNaAgenda(dados) && (
-                <p className="mt-1 text-[15px]">
-                  <Icon name="calendar" className="inline w-5 h-5 -mt-0.5 mr-1" />
-                  <NaAgenda dados={dados} />
-                </p>
-              )}
+              <p className="mt-1 text-[15px]">
+                <Icon name="calendar" className="inline w-5 h-5 -mt-0.5 mr-1" />
+                <NaLista dados={dados} />
+              </p>
               <ol className="mt-3 space-y-2 text-[15px] list-decimal pl-5">
                 <li>
                   <a href={criado.link} target="_blank" rel="noopener noreferrer" className="font-bold underline">
@@ -996,14 +999,18 @@ function Duvidas() {
       </>,
     ],
     [
-      'A disputa vai para a agenda?',
+      'Onde fica a licitação depois que eu crio a planilha?',
       <>
-        Vai sozinha, quando você cria a planilha: com a data, o link da planilha e o do portal, em{' '}
+        Ela entra sozinha em{' '}
+        <a href={`${ROUTES.privado}#a-concorrer`} className="font-bold underline">
+          Licitações Ágil › A concorrer
+        </a>
+        , com o link da planilha e o do portal, e, se já tem a data da disputa, também na{' '}
         <a href={`${ROUTES.privado}#agenda`} className="font-bold underline">
-          Licitações Ágil › Agenda
+          Agenda
         </a>
         . Nos dias úteis, o Telegram avisa de manhã, na véspera e no dia. Se a licitação está no PNCP, o site também acompanha por lá, algumas vezes por dia:
-        nova data, suspensão, documento novo e resultado. Desistiu? Mude a etapa na própria agenda. O chat do pregoeiro só aparece no portal.
+        nova data, suspensão, documento novo e resultado. Depois da disputa, diga lá se ganhou ou não. O chat do pregoeiro só aparece no portal.
       </>,
     ],
     [

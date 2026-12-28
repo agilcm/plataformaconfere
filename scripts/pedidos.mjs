@@ -5,6 +5,7 @@
 //   node scripts/pedidos.mjs ler <pasta> <manifesto.json> [lote.json]
 //       manifesto: [{ "arquivo": "x.pdf", "mensagem": "<id do e-mail>", "conversa": "<id da conversa>",
 //                     "data": "2026-12-21T17:36:28Z", "assunto": "...", "corpo": "texto do e-mail", "cancelado": false }]
+//       quando o PDF não diz o órgão (o cabeçalho é uma imagem), o manifesto pode levar "orgao", "cnpj" e "cidade"
 //       grava o lote (JSON, fica só na máquina de quem roda) e mostra o que leu
 //   node scripts/pedidos.mjs selar <lote.json> [equipe.json|URL]
 //       sela o lote com a chave pública da equipe (a do site, se não disser outra) e anota os e-mails lidos em dados/privado/pedidos-lidos.json
@@ -31,7 +32,8 @@ export const marcaDoEmail = (id) => createHash('sha256').update(`agilcm-pedido:$
  * o mesmo id e, nos lotes, o mais novo vale. Sem número, vale o e-mail e o arquivo.
  */
 export function idDoPedido(p, mensagem, arquivo, k) {
-  const chave = p.documento?.numero ? `${String(p.cnpj).replace(/\D/g, '')}|${p.documento.tipo}|${p.documento.numero}` : `${mensagem}#${arquivo}#${k}`;
+  const parte = p.documento?.parte > 1 ? `|${p.documento.parte}` : '';
+  const chave = p.documento?.numero ? `${String(p.cnpj).replace(/\D/g, '')}|${p.documento.tipo}|${p.documento.numero}${parte}` : `${mensagem}#${arquivo}#${k}`;
   return createHash('sha256').update(chave).digest('hex').slice(0, 16);
 }
 
@@ -41,6 +43,31 @@ export function lidos() {
   } catch {
     return { versao: 1, sobre: 'E-mails de pedido já lidos (SHA-256 do id; nada do conteúdo).', lidosAte: '', emails: [] };
   }
+}
+
+const TITULO_DE_PEDIDO =
+  /(Solicita[çc][ãa]o\s+de\s+(?:Empenho|Fornecimento)|Autoriza[çc][ãa]o\s+de\s+(?:Fornecimento|Empenho)|ORDEM\s+DE\s+(?:COMPRA|FORNECIMENTO|SERVI[ÇC]O)|REQUISI[ÇC][ÃA]O|Nota\s+(?:de\s+)?Empenho)/i;
+/**
+ * Os documentos de um PDF: um arquivo pode juntar vários pedidos (Rodeiro manda várias OFs num só), um pedido pode ter
+ * várias páginas (com o cabeçalho repetido) e a mesma folha pode vir duas vezes (as vias). As páginas de um pedido
+ * saem juntas, separadas por \f.
+ */
+export function documentosDoPdf(texto, corpo = '') {
+  const docs = [];
+  const folha = (p) => p.replace(/\d{2}:\d{2}(?::\d{2})?|\s+/g, '');
+  for (const p of texto.split('\f').filter((x) => x.trim())) {
+    const lido = lerPedido(p, { extra: corpo || '' });
+    const id = lido?.documento.numero ? idDoPedido(lido) : '';
+    const antes = docs.at(-1);
+    const doMesmo = antes && (!TITULO_DE_PEDIDO.test(p.slice(0, 1500)) || !lido?.itens.length || (id && id === antes.id));
+    if (!doMesmo) docs.push({ id, texto: p, folhas: new Set([folha(p)]) });
+    else if (!antes.folhas.has(folha(p))) {
+      antes.texto += `\f${p}`;
+      antes.folhas.add(folha(p));
+      antes.id ||= id;
+    }
+  }
+  return docs.map((d) => d.texto);
 }
 
 /** Lê os PDFs do manifesto e devolve o lote */
@@ -56,29 +83,14 @@ export function lerLote(pasta, manifesto) {
       naoPedidos.push({ arquivo: m.arquivo, motivo: 'PDF ilegível' });
       continue;
     }
-    // um PDF pode juntar várias páginas, uma por pedido (Rodeiro manda várias OFs num arquivo)
-    const paginas = texto.split('\f').filter((p) => p.trim());
-    const grupos = [];
-    for (const p of paginas) {
-      const ehNovo =
-        /(Solicita[çc][ãa]o\s+de\s+Empenho|Autoriza[çc][ãa]o\s+de\s+Fornecimento|ORDEM\s+DE\s+(COMPRA|FORNECIMENTO|SERVI[ÇC]O)|REQUISI[ÇC][ÃA]O)/i.test(
-          p.slice(0, 1500),
-        );
-      if (ehNovo || !grupos.length) grupos.push(p);
-      else grupos[grupos.length - 1] += `\n${p}`;
-    }
-    // página sem itens (o cabeçalho se repete na página 2) é continuação do documento anterior
-    const docs = [];
-    for (const g of grupos) {
-      const p = lerPedido(g, { extra: m.corpo || '' });
-      if (docs.length && (!p || !p.itens.length)) docs[docs.length - 1] += `\n${g}`;
-      else docs.push(g);
-    }
+    const docs = documentosDoPdf(texto, m.corpo);
     let achou = 0;
     docs.forEach((g, k) => {
       const p = lerPedido(g, { extra: m.corpo || '' });
       if (!p) return;
       achou++;
+      // o cabeçalho com o nome do órgão é uma imagem: vale o que o manifesto disser
+      if (!p.cnpj && m.cnpj) Object.assign(p, { cnpj: m.cnpj, orgao: m.orgao || p.orgao, cidade: m.cidade || p.cidade });
       const id = idDoPedido(p, m.mensagem, m.arquivo, k);
       const novo = {
         id,

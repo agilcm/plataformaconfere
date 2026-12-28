@@ -28,8 +28,8 @@ const dias = (de, ate) => Math.round((Date.parse(ate) - Date.parse(de)) / 86400e
 export function retornosDoFunil(registros, hoje) {
   const out = { hoje: [], atrasados: [], noFunil: new Set() };
   for (const [id, r] of Object.entries(registros || {})) {
-    // "funil:semwhats:<número>" é a marca de um número sem WhatsApp, não uma empresa
-    if (!id.startsWith(PREFIXO) || r?.removido || r?.etapa === 'semwhats') continue;
+    // "funil:semwhats:<número>" (número sem WhatsApp) e "funil:pedido:<id>" (pedido resolvido) não são empresas
+    if (!id.startsWith(PREFIXO) || r?.removido || r?.etapa === 'semwhats' || r?.etapa === 'pedido') continue;
     out.noFunil.add(id.slice(PREFIXO.length));
     const quando = String(r.edital?.propostasAte || '').slice(0, 10);
     if (!ETAPAS[r.etapa] || !quando || quando > hoje) continue;
