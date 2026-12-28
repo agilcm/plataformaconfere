@@ -54,6 +54,7 @@ test('mensagens: com o edital aberto e com o link do diagnóstico', () => {
     propostasAte: '2026-11-25T09:00:00',
   });
   assert.match(m, /licitação de Consórcio Intermunicipal de Saúde de Lavras \(propostas até 25\/11\/2026\): aquisição de material de limpeza\. /);
+  assert.match(m, /^Olá! Sou da Ágil CM, de Astolfo Dutra e Cataguases\. Está aberta/);
   assert.match(m, /BETA LIMPEZA LTDA já disputou/);
   assert.doesNotMatch(mensagemEdital(QUENTE, { orgao: 'Prefeitura de Ubá', municipio: 'Ubá', objeto: 'X' }), / de Ubá \(/, 'o órgão já diz a cidade');
   assert.equal(

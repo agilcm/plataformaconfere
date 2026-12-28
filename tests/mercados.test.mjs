@@ -271,7 +271,8 @@ test('tela dos mercados: cidade do IBGE, telefone, filtros, ordem, rede e mensag
   const msg = m.mensagemMercado(lista[2]);
   assert.match(msg, /o MERCEARIA B LTDA \(Ubá\)/);
   assert.match(msg, /Lucro Presumido e do Lucro Real/);
-  assert.ok(!/Astolfo|\(\d{2}\)|@/.test(msg), 'sem cidade da Ágil, telefone ou e-mail');
+  assert.match(msg, /^Olá! Tudo bem\? Aqui é da Ágil CM, de Astolfo Dutra e Cataguases, consultoria/);
+  assert.ok(!/\(\d{2}\)|@/.test(msg), 'sem telefone ou e-mail');
   const linhas = m.linhasMercados([lista[0]], { mercados: lista, cnae: {}, natureza: {} }, { 11111111000101: '2026-12-26' });
   assert.deepEqual(linhas[0].slice(0, 5), ['SUPER A', 'A LTDA', '11.111.111/0001-01', 'Matriz', 'Supermercado']);
   assert.equal(linhas[0][16], 2, 'lojas da empresa na lista');
@@ -333,7 +334,8 @@ test('tela das empresas com mais de 50 funcionários: setor, faixa, ordem, mensa
   );
   const msg = m.mensagemGrande(lista[1]);
   assert.match(msg, /para HOSPITAL B \(Muriaé\)/);
-  assert.ok(!/Astolfo|\(\d{2}\)|@/.test(msg));
+  assert.match(msg, /^Olá! Tudo bem\? Aqui é da Ágil CM, de Astolfo Dutra e Cataguases, consultoria contábil e tributária\./);
+  assert.ok(!/\(\d{2}\)|@/.test(msg));
   const linhas = m.linhasGrandes([lista[2]], { cnae: { 4781400: 'Comércio varejista de artigos do vestuário' }, natureza: {} });
   assert.deepEqual(linhas[0].slice(0, 6), ['LOJA C', 'C LTDA', '33.333.333/0001-01', 120, 'Comércio', 'Comércio varejista de artigos do vestuário']);
   assert.equal(linhas[0][18], 'Simples Nacional');

@@ -4,6 +4,7 @@
 // O que está aqui vale na publicação seguinte, com a lista que já está guardada.
 // Reexporta as regras, para a página e os testes importarem tudo daqui.
 
+import { DE_ONDE } from '../data/agilOnde.js';
 import { chaveMunicipio } from '../data/zonaDaMata.js';
 import { telefonesDe } from './contatoCnpj.js';
 import {
@@ -110,8 +111,11 @@ export function filtrarProblematicos(dados, f, indice) {
 
 // ---------------------------------------------------------------- mensagem e envio pelo WhatsApp
 
-/** Empresário individual ou MEI antigo: a razão social é o nome da pessoa, com o CPF no fim */
-const ehPessoa = (r) => !(r.socios || []).length && /\d{11}\s*$/.test(String(r.razao || ''));
+/**
+ * Empresário individual ou MEI: a razão social é o nome da pessoa, com o CPF no fim (os antigos) ou com o começo do CNPJ na
+ * frente (os novos: "11.222.333 FULANA DE TAL")
+ */
+const ehPessoa = (r) => !(r.socios || []).length && /\d{11}\s*$|^\d{2}\.\d{3}\.\d{3}\s+\p{L}/u.test(String(r.razao || ''));
 
 /** Primeiro nome de quem deve receber: o primeiro sócio pessoa física ou o titular do MEI; vazio se não houver */
 export function primeiroNome(r) {
@@ -122,22 +126,47 @@ export function primeiroNome(r) {
   return n && n.length > 1 && !/\d/.test(n) ? n[0].toUpperCase() + n.slice(1).toLowerCase() : '';
 }
 
+/** Último dia para pedir a volta ao MEI em 2027 (depois dele, só no janeiro seguinte) */
+const PRAZO_VOLTA_MEI = '2027-01-29';
+
 /**
- * Mensagem do WhatsApp (com *negrito* e _itálico_ do WhatsApp), conforme o caso mais grave. Termina pedindo para
- * desconsiderar se o número não for da pessoa ou da empresa.
+ * O que o governo está dando ao MEI (Lei Complementar 238/2026), para as mensagens que dizem que a empresa saiu do MEI.
+ * Conferido em 28/12/2026 na Receita, na PGFN e no Portal do Simples: o INSS do DAS-MEI vencido até 13/10/2026 é perdoado
+ * sem pedido, também para quem já saiu (ICMS e ISS não entram); o limite vai a R$ 110 mil em 2027; e a volta ao MEI é
+ * pedida em janeiro. "Automaticamente" fica no texto de propósito: ninguém precisa pagar para ter o perdão.
+ * @param {boolean} voltou  já voltou ao MEI: tem de pagar o DAS em dia por seis meses para não perder o perdão
+ * @param {string} dia  AAAA-MM-DD
+ */
+function beneficiosMei(voltou, dia) {
+  const depois = voltou
+    ? dia <= '2027-07-20'
+      ? ' Para não perder o perdão, é preciso pagar o DAS em dia de janeiro a junho de 2027.'
+      : ''
+    : ` Quem cumpre as regras pode pedir a volta ao MEI ${dia <= PRAZO_VOLTA_MEI ? `até ${dataBr(PRAZO_VOLTA_MEI)}` : 'em janeiro'}.`;
+  return `*O governo está dando benefícios para o MEI:* uma lei nova (LC 238/2026) perdoa automaticamente as dívidas de INSS do MEI vencidas até 13/10/2026${
+    voltou ? '' : ', inclusive de quem já saiu'
+  }, e o limite de faturamento sobe de R$ 81 mil para R$ 110 mil por ano em 2027.${depois}`;
+}
+
+/**
+ * Mensagem do WhatsApp (com *negrito* e _itálico_ do WhatsApp), conforme o caso mais grave. Quando diz que a empresa saiu
+ * do MEI, conta também os benefícios que o governo está dando ao MEI. Termina pedindo para desconsiderar se o número não
+ * for da pessoa ou da empresa.
  * @param {any} r  o estabelecimento
- * @param {{ remetente?: string }} [o]  remetente: quem envia ("Allan"), para a apresentação
+ * @param {{ remetente?: string, dia?: string }} [o]  remetente: quem envia ("Allan"), para a apresentação; dia: hoje (AAAA-MM-DD)
  */
 export function mensagemProblematico(r, o = {}) {
+  const agora = o.dia || hoje();
   const nome = primeiroNome(r);
-  const empresa = semCpf(r.razao);
+  const pessoa = ehPessoa(r);
+  const empresa = pessoa ? nomeTitular(r.razao) : semCpf(r.razao);
   const cnpj = r.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
   const s = r.simples || {};
   const inapta = r.casos.find((c) => c.tipo === 'inapta');
   const simples = r.casos.find((c) => c.tipo === 'simples');
   const mei = r.casos.find((c) => c.tipo === 'mei');
   const quando = (c) => dataBr(efeitoCaso(c));
-  const futuro = (c) => efeitoCaso(c) > hoje();
+  const futuro = (c) => efeitoCaso(c) > agora;
   // já voltou ao Simples ou ao MEI depois da saída (vale o cadastro de hoje, mesmo numa lista gerada antes desta regra)
   const voltouSimples = Boolean(simples && s.opcao === 'S' && s.dataOpcao && s.dataOpcao > simples.data);
   const voltouMei = Boolean(mei && s.mei === 'S' && s.dataOpcaoMei && s.dataOpcaoMei > mei.data);
@@ -172,7 +201,6 @@ export function mensagemProblematico(r, o = {}) {
   }
   const fato = partes.length > 1 ? `${partes.slice(0, -1).join(', ')} e ${partes[partes.length - 1]}` : partes[0] || '';
 
-  const pessoa = ehPessoa(r);
   // a quem a dívida pode chegar: no MEI e no empresário individual a empresa é a própria pessoa (cai direto no CPF);
   // na sociedade, pode chegar ao CPF dos sócios e do administrador
   const cpf = nome ? '*seu CPF*' : pessoa ? '*CPF do titular*' : '*CPF dos sócios*';
@@ -184,6 +212,8 @@ export function mensagemProblematico(r, o = {}) {
         crescimento ? (pessoa ? `, e ela cai direto no ${cpf}` : `, e ela pode acabar no ${cpf}`) : ''
       }.`
     : '';
+  // com sócio, a empresa não pode ser MEI de novo: a volta oferecida é só ao Simples
+  const podeMei = foraMei && !(r.socios || []).length;
   let risco = '';
   if (problema)
     risco = `${regimeMei ? 'Além disso, a pendência pode gerar' : 'Isso pode gerar multa,'} bloqueio de notas fiscais e impedir empréstimos e vendas para órgãos públicos. E o problema não fica só na empresa: ${
@@ -195,22 +225,31 @@ export function mensagemProblematico(r, o = {}) {
     risco = `Que bom que isso já foi resolvido. Para não acontecer de novo, é importante manter as declarações e os impostos em dia: uma nova exclusão traz mais imposto e multas, e as dívidas da empresa ${noCpf}.`;
   else if (!crescimento)
     // "verificar": a saída pode ter sido pedido da própria empresa, então sem falar em pendência
-    risco = `${foraMei ? '' : 'Fora do Simples, a empresa paga os impostos por outro regime, em geral mais caro, e tem mais declarações para entregar. '}Se a saída não foi planejada, vale conferir se compensa voltar ao Simples e se não ficou nada pendente, porque multas e dívidas da empresa ${noCpf}.`;
+    risco = `${foraMei ? '' : 'Fora do Simples, a empresa paga os impostos por outro regime, em geral mais caro, e tem mais declarações para entregar. '}Se a saída não foi planejada, vale conferir se compensa voltar ao ${podeMei ? 'MEI ou ao Simples' : 'Simples'} e se não ficou nada pendente, porque multas e dívidas da empresa ${noCpf}.`;
 
+  const beneficio = mei ? beneficiosMei(voltouMei, agora) : '';
+
+  // a volta ao MEI é pedida em janeiro; a volta ao Simples, desde 2026, em setembro (LC 123, art. 16, § 2º)
+  const volta = [podeMei && 'ao MEI', foraSimples && 'ao Simples'].filter(Boolean).join(' ou ');
   let oferta;
   if (crescimento)
-    oferta =
-      'Oferecemos os *serviços contábeis* completos para microempresas: as declarações mensais e anuais, o cálculo dos impostos e a orientação para a empresa crescer sem multa.';
+    oferta = `Oferecemos os *serviços contábeis* completos para microempresas: as declarações mensais e anuais, o cálculo dos impostos e a orientação para a empresa crescer sem multa.${
+      podeMei ? ' Também vemos com você se compensa voltar ao MEI ou seguir como microempresa.' : ''
+    }`;
   else if (problema && inapta)
-    oferta = `Fazemos a regularização completa: entregamos as declarações em atraso, parcelamos os débitos${foraSimples ? ', reativamos o CNPJ e pedimos a volta ao Simples' : ' e reativamos o CNPJ'}. Se a empresa não funciona mais, também cuidamos do encerramento.`;
+    oferta = `Fazemos a regularização completa: entregamos as declarações em atraso, parcelamos os débitos${volta ? `, reativamos o CNPJ e pedimos a volta ${volta}` : ' e reativamos o CNPJ'}. Se a empresa não funciona mais, também cuidamos do encerramento.`;
   else if (problema)
-    oferta = `${foraSimples && futuro(simples) ? 'Ainda dá tempo de resolver. ' : ''}Fazemos a regularização completa: declarações em atraso, parcelamento de débitos e o pedido de volta ao Simples${foraMei ? ' ou ao MEI' : ''}, que é feito em janeiro.`;
+    oferta = foraMei
+      ? `Fazemos a regularização completa: conferimos o que entra no perdão, entregamos as declarações em atraso, parcelamos o que fica de fora, como ICMS e ISS, e pedimos a volta ${
+          podeMei ? 'ao MEI, em janeiro, ou ' : ''
+        }ao Simples, que agora é em setembro.`
+      : 'Fazemos a regularização completa: declarações em atraso, parcelamento de débitos e o pedido de volta ao Simples, que agora é feito em setembro.';
   else if (voltouSimples || voltouMei)
     oferta = 'Fazemos o acompanhamento mensal da contabilidade, das declarações e dos impostos, para a empresa ficar sempre em dia.';
   else oferta = 'Fazemos essa análise e, se for o caso, cuidamos da regularização e da contabilidade da empresa.';
 
   const remetente = String(o.remetente || '').trim();
-  const quem = remetente ? `Aqui é ${remetente}, da *Ágil CM*, empresa de consultoria` : 'Somos da *Ágil CM*, empresa de consultoria';
+  const quem = remetente ? `Aqui é ${remetente}, da *Ágil CM*, empresa de consultoria ${DE_ONDE}` : `Somos da *Ágil CM*, empresa de consultoria ${DE_ONDE}`;
   const sujeito = pessoa ? `a empresa *${empresa}*` : `a *${empresa}*`;
   const engano = pessoa ? (nome ? `de ${nome}` : `de ${empresa}`) : nome ? `de ${nome} ou da ${empresa}` : `da ${empresa}`;
   return [
@@ -218,7 +257,7 @@ export function mensagemProblematico(r, o = {}) {
     '',
     `${quem}. Numa consulta ao cadastro público da Receita Federal, vimos que ${sujeito} (CNPJ ${cnpj}) ${fato}.`,
     '',
-    ...[regimeMei, risco].filter(Boolean).flatMap((p) => [p, '']),
+    ...[regimeMei, risco, beneficio].filter(Boolean).flatMap((p) => [p, '']),
     `${oferta} Posso te explicar como funciona? A conversa é sem compromisso.`,
     '',
     `_Se este número não for ${engano}, por favor desconsidere esta mensagem. Pedimos desculpas pelo incômodo._`,

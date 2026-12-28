@@ -121,7 +121,7 @@ test('PDF: dados da empresa, resumo, itens mais perto primeiro, contato e fonte'
 
 test('mensagem para o primeiro contato', () => {
   const m = mensagemContato(empresa, { licitacoes });
-  assert.match(m, /^Olá! Sou da Ágil CM/);
+  assert.match(m, /^Olá! Sou da Ágil CM, de Astolfo Dutra e Cataguases\. Analisamos/);
   assert.match(m, /BETA COMERCIO LTDA em 1 item ofereceu o melhor preço e não levou, ficou em 2º lugar em 1 item e em 2 itens perdeu por muito pouco/);
   assert.match(m, /diagnóstico gratuito/);
   assert.match(m, /licitações públicas de Minas Gerais nos últimos 12 meses/);

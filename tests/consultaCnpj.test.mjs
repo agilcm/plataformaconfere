@@ -186,6 +186,7 @@ test('planilha e mensagem: quem já disputa recebe o diagnóstico; quem nunca di
   assert.equal(l[0]['Itens vencidos'], 2);
   assert.equal(l[0]['Última licitação'], '29/10/2026');
   assert.equal(l[1]['Itens disputados em licitações'], 0);
+  for (const e of DADOS.empresas.slice(0, 2)) assert.match(mensagemCadastro(e), /^Olá! Sou da Ágil CM, de Astolfo Dutra e Cataguases\. /);
   assert.match(mensagemCadastro(DADOS.empresas[0]), /diagnostico-licitacoes\/\?cnpj=27750870000134/);
   assert.match(
     mensagemCadastro(DADOS.empresas[1]),

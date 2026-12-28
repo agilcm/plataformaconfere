@@ -1,5 +1,6 @@
 // Consulta CNPJ (aba das Licitações, só da equipe): busca e filtros no cadastro das empresas ativas das cidades
 // escolhidas, tirado do cnpj.db da Receita (scripts/cadastro-cnpj.mjs). Puro: sem rede, para testar.
+import { DE_ONDE } from '../data/agilOnde.js';
 import { cnpjFormatado } from './possiveisClientes.js';
 
 /** Porte da empresa na Receita (o MEI vem do Simples) */
@@ -88,11 +89,11 @@ export function mensagemCadastro(e, o = {}) {
   const site = o.site || 'https://www.agilcm.com.br';
   if (e.lic?.itens)
     return (
-      `Olá! Sou da Ágil CM, de Astolfo Dutra. Vimos que a ${e.razao} disputa licitações em Minas Gerais e preparamos um diagnóstico gratuito ` +
+      `Olá! Sou da Ágil CM, ${DE_ONDE}. Vimos que a ${e.razao} disputa licitações em Minas Gerais e preparamos um diagnóstico gratuito ` +
       `mostrando onde dá para vencer mais, que você pode ver aqui: ${site}/diagnostico-licitacoes/?cnpj=${e.cnpj} . Podemos conversar?`
     );
   return (
-    `Olá! Sou da Ágil CM, de Astolfo Dutra. As prefeituras e órgãos públicos de ${e.cidade} e região compram o ano inteiro por licitação, ` +
+    `Olá! Sou da Ágil CM, ${DE_ONDE}. As prefeituras e órgãos públicos de ${e.cidade} e região compram o ano inteiro por licitação, ` +
     `e a ${e.razao} pode vender para eles. Cuidamos do cadastro, dos documentos e das propostas para a sua empresa começar com segurança. Podemos conversar?`
   );
 }

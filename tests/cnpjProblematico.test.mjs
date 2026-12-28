@@ -272,20 +272,54 @@ test('tipo de caso "Omissão de declaração": a parte do problema em que o moti
   assert.ok(aba('Leia-me').some((l) => l.Item === 'Omissão de declaração'));
 });
 
+test('mensagem de quem saiu do MEI: os benefícios que o governo está dando (LC 238/2026), com o prazo certo', () => {
+  const pessoa = { razao: '12.345.678 DAIANE VILAR', socios: [] };
+  const dos = (dataMei, resto = {}) => registro({ ...pessoa, simples: simples('N', '', dataMei, 'N', '', dataMei), ...resto });
+  const antes = mensagemProblematico(dos('2025-12-31'), { dia: '2026-12-28' });
+  assert.match(
+    antes,
+    /\n\n\*O governo está dando benefícios para o MEI:\* uma lei nova \(LC 238\/2026\) perdoa automaticamente as dívidas de INSS do MEI vencidas até 13\/10\/2026, inclusive de quem já saiu, e o limite de faturamento sobe de R\$ 81 mil para R\$ 110 mil por ano em 2027\. Quem cumpre as regras pode pedir a volta ao MEI até 29\/01\/2027\.\n\n/,
+  );
+  assert.match(
+    antes,
+    /conferimos o que entra no perdão, entregamos as declarações em atraso, parcelamos o que fica de fora, como ICMS e ISS, e pedimos a volta ao MEI, em janeiro, ou ao Simples, que agora é em setembro\./,
+  );
+  assert.match(mensagemProblematico(dos('2025-12-31'), { dia: '2027-01-29' }), /pedir a volta ao MEI até 29\/01\/2027\./, 'no último dia ainda vale');
+  assert.match(mensagemProblematico(dos('2025-12-31'), { dia: '2027-01-30' }), /pedir a volta ao MEI em janeiro\./, 'depois do prazo, a data sai sozinha');
+  // passou do limite e virou microempresa: vale comparar os dois caminhos
+  const cresceu = mensagemProblematico(registro({ ...pessoa, simples: simples('S', '', '', 'N', '', '2026-03-01') }), { dia: '2026-12-28' });
+  assert.match(cresceu, /\*O governo está dando benefícios para o MEI:\*[\s\S]*Também vemos com você se compensa voltar ao MEI ou seguir como microempresa\./);
+  // já voltou ao MEI: o perdão dele depende de seis meses em dia
+  const voltou = (dia) => mensagemProblematico(registro({ ...pessoa, simples: simples('S', '2026-01-10', '', 'S', '2026-01-10', '2025-12-31') }), { dia });
+  assert.match(
+    voltou('2026-12-28'),
+    /já voltou ao MEI\.[\s\S]*vencidas até 13\/10\/2026, e o limite[\s\S]*Para não perder o perdão, é preciso pagar o DAS em dia de janeiro a junho de 2027\./,
+  );
+  assert.ok(!/inclusive de quem já saiu|pedir a volta/.test(voltou('2026-12-28')));
+  assert.ok(!/Para não perder o perdão/.test(voltou('2027-08-10')));
+  // com sócio, a volta oferecida é só ao Simples
+  const ltda = mensagemProblematico(registro({ simples: simples('N', '', '2025-12-31', 'N', '', '2025-12-31') }), { dia: '2026-12-28' });
+  assert.match(ltda, /benefícios para o MEI:[\s\S]*e pedimos a volta ao Simples, que agora é em setembro\./);
+});
+
 test('mensagem e planilha', () => {
   const a = registro({});
   const msg = mensagemProblematico(a, { remetente: 'Allan' });
-  assert.match(msg, /^Olá, Maria, tudo bem\?\n\nAqui é Allan, da \*Ágil CM\*, empresa de consultoria\./);
-  assert.ok(!/Astolfo/.test(msg), 'sem a cidade');
+  assert.match(msg, /^Olá, Maria, tudo bem\?\n\nAqui é Allan, da \*Ágil CM\*, empresa de consultoria de Astolfo Dutra e Cataguases\./);
   // sociedade: a dívida pode chegar ao CPF do sócio (não em todo caso), por isso "podem acabar"
   assert.match(msg, /E o problema não fica só na empresa: multas e dívidas da empresa podem acabar no \*seu CPF\*\./);
   assert.match(msg, /a \*PADARIA BOM PAO LTDA\* \(CNPJ 12\.345\.678\/0001-95\) está \*fora do Simples Nacional\* desde 01\/01\/2026\./);
-  assert.match(msg, /o pedido de volta ao Simples, que é feito em janeiro\./);
+  assert.match(msg, /o pedido de volta ao Simples, que agora é feito em setembro\./, 'LC 123, art. 16: desde 2026, não é mais em janeiro');
+  assert.ok(!/MEI:\*|janeiro/.test(msg), 'os benefícios do MEI são só para quem saiu do MEI');
   assert.match(
     msg,
     /\n\n_Se este número não for de Maria ou da PADARIA BOM PAO LTDA, por favor desconsidere esta mensagem\. Pedimos desculpas pelo incômodo\._$/,
   );
-  assert.match(mensagemProblematico(a), /^Olá, Maria, tudo bem\?\n\nSomos da \*Ágil CM\*/, 'sem remetente');
+  assert.match(
+    mensagemProblematico(a),
+    /^Olá, Maria, tudo bem\?\n\nSomos da \*Ágil CM\*, empresa de consultoria de Astolfo Dutra e Cataguases\./,
+    'sem remetente',
+  );
   assert.match(
     mensagemProblematico(registro({ situacao: '04', dataSituacao: '2026-05-14', motivoSituacao: 'OMISSAO DE DECLARACOES' })),
     /\*CNPJ inapto\* por falta de declarações/,
@@ -302,6 +336,7 @@ test('mensagem e planilha', () => {
   );
   assert.match(cresceu, /\n\nOferecemos os \*serviços contábeis\* completos para microempresas/, 'oferta de contabilidade, não de regularização');
   assert.ok(!/regularização/.test(cresceu));
+  assert.ok(!/se compensa voltar ao MEI/.test(cresceu), 'com sócio, não pode ser MEI de novo');
   assert.match(cresceu, /pode chegar a \*R\$ 500\*, e ela pode acabar no \*seu CPF\*\./);
   assert.ok(!/seguro-desemprego/.test(cresceu));
   // saiu do MEI e do Simples na mesma data: uma frase só, o aviso do MEI e depois o da pendência
@@ -315,7 +350,7 @@ test('mensagem e planilha', () => {
     ),
     /está com o \*CNPJ inapto\* por falta de declarações e foi \*desenquadrada do MEI\* em 20\/05\/2026\.[\s\S]*parcelamos os débitos e reativamos o CNPJ\./,
   );
-  // exclusão marcada para o próximo 1º de janeiro: "ainda dá tempo"
+  // exclusão marcada para o próximo 1º de janeiro: sem prometer que ainda dá tempo (o prazo da opção é em setembro)
   const marcada = mensagemProblematico(
     registro({
       simples: simples('S', '2015-03-10', '2099-12-31', 'N', '', ''),
@@ -323,7 +358,7 @@ test('mensagem e planilha', () => {
     }),
   );
   assert.match(marcada, /tem a \*exclusão do Simples Nacional\* marcada para 01\/01\/2100\./);
-  assert.match(marcada, /Ainda dá tempo de resolver\./);
+  assert.ok(!/Ainda dá tempo/.test(marcada));
   // já voltou ao Simples (vale o cadastro de hoje, mesmo com a classe antiga da lista): sem falar em pendência
   const voltou = mensagemProblematico(
     registro({
@@ -346,6 +381,14 @@ test('mensagem e planilha', () => {
   assert.match(mensagemProblematico(mei), /_Se este número não for de Jose, por favor desconsidere/);
   // MEI: a empresa é a própria pessoa, então cai direto no CPF
   assert.match(mensagemProblematico(mei), /como a empresa está no seu nome, as multas e dívidas dela caem direto no \*seu CPF\*\./);
+  // MEI novo: o começo do CNPJ vem na frente do nome, sem o CPF no fim
+  const novo = registro({ razao: '12.345.678 DAIANE VILAR', socios: [] });
+  assert.equal(primeiroNome(novo), 'Daiane');
+  assert.match(
+    mensagemProblematico(novo),
+    /^Olá, Daiane, tudo bem\?[\s\S]*a empresa \*DAIANE VILAR\* \(CNPJ[\s\S]*caem direto no \*seu CPF\*\.[\s\S]*não for de Daiane, por favor/,
+  );
+  assert.equal(primeiroNome(registro({ razao: '123 COMERCIO DE BALAS LTDA', socios: [] })), '', 'nome de empresa que começa com número não é pessoa');
   // empresa sem sócio pessoa física: sem nome no cumprimento
   assert.match(
     mensagemProblematico(registro({ socios: [{ nome: 'HOLDING X LTDA', pj: true, doc: '11222333000181', qual: '22', entrada: '' }] })),

@@ -1,6 +1,7 @@
 // Possíveis clientes · Mercados da Zona da Mata no Lucro Presumido ou Real (prospeccao/mercados.bin) e Empresas com mais
 // de 50 funcionários (prospeccao/grandes.bin, RAIS cruzada com o cadastro), tirados do cnpj.db por
 // scripts/cadastro-cnpj.mjs: tipo, setor, rede, filtros, ordem, mensagem de contato e planilha.
+import { DE_ONDE } from '../data/agilOnde.js';
 import { chaveMunicipio, MICRORREGIOES, microrregiaoDe } from '../data/zonaDaMata.js';
 
 export const TIPOS_MERCADO = { 4711301: 'Hipermercado', 4711302: 'Supermercado', 4712100: 'Minimercado / mercearia' };
@@ -138,7 +139,7 @@ export function ordenarMercados(lista, ordem, lojas = lojasPorEmpresa(lista)) {
 export function mensagemMercado(x) {
   const nome = nomeDoMercado(x);
   return (
-    `Olá! Tudo bem? Aqui é da Ágil CM, consultoria para empresas do Lucro Presumido e do Lucro Real.\n\n` +
+    `Olá! Tudo bem? Aqui é da Ágil CM, ${DE_ONDE}, consultoria para empresas do Lucro Presumido e do Lucro Real.\n\n` +
     `Atendemos supermercados e mercados da Zona da Mata na revisão dos tributos que o varejo de alimentos costuma pagar a mais: ` +
     `PIS e COFINS de produtos monofásicos e da cesta básica, ICMS-ST e enquadramento dos produtos. Quando há pagamento a mais, ` +
     `dá para recuperar o que foi pago nos últimos 5 anos.\n\n` +
@@ -151,7 +152,7 @@ export const assuntoMercado = (x) => `Revisão tributária para ${nomeDoMercado(
 export function mensagemGrande(x) {
   const nome = nomeDoMercado(x);
   return (
-    `Olá! Tudo bem? Aqui é da Ágil CM, consultoria contábil e tributária.\n\n` +
+    `Olá! Tudo bem? Aqui é da Ágil CM, ${DE_ONDE}, consultoria contábil e tributária.\n\n` +
     `Atendemos empresas da Zona da Mata com equipe grande: revisão dos encargos da folha e dos tributos pagos a mais, ` +
     `planejamento tributário (Lucro Presumido ou Real) e apoio na folha de pagamento e no eSocial. Quando há pagamento a mais, ` +
     `dá para recuperar o que foi pago nos últimos 5 anos.\n\n` +

@@ -1,6 +1,7 @@
 // Diagnóstico de licitações de uma empresa (aba Possíveis clientes): onde ela perdeu nos últimos 12 meses, por quanto,
 // o que os números sugerem e como a assessoria da Ágil CM resolve. Vira um PDF no papel da Ágil e uma mensagem curta
 // para o primeiro contato. Puro: recebe a empresa e as licitações da lista, devolve os blocos do PDF.
+import { DE_ONDE } from '../data/agilOnde.js';
 import { cnpjFormatado, diferenca, textoColocacao } from './possiveisClientes.js';
 
 const moeda = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: v < 10 ? 4 : 2 }));
@@ -237,7 +238,7 @@ export function mensagemContato(empresa, dados, o = {}) {
   if (!fatos.length) fatos.push(`disputou ${plural(a.itens, 'item', 'itens')} sem vencer`);
   const lista = fatos.length > 1 ? `${fatos.slice(0, -1).join(', ')} e ${fatos.at(-1)}` : fatos[0];
   return (
-    `Olá! Sou da Ágil CM, de Astolfo Dutra. Analisamos as licitações públicas ${deOnde(o.abrangencia)} nos últimos 12 meses e vimos que a ${empresa.razao} ${lista}. ` +
+    `Olá! Sou da Ágil CM, ${DE_ONDE}. Analisamos as licitações públicas ${deOnde(o.abrangencia)} nos últimos 12 meses e vimos que a ${empresa.razao} ${lista}. ` +
     (o.link
       ? `Preparamos um diagnóstico gratuito mostrando onde dá para virar esse resultado, que você pode ver aqui: ${o.link} . Podemos conversar?`
       : `Preparamos um diagnóstico gratuito mostrando onde dá para virar esse resultado. Posso te enviar?`)
@@ -315,7 +316,7 @@ export function mensagemEdital(empresa, edital) {
   const onde = edital.municipio && !semAcento(edital.orgao).includes(semAcento(edital.municipio)) ? ` de ${edital.municipio}` : '';
   const objeto = curta(objetoLegivel(edital.objeto || edital.titulo || 'fornecimento'), 110).replace(/\.$/, '');
   return (
-    `Olá! Sou da Ágil CM, de Astolfo Dutra. Está aberta uma licitação de ${edital.orgao}${onde}${prazo}: ${objeto.charAt(0).toLowerCase()}${objeto.slice(1)}. ` +
+    `Olá! Sou da Ágil CM, ${DE_ONDE}. Está aberta uma licitação de ${edital.orgao}${onde}${prazo}: ${objeto.charAt(0).toLowerCase()}${objeto.slice(1)}. ` +
     `É parecida com as que a ${empresa.razao} já disputou e perdeu por pouco. Podemos ajudar a preparar a proposta e acompanhar a sessão para virar esse resultado. Quer conversar?`
   );
 }

@@ -18,6 +18,13 @@ const SECOES = [
   { id: 'manual-limites', titulo: 'Limites dos dados' },
 ];
 
+/** Onde foram conferidos os benefícios do MEI que a mensagem conta (Lei Complementar 238/2026) */
+const FONTES_MEI = {
+  receita: 'https://www.gov.br/receitafederal/pt-br/assuntos/noticias/2026/novembro/perdao-das-dividas-do-mei-sera-automatico-nao-e-preciso-fazer-pedido',
+  pgfn: 'https://www.gov.br/pgfn/pt-br/servicos/perguntas-frequentes/perguntas-frequentes-perdao-do-mei',
+  simples: 'https://www8.receita.fazenda.gov.br/simplesnacional/Noticias/NoticiaCompleta.aspx?id=c89ad002-be81-401e-8b4f-9fdbd0879fd7',
+};
+
 const irPara = (id: string) => {
   const el = document.getElementById(id);
   if (!el) return;
@@ -135,8 +142,9 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
             </li>
             <li>
               <strong>Monte a fila do dia.</strong> Prioridade <em>Alta</em>, Mensagem <em>Falta enviar</em> e <em>Com telefone</em>. Se quiser, uma cidade por
-              vez. Em novembro, dezembro e janeiro, comece pelas empresas que <em>Saem do Simples</em> no próximo 1º de janeiro e pelas que saíram no último: é
-              em janeiro que se pede a volta ao Simples. Para oferecer a entrega de declarações em atraso, use o Tipo de caso <em>Omissão de declaração</em>.
+              vez. De dezembro a janeiro, comece por quem <em>saiu (ou sai) do MEI</em>: a volta ao MEI é pedida em janeiro (em 2027, até o dia 29). De agosto a
+              setembro, comece por quem <em>saiu (ou sai) do Simples</em>: a volta ao Simples agora é pedida em setembro. Para oferecer a entrega de declarações
+              em atraso, use o Tipo de caso <em>Omissão de declaração</em>.
             </li>
             <li>
               <strong>Confira a empresa</strong> antes de enviar (seção 4). Leva um minuto e evita mandar mensagem errada.
@@ -191,8 +199,9 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
             </Caso>
             <Caso titulo="Sai do Simples no próximo 1º de janeiro" tipo="Problema · urgente" cor={PROBLEMA}>
               <p>
-                A Receita já marcou a exclusão, em geral a <strong>exclusão anual por débitos</strong>. É o caso mais quente: com os débitos regularizados, a
-                empresa pode pedir a volta ao Simples em janeiro.
+                A Receita já marcou a exclusão, em geral a <strong>exclusão anual por débitos</strong>. Com os débitos regularizados, a empresa pode pedir a
+                volta ao Simples em setembro, para valer no ano seguinte. Se a exclusão for só pelo INSS atrasado do tempo de MEI, a Receita cancela sozinha
+                (seção 7).
               </p>
               <p>
                 <strong>Oferecer:</strong> a regularização dos débitos e o pedido de volta ao Simples.
@@ -204,13 +213,15 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
                 imposto e mais declarações. Se ela não percebeu a mudança, os impostos do novo regime podem estar sem pagar.
               </p>
               <p>
-                <strong>Oferecer:</strong> a regularização (débitos e declarações do período) e o pedido de volta ao Simples no próximo janeiro.
+                <strong>Oferecer:</strong> a regularização (débitos e declarações do período) e o pedido de volta ao Simples em setembro, para valer a partir de
+                janeiro.
               </p>
             </Caso>
             <Caso titulo="Saiu do MEI e do Simples na mesma data" tipo="Problema" cor={PROBLEMA}>
               <p>Saiu do MEI junto com o Simples, em geral por débitos do DAS. Passa a ser uma empresa comum fora do Simples, com uma declaração por mês.</p>
               <p>
-                <strong>Oferecer:</strong> a regularização e o pedido de volta ao Simples (ou ao MEI, se ainda se encaixar), que é feito em janeiro.
+                <strong>Oferecer:</strong> a regularização e o pedido de volta ao MEI em janeiro, se ainda se encaixar (o sistema já pede o Simples junto), ou
+                ao Simples em setembro. Conte os benefícios que o governo está dando ao MEI (seção 7).
               </p>
             </Caso>
             <Caso titulo="Saiu do MEI e continua no Simples" tipo="Crescimento" cor={CRESCIMENTO}>
@@ -220,7 +231,8 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
                 pró-labore ou funcionário, a folha, o eSocial e a DCTFWeb.
               </p>
               <p>
-                <strong>Oferecer:</strong> os serviços contábeis da microempresa. Não fale em regularização: a empresa não está com problema.
+                <strong>Oferecer:</strong> os serviços contábeis da microempresa. Não fale em regularização: a empresa não está com problema. Com o limite novo
+                do MEI, parte delas pode voltar em janeiro: ajude a pessoa a comparar os dois caminhos (seção 7).
               </p>
             </Caso>
             <Caso titulo="Verificar" tipo="Verificar" cor={VERIFICAR}>
@@ -263,8 +275,8 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
 
         <Secao id="manual-mensagem" n={5}>
           <p>
-            A mensagem se apresenta como a Ágil CM, empresa de consultoria, diz o que foi visto no cadastro público da Receita, explica o risco, faz a oferta e
-            termina pedindo desculpas caso o número não seja da pessoa. Ela muda conforme o caso:
+            A mensagem se apresenta como a Ágil CM, empresa de consultoria de Astolfo Dutra e Cataguases, diz o que foi visto no cadastro público da Receita,
+            explica o risco, faz a oferta e termina pedindo desculpas caso o número não seja da pessoa. Ela muda conforme o caso:
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>
@@ -274,13 +286,14 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
             </li>
             <li>
               <strong>Saiu do MEI:</strong> passa a ter uma declaração por mês (12 por ano), e a multa de cada uma em atraso pode chegar a R$ 500, conforme o
-              regime e o faturamento.
+              regime e o faturamento. A mensagem também diz que <strong>o governo está dando benefícios para o MEI</strong>: o perdão do INSS atrasado, o limite
+              de R$ 110 mil e o prazo para pedir a volta (some sozinho depois de 29/01/2027).
             </li>
             <li>
               <strong>Crescimento:</strong> a microempresa passa a precisar de contabilidade. Oferece os serviços contábeis.
             </li>
             <li>
-              <strong>Verificar:</strong> se a saída não foi planejada, vale conferir se compensa voltar ao Simples. Para quem já voltou, oferece
+              <strong>Verificar:</strong> se a saída não foi planejada, vale conferir se compensa voltar ao MEI ou ao Simples. Para quem já voltou, oferece
               acompanhamento.
             </li>
           </ul>
@@ -322,6 +335,10 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
               "Ótimo! Vale confirmar com ele se essa situação já está sendo resolvida. Se precisar de uma segunda opinião, fico à disposição." Se não houver
               interesse, etapa <em>Não quis</em>.
             </Resposta>
+            <Resposta pergunta={'"Se o perdão do MEI é automático, para que preciso de vocês?"'}>
+              "O perdão do INSS é automático mesmo, e não cobramos por ele. A gente resolve o que fica de fora: ICMS, ISS, declarações em atraso e o pedido de
+              volta ao MEI, que tem prazo."
+            </Resposta>
             <Resposta pergunta={'"Isso é golpe?"'}>
               "Pode conferir: somos a Ágil CM, www.agilcm.com.br. Não pedimos senha, código nem pagamento por mensagem. Se quiser, te ligo do nosso número."
             </Resposta>
@@ -352,17 +369,53 @@ export default function ManualProblematico({ onFechar }: { onFechar: () => void 
             <li>
               <strong>Exclusão do Simples por débitos:</strong> o termo de exclusão chega pelo DTE-SN (a caixa postal do Simples). Regularizar os débitos
               (pagar, parcelar ou compensar) dentro do prazo do termo deixa a exclusão sem efeito. Se o prazo passou, regularize e faça nova opção pelo Simples
-              em janeiro, até o último dia útil do mês; se for aceita, vale desde 1º de janeiro. Enquanto a empresa estiver fora, os impostos são os do outro
-              regime.
+              em <strong>setembro</strong> (a regra mudou em 2026; antes era em janeiro); se for aceita, vale a partir de 1º de janeiro seguinte. Enquanto a
+              empresa estiver fora, os impostos são os do outro regime.
             </li>
             <li>
               <strong>MEI desenquadrado por faturamento:</strong> se passou do limite em até 20%, vira microempresa a partir de 1º de janeiro do ano seguinte e
               paga um DAS complementar sobre o que passou; acima de 20%, o desenquadramento volta para o início do ano, e os meses precisam ser recalculados
-              como microempresa. Em todos os casos, entregue a DASN-SIMEI do período em que foi MEI.
+              como microempresa. Em todos os casos, entregue a DASN-SIMEI do período em que foi MEI. Quem passou do limite em 2026 e comunicou: até R$ 97.200, a
+              Receita devolve ao MEI sozinha em 1º/01/2027; até R$ 110 mil, a pessoa pede a volta de 4 a 29/01/2027.
             </li>
             <li>
-              <strong>MEI excluído junto com o Simples (débitos):</strong> regularize os débitos do DAS (dá para parcelar) e peça a volta em janeiro, ao Simples
-              ou ao MEI, se a empresa ainda se encaixar.
+              <strong>MEI excluído junto com o Simples (débitos):</strong> o INSS vencido até 13/10/2026 é perdoado sozinho; regularize o resto (ICMS, ISS e
+              declarações) e peça a volta ao MEI em janeiro, se a pessoa ainda se encaixar. Quem não puder voltar ao MEI pede o Simples em setembro.
+            </li>
+            <li>
+              <strong>Benefícios do governo para o MEI (Lei Complementar 238/2026):</strong>
+              <ul className="mt-1 list-disc pl-6 space-y-1">
+                <li>
+                  <strong>Perdão do INSS atrasado</strong> do DAS-MEI vencido até 13/10/2026, com juros e multa, em 1º/01/2027. Vale também para quem já saiu do
+                  MEI ou deu baixa. Não entram ICMS, ISS, multas de declaração nem débitos de depois da saída, e o que já foi pago não volta.
+                </li>
+                <li>
+                  <strong>É automático.</strong> Ninguém precisa pedir nem pagar. Não cobre pelo perdão nem diga que a Ágil consegue: o nosso serviço é conferir
+                  o que entrou, resolver o que ficou de fora e pedir a volta.
+                </li>
+                <li>
+                  <strong>Quem continua no MEI</strong> precisa pagar o DAS em dia de janeiro a junho de 2027, senão a dívida volta. Quem já saiu não tem essa
+                  condição.
+                </li>
+                <li>
+                  <strong>Limite de faturamento:</strong> R$ 110 mil em 2027 e R$ 140 mil em 2028 (era R$ 81 mil).
+                </li>
+              </ul>
+              <span className="block mt-1 text-[15px]">
+                Fontes:{' '}
+                <a href={FONTES_MEI.receita} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline underline-offset-2">
+                  Receita Federal
+                </a>
+                ,{' '}
+                <a href={FONTES_MEI.pgfn} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline underline-offset-2">
+                  perguntas da PGFN
+                </a>{' '}
+                e{' '}
+                <a href={FONTES_MEI.simples} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline underline-offset-2">
+                  Portal do Simples
+                </a>
+                , conferidas em 28/12/2026.
+              </span>
             </li>
             <li>
               <strong>Ex-MEI no Simples (contabilidade):</strong> PGDAS-D e DAS até o dia 20 de cada mês, DEFIS até 31 de março, escrituração contábil (ou ao
