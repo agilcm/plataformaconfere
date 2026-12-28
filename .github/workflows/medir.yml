@@ -1,0 +1,14 @@
+name: Medir FormSubmit (temporário)
+on:
+  push:
+    branches: [teste-formsubmit]
+permissions: {}
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Tempo de resposta (endereço inválido, nenhum e-mail é enviado)
+        run: |
+          for i in 1 2; do curl -s -o /dev/null --max-time 60 -w "pagina %{http_code} %{time_total}s\n" https://formsubmit.co/; done
+          for i in 1 2 3; do curl -s --max-time 90 -w " | API %{http_code} conexao %{time_connect}s total %{time_total}s\n" -X POST https://formsubmit.co/ajax/nao-e-um-email -H 'Content-Type: application/json' -H 'Accept: application/json' -H 'Origin: https://www.agilcm.com.br' -H 'Referer: https://www.agilcm.com.br/' -d '{"teste":"1"}' | tr -d '\n' | tail -c 200 & done; wait; echo
