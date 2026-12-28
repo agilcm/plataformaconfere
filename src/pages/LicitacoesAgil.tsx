@@ -440,7 +440,7 @@ interface AlertasDados {
 /** O empenho citado na nota x o que chegou por e-mail (central.js, conferirEmpenhos). `certo`: o que o e-mail prova quando ela trocou o número */
 interface ConferenciaDaNota {
   situacao: string;
-  itens: { citado: string; situacao: string; sugestao: string; certo?: string; erro?: string; cancelado?: boolean }[];
+  itens: { citado: string; situacao: string; sugestao: string; certo?: string; erro?: string; cancelado?: boolean; doPedido?: boolean }[];
   carta: boolean;
 }
 type Conferencia = Map<number, ConferenciaDaNota>;
@@ -766,8 +766,10 @@ export default function LicitacoesAgil() {
       total: pd.total,
       cancelado: !!pd.cancelado,
     }));
-    return conferirEmpenhos(notas, [...(cofreEmpenhos.dados?.documentos || []), ...dosPedidos], processos, cofreControle.dados) as Conferencia;
-  }, [cofreNotas.dados, notas, pedidos, processos, cofreEmpenhos.dados, cofreControle.dados]);
+    const porId = new Map(pedidos.map((pd) => [pd.id, pd]));
+    const pedidoDaNota = new Map(notas.map((n) => [n.numero, porId.get(central?.notas.get(n.numero)?.pedido || '')]));
+    return conferirEmpenhos(notas, [...(cofreEmpenhos.dados?.documentos || []), ...dosPedidos], processos, cofreControle.dados, pedidoDaNota) as Conferencia;
+  }, [cofreNotas.dados, notas, pedidos, processos, central, cofreEmpenhos.dados, cofreControle.dados]);
   const alertas = useMemo(() => cofreAlertas.dados?.alertas || [], [cofreAlertas.dados]);
   // nota que cita um empenho com um dígito trocado: o pedido provavelmente já foi faturado (a nota é que precisa de correção)
   const provaveis = useMemo(() => notasProvaveis(conferencia), [conferencia]);
@@ -1829,7 +1831,7 @@ function EmpenhoDaNota({ c }: { c?: ConferenciaDaNota }) {
             <span key={k} className="block mt-0.5 text-xs text-slate-600">
               {i.citado ? `cita ${i.citado}` : ''}
               {i.sugestao
-                ? `${i.citado ? ' · ' : ''}${i.situacao === 'sem-empenho' || i.situacao === 'processo' ? 'provável pelo valor: ' : 'no e-mail: '}${i.sugestao}`
+                ? `${i.citado ? ' · ' : ''}${i.doPedido ? 'o do pedido: ' : i.situacao === 'sem-empenho' || i.situacao === 'processo' ? 'provável pelo valor: ' : 'no e-mail: '}${i.sugestao}`
                 : ''}
             </span>
           ),

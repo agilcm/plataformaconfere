@@ -927,6 +927,22 @@ test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, a
   assert.equal(sit(617), 'nao-achado', 'basta um número sem explicação para a nota não conferir');
 });
 
+test('empenho da nota pelo pedido que a central ligou: número solto e nota sem empenho', () => {
+  const pd = { id: 'a', empenho: ['729/2026'] };
+  const doc = { orgao: 'Prefeitura Municipal de Vila Exemplo', cnpj: '11.111.111/0001-11', cidade: 'Vila Exemplo', tipo: 'AF', numero: '1/2026', empenho: ['1/2026'], total: 5, data: '2026-07-01' };
+  const ref = (empenho) => ({ processo: [], empenho, ordem: [], solicitacao: [], pregao: [], parcial: false });
+  const notas = [
+    nota(86, [item('TONER', 2, 43.4)], { ref: ref(['206']) }),
+    nota(87, [item('TONER', 2, 43.4)]),
+    nota(88, [item('TONER', 2, 43.4)], { ref: ref(['729/2026']) }),
+  ];
+  const c = conferirEmpenhos(notas, [doc], [], null, new Map(notas.map((n) => [n.numero, pd])));
+  assert.deepEqual([c.get(86).situacao, c.get(86).itens[0].certo], ['confere-certo', '729/2026']);
+  assert.deepEqual([c.get(87).situacao, c.get(87).itens[0].sugestao, c.get(87).itens[0].doPedido], ['sem-empenho', '729/2026', true]);
+  assert.equal(c.get(88).itens[0].certo, undefined, 'a nota já cita o empenho do pedido');
+  assert.equal(conferirEmpenhos(notas, [doc], [], null).get(86).situacao, 'nao-achado');
+});
+
 test('hora com fuso sai no horário de Brasília; a que vem sem fuso (data do pregão) fica como está', async () => {
   const { dataBR } = await import('../src/lib/privado/relatorios.js');
   assert.equal(dataBR('2026-12-21T16:45:11Z', true), '21/12/2026 13:45', 'e-mail do portal: o prazo de 30 minutos acaba às 14:16');

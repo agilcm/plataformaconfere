@@ -1121,10 +1121,12 @@ function umDigito(a, b) {
  * @param {any[]} documentos  { orgao, cnpj, cidade, data, tipo, numero, empenho[], solicitacao, refs[], total, cancelado }
  * @param {any[]} processos   leitura da pasta (para reconhecer o número do processo)
  * @param {any} [controle]    planilha de controle (nota cancelada não entra; carta de correção avisa)
+ * @param {Map<number, any>} [pedidoDaNota]  nota → o pedido que a central ligou a ela (montarCentral): quando a nota cita outro
+ *   número ou nenhum, o empenho certo é o dele
  * @returns {Map<number, { situacao: string, itens: { citado: string, situacao: string, sugestao: string, certo?: string, erro?: string, cancelado?: boolean }[], carta: boolean }>}
  *   certo: o empenho que a nota devia citar; erro: o que é o número que ela cita ("nº da OC", "ano trocado"...)
  */
-export function conferirEmpenhos(notas, documentos = [], processos = [], controle = null) {
+export function conferirEmpenhos(notas, documentos = [], processos = [], controle = null, pedidoDaNota = null) {
   const ctrl = indiceDoControle(controle);
   const docs = (documentos || []).map((d) => ({
     ...d,
@@ -1174,7 +1176,15 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
       ),
     ];
     // sem um número que leve ao empenho, só dá para dizer o provável
-    if (!citados.length) itens.push({ citado: '', situacao: 'sem-empenho', sugestao: peloValor().join(' ou ') });
+    const doPedido = (pedidoDaNota?.get(n.numero)?.empenho || []).map(refChave).filter(Boolean);
+    if (!citados.length)
+      itens.push({
+        citado: '',
+        situacao: 'sem-empenho',
+        sugestao: doPedido.join(', ') || peloValor().join(' ou '),
+        ...(doPedido.length ? { doPedido: true } : {}),
+      });
+    const citaOPedido = citados.some((b) => doPedido.includes(chaveCitada(b, n)));
     for (const bruto of citados) {
       const anoNota = dia(n.emissao).slice(0, 4);
       const semAno = !refChave(bruto);
@@ -1240,6 +1250,9 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
           [item.situacao, item.sugestao, item.erro] = ['perto', parecidos.join(', '), 'dígito trocado'];
           item.certo = unico(parecidos.filter(provadoPeloValor));
         } else if (!doOrgao.length) item.situacao = 'sem-email';
+        // o número não leva a lugar nenhum, mas a nota tem o valor e os itens de um pedido: o empenho é o dele
+        if (!item.certo && doPedido.length && !citaOPedido)
+          Object.assign(item, { certo: doPedido.join(', '), erro: item.erro || 'não é o empenho deste pedido' });
       }
       if ((item.certo ? item.certo.split(', ') : achado ? [achado] : []).some((e) => cancelados.has(e))) item.cancelado = true;
       itens.push(item);
