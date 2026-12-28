@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { OPERATIONAL_SERVICES, COMPANY_PROFILE, whatsappLink } from '../data/servicesData.ts';
-import { enviar, openMailto, type EstadoEnvio } from '../lib/sendEmail.ts';
+import { avisoDaCopia, enviar, openMailto, RECEBE, type EstadoEnvio } from '../lib/sendEmail.ts';
 import { AvisoEnvio, AvisoPrivacidade, CampoIsca, SectionHeader } from './ui.tsx';
 
 const MAX_STAFF = 50;
@@ -381,12 +381,14 @@ Aguardo a análise e a proposta da Ágil CM.`;
                   Enviar pelo WhatsApp
                 </button>
               </div>
-              <p className="text-sm text-slate-500 text-center">No envio por e-mail, o pedido vai para {COMPANY_PROFILE.email} e você recebe uma cópia.</p>
+              <p className="text-sm text-slate-500 text-center">
+                No envio por e-mail, o pedido vai para {COMPANY_PROFILE.email} e você recebe {RECEBE}.
+              </p>
               <AvisoPrivacidade className="text-center" />
 
               <AvisoEnvio
                 estado={mailStatus}
-                enviado={`Pedido enviado! Uma cópia foi para ${contactEmail}. Nossa equipe vai analisar e retornar com a proposta.`}
+                enviado={`Pedido enviado! Nossa equipe vai analisar e retornar com a proposta. ${avisoDaCopia(contactEmail)}`}
                 whatsapp={whatsappLink(getRequestText())}
                 abrirEmail={() => openMailto(subject, getRequestText(), contactEmail)}
               />

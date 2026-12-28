@@ -141,9 +141,14 @@ O build inclui o Cloudflare Web Analytics (sem cookies) quando a variável `CF_W
 
 ## Formulários do site (e-mail)
 
-"Peça seu orçamento" e o simulador de orçamento mandam a mensagem pelo [FormSubmit](https://formsubmit.co) (`src/lib/sendEmail.ts`) para contato@agilcm.com.br, com cópia para o visitante. **Só funciona depois de ativado:** no primeiro envio o FormSubmit manda um e-mail com o link "Activate Form", que costuma cair no Spam. Está ativado desde 28/12/2026, e uma ativação vale para todas as páginas, porque o navegador só informa o domínio ao FormSubmit (testado pela página inicial e pela do diagnóstico). No Gmail, marque o e-mail como "Não é spam" e crie um filtro para `from:formsubmit.co` com "Nunca enviar para Spam", senão as mensagens dos visitantes podem cair lá.
+"Peça seu orçamento" e o simulador de orçamento (`src/lib/sendEmail.ts`) têm dois caminhos, conforme `CONTATO_URL`:
 
-A tela só diz "enviada" quando o serviço confirma, e o FormSubmit é lento: nos testes de 28/12/2026 a mensagem chegou de 1 a 2 minutos depois do clique, sem resposta à página até lá. Depois de 8 segundos, a tela avisa que está demorando e oferece o WhatsApp, sem parar de esperar. Depois de 150 segundos, diz que não recebeu a confirmação (a mensagem pode ter chegado: o visitante recebe uma cópia). Se o serviço recusa (falta ativar), diz que não conseguiu enviar. Em todos os casos, o que a pessoa digitou continua lá. Testes: `tests/sendEmail.test.mjs`.
+- **Conta Google da Ágil (`CONTATO_URL` preenchido):** o script `scripts/apps-script/contato.gs`, publicado na conta contato@agilcm.com.br, recebe o formulário, manda a mensagem para a caixa da Ágil na hora (com os botões "Responder por e-mail" e "Chamar no WhatsApp") e uma confirmação de texto fixo para o visitante. Só tem permissão para enviar e-mail. O endereço é público, então ele limita a 150 contatos por dia e 5 por pessoa a cada 6 horas, e ignora o clique repetido.
+  - **Para publicar:** entrar em [script.google.com](https://script.google.com) **com contato@agilcm.com.br** (janela anônima, se houver mais de uma conta) → Novo projeto → apagar o que estiver lá e colar `scripts/apps-script/contato.gs` → salvar → Implantar → Nova implantação → App da Web → executar como "Eu", acesso "Qualquer pessoa" → Implantar → Autorizar acesso. O endereço que termina em `/exec` vai em `CONTATO_URL`.
+  - **Para mudar o script depois:** Implantar → Gerenciar implantações → editar → Nova versão (o endereço continua o mesmo).
+- **FormSubmit (`CONTATO_URL` vazio, o caminho antigo):** manda pelo [FormSubmit](https://formsubmit.co), com cópia para o visitante. Está ativado desde 28/12/2026, mas não é confiável: nesse dia, mensagens caíram no Spam, levaram até 2 minutos e uma foi confirmada na tela e nunca chegou. Por isso o aviso de "enviada" pede para conferir a cópia.
+
+A tela só diz "enviada" quando o serviço confirma. Depois de 8 segundos, avisa que está demorando e oferece o WhatsApp, sem parar de esperar. Sem resposta em 150 segundos, diz que não recebeu a confirmação (a mensagem pode ter chegado). Se o serviço recusa, diz que não conseguiu enviar. Em todos os casos, o que a pessoa digitou continua lá. Testes: `tests/sendEmail.test.mjs` (o script roda no Node com um Google simulado, `tests/appsScriptSimulado.mjs`).
 
 ## De onde veio o contato (divulgação)
 

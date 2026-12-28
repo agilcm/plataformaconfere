@@ -1,12 +1,21 @@
-// Envio de e-mail sem servidor próprio, usando o FormSubmit (https://formsubmit.co).
-// A mensagem vai para o e-mail da Ágil CM e uma cópia (CC) vai para o e-mail que o visitante digitou.
+// Envio dos formulários do site para a caixa da Ágil CM, sem servidor próprio.
 //
-// IMPORTANTE: no primeiro envio, o FormSubmit manda um e-mail de ativação para
-// contato@agilcm.com.br. É só clicar em "Activate Form" uma vez e pronto.
+// CONTATO_URL é o App da Web de scripts/apps-script/contato.gs, publicado na conta contato@agilcm.com.br: ele manda a
+// mensagem pela própria conta Google, na hora, e uma confirmação para o visitante. Enquanto estiver vazio, vale o FormSubmit
+// (https://formsubmit.co), que manda a mensagem com cópia para o visitante. Em 28/12/2026 o FormSubmit confirmou um envio e
+// não entregou: por isso a troca, e por isso o aviso de "enviada" pede para conferir a cópia.
 import { COMPANY_PROFILE } from '../data/servicesData.ts';
 import { origemTexto } from './origem.ts';
 
-const ENDPOINT = `https://formsubmit.co/ajax/${COMPANY_PROFILE.email}`;
+export const CONTATO_URL: string = '';
+const FORMSUBMIT = `https://formsubmit.co/ajax/${COMPANY_PROFILE.email}`;
+
+/** O que o visitante recebe por e-mail, para os textos da tela */
+export const RECEBE = CONTATO_URL ? 'um e-mail de confirmação' : 'uma cópia da mensagem';
+export const avisoDaCopia = (email: string) =>
+  CONTATO_URL
+    ? `Uma confirmação foi para ${email}.`
+    : `Uma cópia deve chegar em ${email} em alguns minutos. Se não chegar, chame no WhatsApp, porque a mensagem pode ter se perdido.`;
 
 export interface EmailPayload {
   subject: string;
@@ -16,38 +25,46 @@ export interface EmailPayload {
   fields?: Record<string, string>;
 }
 
-/** O FormSubmit pode levar até dois minutos para entregar e confirmar. Passado este tempo, a tela avisa e oferece o WhatsApp, mas segue esperando */
+/** Passado este tempo, a tela avisa que está demorando e oferece o WhatsApp, mas segue esperando */
 const DEMORA = 8_000;
 /** Depois disto, para de esperar. A mensagem pode ter chegado assim mesmo: ela já saiu, só não veio a confirmação */
 const ESPERA_MAX = 150_000;
 
-/** O pedido saiu, mas o FormSubmit não respondeu a tempo: não dá para dizer nem que chegou, nem que falhou */
+/** O pedido saiu, mas o serviço não respondeu a tempo: não dá para dizer nem que chegou, nem que falhou */
 export class SemConfirmacao extends Error {}
 
-/** Envia ou dá erro: só conta como enviada quando o FormSubmit confirma (sem a ativação ele responde "false" ou nem responde) */
-export async function sendEmail({ subject, name, email, message, fields = {} }: EmailPayload, espera = ESPERA_MAX) {
+/** Envia ou dá erro: só conta como enviada quando o serviço confirma */
+export async function sendEmail({ subject, name, email, message, fields = {} }: EmailPayload, espera = ESPERA_MAX, url = CONTATO_URL) {
   const corta = new AbortController();
   const relogio = setTimeout(() => corta.abort(), espera);
+  const campos = { ...fields, ...(origemTexto() ? { Origem: origemTexto() } : {}) };
   try {
-    const res = await fetch(ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        _subject: subject,
-        _template: 'table',
-        _captcha: 'false',
-        _cc: email,
-        _replyto: email,
-        Nome: name,
-        'E-mail': email,
-        ...fields,
-        ...(origemTexto() ? { Origem: origemTexto() } : {}),
-        Mensagem: message,
-      }),
-      signal: corta.signal,
-    });
+    const res = url
+      ? // corpo em texto puro: o navegador não precisa pedir licença antes (o Apps Script não responde a essa pergunta)
+        await fetch(url, {
+          method: 'POST',
+          body: JSON.stringify({ assunto: subject, nome: name, email, campos, mensagem: message }),
+          redirect: 'follow',
+          signal: corta.signal,
+        })
+      : await fetch(FORMSUBMIT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            _subject: subject,
+            _template: 'table',
+            _captcha: 'false',
+            _cc: email,
+            _replyto: email,
+            Nome: name,
+            'E-mail': email,
+            ...campos,
+            Mensagem: message,
+          }),
+          signal: corta.signal,
+        });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || String(data.success) !== 'true') throw new Error(data.message || 'Falha no envio');
+    if (!res.ok || String(url ? data.ok : data.success) !== 'true') throw new Error(data.message || data.erro || 'Falha no envio');
   } catch (e) {
     throw corta.signal.aborted ? new SemConfirmacao('O serviço de e-mail não confirmou o envio') : e;
   } finally {
@@ -59,11 +76,11 @@ export async function sendEmail({ subject, name, email, message, fields = {} }: 
 export type EstadoEnvio = 'idle' | 'sending' | 'slow' | 'sent' | 'unconfirmed' | 'error';
 
 /** Envia e vai contando à tela em que pé está */
-export async function enviar(pedido: EmailPayload, mudar: (estado: EstadoEnvio) => void, { demora = DEMORA, espera = ESPERA_MAX } = {}) {
+export async function enviar(pedido: EmailPayload, mudar: (estado: EstadoEnvio) => void, { demora = DEMORA, espera = ESPERA_MAX, url = CONTATO_URL } = {}) {
   mudar('sending');
   const aviso = setTimeout(() => mudar('slow'), demora);
   try {
-    await sendEmail(pedido, espera);
+    await sendEmail(pedido, espera, url);
     mudar('sent');
   } catch (e) {
     mudar(e instanceof SemConfirmacao ? 'unconfirmed' : 'error');

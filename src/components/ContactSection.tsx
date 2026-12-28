@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { COMPANY_PROFILE, CONTACT_OPTIONS, whatsappLink } from '../data/servicesData.ts';
 import { PROSPECTO_PDF } from '../lib/routes.ts';
-import { enviar, openMailto, type EstadoEnvio } from '../lib/sendEmail.ts';
+import { avisoDaCopia, enviar, openMailto, RECEBE, type EstadoEnvio } from '../lib/sendEmail.ts';
 import { AvisoEnvio, AvisoPrivacidade, btnPrimary, btnWhatsApp, CampoIsca, Container, Icon, SectionHeader, WhatsAppIcon } from './ui.tsx';
 
 interface ContactSectionProps {
@@ -256,12 +256,12 @@ export default function ContactSection({ defaultService }: ContactSectionProps) 
 
             <CampoIsca value={isca} onChange={setIsca} />
             <div className="space-y-1">
-              <p className="text-sm text-slate-500">No envio por e-mail, você recebe uma cópia da mensagem.</p>
+              <p className="text-sm text-slate-500">No envio por e-mail, você recebe {RECEBE}.</p>
               <AvisoPrivacidade />
             </div>
             <AvisoEnvio
               estado={status}
-              enviado={`Mensagem enviada! Uma cópia foi para ${email}. Responderemos em breve.`}
+              enviado={`Mensagem enviada! Responderemos em breve. ${avisoDaCopia(email)}`}
               whatsapp={whatsHref}
               abrirEmail={() => openMailto(subject, summary, email)}
             />

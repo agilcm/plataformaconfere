@@ -103,13 +103,13 @@ export function AvisoEnvio({ estado, enviado, whatsapp, abrirEmail }: { estado: 
   if (estado === 'slow')
     return (
       <p role="status" className={`${caixa} text-sky-900 bg-sky-50 border-sky-200`}>
-        Ainda enviando: o serviço de e-mail está lento e pode levar até dois minutos. Se não quiser esperar, {peloWhatsApp}.
+        Ainda enviando: está demorando mais que o normal. Se não quiser esperar, {peloWhatsApp}.
       </p>
     );
   return (
     <p role="alert" className={`${caixa} text-amber-900 bg-amber-50 border-amber-200`}>
       {estado === 'unconfirmed'
-        ? 'Não recebemos a confirmação do envio. Se a cópia chegar no seu e-mail, deu certo. Para garantir, '
+        ? 'Não recebemos a confirmação do envio. Se chegar um e-mail sobre ela para você, deu certo. Para garantir, '
         : 'Não conseguimos enviar agora. Se puder, '}
       {peloWhatsApp} ou{' '}
       <button type="button" onClick={abrirEmail} className="font-bold underline cursor-pointer">

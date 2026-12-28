@@ -8,6 +8,7 @@ import WhatsAppFloatingButton from '../components/WhatsAppFloatingButton.tsx';
 import { Container } from '../components/ui.tsx';
 import { COMPANY_PROFILE } from '../data/servicesData.ts';
 import { ROUTES } from '../lib/routes.ts';
+import { CONTATO_URL } from '../lib/sendEmail.ts';
 
 /** Data da última revisão do texto (AAAA-MM-DD) */
 export const PRIVACIDADE_EM = '2026-12-26';
@@ -32,7 +33,9 @@ const SECOES: { titulo: string; texto: ReactNode[] }[] = [
     titulo: 'O que você nos envia',
     texto: [
       'Nos formulários de orçamento e de contato, recebemos só o que você preenche: nome, empresa ou órgão, cidade, e-mail, telefone, o serviço que procura e a mensagem. Usamos esses dados para responder, montar a proposta e, se fecharmos, cumprir o contrato.',
-      'O envio por e-mail passa pelo FormSubmit, o serviço que recebe o formulário e entrega a mensagem na nossa caixa de entrada. Uma cópia vai para o e-mail que você informou.',
+      CONTATO_URL
+        ? 'O envio por e-mail passa pelo Google: um programa na nossa própria conta recebe o formulário e entrega a mensagem na nossa caixa de entrada. Uma confirmação vai para o e-mail que você informou.'
+        : 'O envio por e-mail passa pelo FormSubmit, o serviço que recebe o formulário e entrega a mensagem na nossa caixa de entrada. Uma cópia vai para o e-mail que você informou.',
       'Nos botões de WhatsApp, a conversa abre com um texto pronto e nada é enviado até você tocar em enviar. A partir daí vale também a política do próprio WhatsApp.',
     ],
   },
