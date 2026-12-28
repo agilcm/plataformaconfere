@@ -810,6 +810,8 @@ export const SITUACOES_EMPENHO = [
   ['perto', 'Número parecido no e-mail'],
   ['nao-achado', 'Não achei no e-mail'],
   ['sem-email', 'Órgão não manda empenho por e-mail'],
+  // a nota trocou o número, e o e-mail prova qual é o empenho certo
+  ['confere-certo', 'Confere com o e-mail, com o empenho certo'],
   ['confere', 'Confere com o e-mail'],
 ];
 const ehCamaraNome = (s) => /\bCAMARA\b/.test(sem(s));
@@ -831,11 +833,15 @@ function umDigito(a, b) {
  * Confere o empenho citado em cada nota de órgão público com os documentos que chegaram por e-mail (empenho, AF, OF,
  * OC, solicitação): confere, ano errado, número parecido, OF/OC/solicitação no lugar do empenho, número do processo,
  * empenho de outro órgão da cidade, sem empenho (com o empenho provável pelo valor) ou não achado.
+ * Quando a nota trocou o número e o e-mail prova o empenho certo, também confere, e `certo` diz qual é. Prova: o documento
+ * citado (OC, OF, AF, solicitação) traz o empenho; ou, com o ano ou um dígito trocado (ou o empenho escrito no lugar do
+ * processo), o valor do empenho é o da nota ou o da soma das notas que citam aquele mesmo número (entrega em partes).
  * @param {any[]} notas
  * @param {any[]} documentos  { orgao, cnpj, cidade, data, tipo, numero, empenho[], solicitacao, refs[], total }
  * @param {any[]} processos   leitura da pasta (para reconhecer o número do processo)
  * @param {any} [controle]    planilha de controle (nota cancelada não entra; carta de correção avisa)
- * @returns {Map<number, { situacao: string, itens: { citado: string, situacao: string, sugestao: string }[], carta: boolean }>}
+ * @returns {Map<number, { situacao: string, itens: { citado: string, situacao: string, sugestao: string, certo?: string, erro?: string }[], carta: boolean }>}
+ *   certo: o empenho que a nota devia citar; erro: o que é o número que ela cita ("nº da OC", "ano trocado"...)
  */
 export function conferirEmpenhos(notas, documentos = [], processos = [], controle = null) {
   const ctrl = indiceDoControle(controle);
@@ -849,9 +855,16 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
   const dias = (a, b) => Math.round((Date.parse(dia(b)) - Date.parse(dia(a))) / 864e5);
   const ordem = new Map(SITUACOES_EMPENHO.map(([id], i) => [id, i]));
   const out = new Map();
+  const conta = (n) => estadoDaNotaNoControle(ctrl?.notas.get(n.numero))?.conta !== false && publico(n);
+  const chaveCitada = (bruto, n) => refChave(bruto) || `${digitosSemZero(bruto)}/${dia(n.emissao).slice(0, 4)}`;
+  // quanto somam as notas do órgão que citam cada número
+  const somaDosQueCitam = new Map();
+  for (const n of (notas || []).filter(conta))
+    for (const k of new Set((n.ref?.empenho || []).map((b) => `${soDigitos(n.cnpj)}|${chaveCitada(b, n)}`)))
+      somaDosQueCitam.set(k, (somaDosQueCitam.get(k) || 0) + n.total);
+  const mesmoValor = (a, b) => a > 0 && Math.abs(a - b) <= Math.max(0.01, b * 0.001);
   for (const n of notas || []) {
-    const e = estadoDaNotaNoControle(ctrl?.notas.get(n.numero));
-    if ((e && !e.conta) || !publico(n)) continue;
+    if (!conta(n)) continue;
     const cidadeN = cidadeChave(n.municipio) || cidadeChave(cidadeDoOrgao(n.orgao));
     const camaraN = ehCamaraNome(n.orgao);
     const doOrgao = docs.filter((d) => (soDigitos(d.cnpj) && soDigitos(d.cnpj) === soDigitos(n.cnpj)) || (d.cidadeK === cidadeN && d.camara === camaraN));
@@ -866,22 +879,17 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
     const carta = /CORREC/.test(sem(ctrl?.notas.get(n.numero)?.status));
     const citados = n.ref?.empenho || [];
     const itens = [];
-    if (!citados.length) {
-      const peloValor = doOrgao.filter(
-        (d) =>
-          d.total &&
-          Math.abs(d.total - n.total) <= Math.max(0.01, n.total * 0.001) &&
-          d.data &&
-          dia(d.data) <= dia(n.emissao) &&
-          dias(d.data, n.emissao) <= 150,
-      );
-      itens.push({ citado: '', situacao: 'sem-empenho', sugestao: [...new Set(peloValor.flatMap((d) => d.emp))].join(' ou ') });
-    }
+    // sem um número que leve ao empenho, só dá para dizer o provável: o do mesmo valor, nos 150 dias antes da nota
+    const provavel = () => {
+      const peloValor = doOrgao.filter((d) => mesmoValor(d.total, n.total) && d.data && dia(d.data) <= dia(n.emissao) && dias(d.data, n.emissao) <= 150);
+      return [...new Set(peloValor.flatMap((d) => d.emp))].join(' ou ');
+    };
+    if (!citados.length) itens.push({ citado: '', situacao: 'sem-empenho', sugestao: provavel() });
     for (const bruto of citados) {
       const anoNota = dia(n.emissao).slice(0, 4);
       const semAno = !refChave(bruto);
       const nr = digitosSemZero(bruto);
-      const k = semAno ? `${nr}/${anoNota}` : refChave(bruto);
+      const k = chaveCitada(bruto, n);
       const [numero, ano] = k.split('/');
       const item = { citado: semAno ? String(bruto) : k, situacao: 'nao-achado', sugestao: '' };
       if (emails.has(k) || (semAno && emails.has(`${nr}/${Number(anoNota) - 1}`))) item.situacao = 'confere';
@@ -893,6 +901,15 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
             !d.emp.includes(k) &&
             [d.solicitacao, d.numero, ...(d.refs || [])].some((r) => r && (refChave(r) === k || (!refChave(r) && digitosSemZero(r) === numero && perto(d)))),
         );
+        // o valor do empenho é o da nota, ou o de todas as que citam o mesmo número
+        const provadoPeloValor = (emp) => {
+          // o mesmo documento pode ter vindo no histórico e na caixa de pedidos: conta uma vez
+          const totais = [...new Map(doOrgao.filter((d) => d.emp.includes(emp)).map((d) => [`${d.tipo}|${d.numero}|${d.total}`, d.total || 0])).values()];
+          const doEmail = [...totais, totais.reduce((s, v) => s + v, 0)];
+          const dasNotas = [n.total, somaDosQueCitam.get(`${soDigitos(n.cnpj)}|${k}`)];
+          return doEmail.some((v) => dasNotas.some((x) => mesmoValor(v, x)));
+        };
+        const unico = (lista) => (lista.length === 1 ? lista[0] : '');
         const deOutro = daCidade.filter((d) => d.emp.includes(k));
         const parecidos = [...new Set(doOrgao.filter(perto).flatMap((d) => d.emp))].filter((x) => x.split('/')[1] === ano && umDigito(x.split('/')[0], numero));
         if (outroCampo.length) {
@@ -904,15 +921,31 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
                 (d.emp.length ? ` → empenho ${d.emp.join(', ')}` : ' (o empenho não veio no documento)'),
             )
             .join('; ');
-        } else if (procs.has(k)) item.situacao = 'processo';
-        else if (deOutro.length) [item.situacao, item.sugestao] = ['outro-orgao', [...new Set(deOutro.map((d) => d.orgao))].join(', ')];
-        else if (outroAno.length) [item.situacao, item.sugestao] = ['ano', outroAno.join(', ')];
-        else if (parecidos.length) [item.situacao, item.sugestao] = ['perto', parecidos.join(', ')];
-        else if (!doOrgao.length) item.situacao = 'sem-email';
+          const doDocumento = [...new Set(outroCampo.flatMap((d) => d.emp))];
+          item.certo = outroCampo.length === 1 ? doDocumento.join(', ') : unico(doDocumento) || unico(doDocumento.filter(provadoPeloValor));
+          const d = outroCampo.find((x) => x.emp.includes(item.certo)) || outroCampo[0];
+          const ehEle = (r) => !!r && (refChave(r) === k || (!refChave(r) && digitosSemZero(r) === numero));
+          item.erro = ehEle(d.numero)
+            ? `nº da ${d.tipo || 'ordem'}`
+            : ehEle(d.solicitacao)
+              ? 'nº da solicitação'
+              : `outro nº da ${d.tipo || 'ordem'} ${d.numero || ''}`.trim();
+        } else if (procs.has(k)) {
+          [item.situacao, item.sugestao, item.erro] = ['processo', provavel(), 'nº do processo'];
+          // campos trocados: o empenho está escrito na nota, mas no lugar do processo
+          item.certo = unico([...emails].filter((e) => (n.ref?.processo || []).some((r) => refChave(r) === e) && provadoPeloValor(e)));
+        } else if (deOutro.length) [item.situacao, item.sugestao] = ['outro-orgao', [...new Set(deOutro.map((d) => d.orgao))].join(', ')];
+        else if (outroAno.length) {
+          [item.situacao, item.sugestao, item.erro] = ['ano', outroAno.join(', '), 'ano trocado'];
+          item.certo = unico(outroAno.filter(provadoPeloValor));
+        } else if (parecidos.length) {
+          [item.situacao, item.sugestao, item.erro] = ['perto', parecidos.join(', '), 'dígito trocado'];
+          item.certo = unico(parecidos.filter(provadoPeloValor));
+        } else if (!doOrgao.length) item.situacao = 'sem-email';
       }
       itens.push(item);
     }
-    const pior = itens.reduce((m, x) => (ordem.get(x.situacao) < ordem.get(m) ? x.situacao : m), 'confere');
+    const pior = itens.map((x) => (x.certo ? 'confere-certo' : x.situacao)).reduce((m, s) => (ordem.get(s) < ordem.get(m) ? s : m), 'confere');
     out.set(n.numero, { situacao: pior, itens, carta });
   }
   return out;

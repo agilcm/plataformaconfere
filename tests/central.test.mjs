@@ -567,6 +567,13 @@ test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, a
     doc({ empenho: ['755/2026'], data: '2026-05-02' }),
     doc({ empenho: ['900/2026'], total: 150, data: '2026-04-01' }),
     doc({ orgao: 'Câmara Municipal de Vila Exemplo', cnpj: '22.222.222/0001-22', empenho: ['77/2026'] }),
+    // para as notas que trocaram o número e o e-mail prova o certo
+    doc({ empenho: ['3100/2025'], data: '2025-08-01', total: 1560 }),
+    doc({ tipo: 'OF', numero: '9001', empenho: ['1399/2026'], data: '2026-06-01', total: 500 }),
+    doc({ tipo: 'SE', numero: '650/2026', solicitacao: '650/2026', data: '2026-06-01', total: 90 }),
+    doc({ tipo: 'AF', numero: '7223/2026', refs: ['3954/2026'], empenho: ['7223/2026'], data: '2026-08-01', total: 800 }),
+    doc({ empenho: ['5131/2026'], data: '2026-05-02', total: 777 }),
+    doc({ empenho: ['7001/2026'], data: '2026-05-02', total: 333 }),
   ];
   const ref = (empenho) => ({ processo: [], empenho, ordem: [], solicitacao: [], pregao: [], parcial: false });
   const notas = [
@@ -590,16 +597,26 @@ test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, a
       municipio: 'Outra Cidade-MG',
     }),
     nota(609, [item('CANETA', 10, 2)], { emissao: '2026-03-10', ref: ref(['1/2026']) }),
+    nota(610, [item('TENIS', 10, 156)], { emissao: '2025-08-20', ref: ref(['3100/2023']) }),
+    nota(611, [item('BOLA', 10, 30)], { emissao: '2026-06-10', ref: ref(['13999/2026']) }),
+    nota(612, [item('BOLA', 10, 20)], { emissao: '2026-06-20', ref: ref(['13999/2026']) }),
+    nota(613, [item('REDE', 1, 90)], { emissao: '2026-06-10', ref: ref(['650/2026']) }),
+    nota(614, [item('REDE', 8, 100)], { emissao: '2026-08-10', ref: ref(['3954/2026']) }),
+    nota(615, [item('APITO', 7, 111)], { emissao: '2026-05-20', ref: ref(['140/2026']) }),
+    nota(618, [item('MESA', 1, 333)], { emissao: '2026-05-20', ref: { ...ref(['140/2026']), processo: ['7001/2026'] } }),
+    nota(616, [item('CANETA', 10, 2)], { emissao: '2026-03-10', ref: ref(['1500/2026', '321/2026']) }),
+    nota(617, [item('CANETA', 10, 2)], { emissao: '2026-03-10', ref: ref(['321/2026', '888888/2026']) }),
   ];
   const processos = [proc('pm-vila|140|2026', { edital: { numero: '33', ano: '2026' } })];
   const controle = { notas: [{ numero: 609, status: 'Canceladas', processo: 'Canceladas' }], itensNota: [], itens: [], licitacoes: [] };
   const c = conferirEmpenhos(notas, documentos, processos, controle);
   const sit = (n) => c.get(n)?.situacao;
   assert.equal(sit(601), 'confere');
-  assert.equal(sit(602), 'outro-campo');
-  assert.match(c.get(602).itens[0].sugestao, /2468\/2026/);
+  assert.equal(sit(602), 'confere-certo', 'cita a OC, e o e-mail da OC traz o empenho');
+  assert.deepEqual([c.get(602).itens[0].certo, c.get(602).itens[0].erro], ['2468/2026', 'nº da OC']);
   assert.equal(sit(603), 'ano');
   assert.equal(c.get(603).itens[0].sugestao, '4784/2024');
+  assert.ok(!c.get(603).itens[0].certo, 'sem o valor do empenho não há prova: continua a corrigir');
   assert.equal(sit(604), 'perto');
   assert.equal(c.get(604).itens[0].sugestao, '755/2026');
   assert.equal(sit(605), 'processo');
@@ -608,6 +625,25 @@ test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, a
   assert.equal(sit(607), 'outro-orgao', 'a nota da câmara cita um empenho da prefeitura');
   assert.equal(sit(608), 'sem-email');
   assert.equal(c.has(609), false, 'nota cancelada não entra');
+
+  // o e-mail prova o empenho certo: confere, dizendo qual é
+  assert.equal(sit(610), 'confere-certo');
+  assert.deepEqual([c.get(610).itens[0].certo, c.get(610).itens[0].erro], ['3100/2025', 'ano trocado'], 'o ano trocado, com o mesmo valor');
+  for (const n of [611, 612])
+    assert.deepEqual([sit(n), c.get(n).itens[0].certo], ['confere-certo', '1399/2026'], 'entrega em partes: as notas somam o empenho');
+  assert.equal(c.get(611).itens[0].erro, 'dígito trocado');
+  assert.deepEqual([sit(614), c.get(614).itens[0].certo, c.get(614).itens[0].erro], ['confere-certo', '7223/2026', 'outro nº da AF 7223/2026']);
+  assert.deepEqual(
+    [sit(618), c.get(618).itens[0].certo, c.get(618).itens[0].erro],
+    ['confere-certo', '7001/2026', 'nº do processo'],
+    'campos trocados na nota',
+  );
+  assert.equal(sit(616), 'confere-certo', 'um empenho certo e outro trocado');
+  // sem prova, continua a corrigir
+  assert.equal(sit(613), 'outro-campo', 'a solicitação veio sem o empenho');
+  assert.ok(!c.get(613).itens[0].certo);
+  assert.deepEqual([sit(615), c.get(615).itens[0].sugestao], ['processo', '5131/2026'], 'cita o processo: o empenho provável pelo valor');
+  assert.equal(sit(617), 'nao-achado', 'basta um número sem explicação para a nota não conferir');
 });
 
 test('hora com fuso sai no horário de Brasília; a que vem sem fuso (data do pregão) fica como está', async () => {

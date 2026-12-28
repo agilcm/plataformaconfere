@@ -400,8 +400,13 @@ interface AlertasDados {
   atualizadoEm: string;
   alertas: Alerta[];
 }
-/** Conferência do empenho citado em cada nota com o que chegou por e-mail */
-type Conferencia = Map<number, { situacao: string; itens: { citado: string; situacao: string; sugestao: string }[]; carta: boolean }>;
+/** O empenho citado na nota x o que chegou por e-mail (central.js, conferirEmpenhos). `certo`: o que o e-mail prova quando ela trocou o número */
+interface ConferenciaDaNota {
+  situacao: string;
+  itens: { citado: string; situacao: string; sugestao: string; certo?: string; erro?: string }[];
+  carta: boolean;
+}
+type Conferencia = Map<number, ConferenciaDaNota>;
 /** As listas cifradas da central (notas, pedidos, planilha de controle e empenhos do e-mail) abrem juntas, com o login do Privado */
 interface Listas {
   notas: Cofre<NotasDados>;
@@ -1708,11 +1713,12 @@ function ItensGanhos({
 
 // ---------------------------------------------------------------- Notas emitidas
 
-const referencia = (n: Nota) =>
+/** O que a nota cita, com o empenho certo no lugar do que ela trocou ("3983/2026 (na nota: 1143/2026)") */
+const referencia = (n: Nota, c?: ConferenciaDaNota) =>
   [
     n.ref?.processo?.length ? `Processo ${n.ref.processo.join(', ')}` : '',
     n.ref?.pregao?.length ? `Pregão ${n.ref.pregao.join(', ')}` : '',
-    n.ref?.empenho?.length ? `Empenho ${n.ref.empenho.join(', ')}` : '',
+    n.ref?.empenho?.length ? `Empenho ${n.ref.empenho.map((e, k) => (c?.itens[k]?.certo ? `${c.itens[k].certo} (na nota: ${e})` : e)).join(', ')}` : '',
     n.ref?.ordem?.length ? `OF/AF ${n.ref.ordem.join(', ')}` : '',
     n.ref?.solicitacao?.length ? `Solicitação ${n.ref.solicitacao.join(', ')}` : '',
     n.ref?.parcial ? 'nota parcial' : '',
@@ -1727,27 +1733,39 @@ const NOTA_FORA = new Set(['cancelada', 'inutilizada', 'anulada', 'duplicada', '
 const EMPENHO_A_CORRIGIR = new Set(['outro-campo', 'processo', 'outro-orgao', 'ano', 'perto']);
 const COR_EMPENHO: Record<string, string> = {
   confere: 'bg-emerald-50 text-emerald-800',
+  'confere-certo': 'bg-emerald-50 text-emerald-800',
   'sem-email': 'bg-slate-100 text-slate-600',
   'nao-achado': 'bg-slate-100 text-slate-700',
   'sem-empenho': 'bg-red-50 text-red-800',
 };
-function EmpenhoDaNota({ c }: { c?: { situacao: string; itens: { citado: string; situacao: string; sugestao: string }[]; carta: boolean } }) {
+function EmpenhoDaNota({ c }: { c?: ConferenciaDaNota }) {
   if (!c) return <span className="text-slate-400">—</span>;
   const nome = (id: string) => SITUACOES_EMPENHO.find(([k]) => k === id)?.[1] || id;
   return (
     <span className="block">
       <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${COR_EMPENHO[c.situacao] || 'bg-amber-100 text-amber-900'}`}>
-        {nome(c.situacao)}
+        {nome(c.situacao === 'confere-certo' ? 'confere' : c.situacao)}
       </span>
       {c.itens
         .filter((i) => i.situacao !== 'confere')
-        .map((i, k) => (
-          <span key={k} className="block mt-0.5 text-xs text-slate-600">
-            {i.citado ? `cita ${i.citado}` : ''}
-            {i.sugestao ? `${i.citado ? ' · ' : ''}${i.situacao === 'sem-empenho' ? 'provável pelo valor: ' : 'no e-mail: '}${i.sugestao}` : ''}
-          </span>
-        ))}
-      {c.carta && c.situacao !== 'confere' && <span className="block text-xs text-sky-800">tem carta de correção: veja se ela corrigiu</span>}
+        .map((i, k) =>
+          i.certo ? (
+            <span key={k} className="block mt-0.5 text-xs text-slate-600">
+              empenho certo: <strong className="text-sm text-[#0F2053] tabular-nums">{i.certo}</strong>
+              <span className="block">
+                a nota diz {i.citado} ({i.erro})
+              </span>
+            </span>
+          ) : (
+            <span key={k} className="block mt-0.5 text-xs text-slate-600">
+              {i.citado ? `cita ${i.citado}` : ''}
+              {i.sugestao
+                ? `${i.citado ? ' · ' : ''}${i.situacao === 'sem-empenho' || i.situacao === 'processo' ? 'provável pelo valor: ' : 'no e-mail: '}${i.sugestao}`
+                : ''}
+            </span>
+          ),
+        )}
+      {c.carta && !c.situacao.startsWith('confere') && <span className="block text-xs text-sky-800">tem carta de correção: veja se ela corrigiu</span>}
     </span>
   );
 }
@@ -1803,7 +1821,10 @@ function NotasEmitidas({
           (!empenho ||
             (empenho === 'corrigir' && EMPENHO_A_CORRIGIR.has(conferencia?.get(n.numero)?.situacao || '')) ||
             conferencia?.get(n.numero)?.situacao === empenho) &&
-          contem(`${n.numero} ${n.orgao} ${n.cnpj} ${n.municipio} ${referencia(n)} ${n.itens.map((i) => i.descricao).join(' ')}`, busca),
+          contem(
+            `${n.numero} ${n.orgao} ${n.cnpj} ${n.municipio} ${referencia(n, conferencia?.get(n.numero))} ${n.itens.map((i) => i.descricao).join(' ')}`,
+            busca,
+          ),
       )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir));
   }, [notas, orgao, ano, busca, ordem, ligacao, situacaoNota, empenho, central, conferencia]);
@@ -1948,8 +1969,8 @@ function NotasEmitidas({
               >
                 Empenho
               </th>
-              <th scope="col" className="p-3 font-semibold">
-                Referência na nota
+              <th scope="col" className="p-3 font-semibold" title="O que a nota cita; quando ela trocou o número do empenho, o certo pelo e-mail">
+                Referência
               </th>
             </tr>
           </thead>
@@ -2008,7 +2029,9 @@ function NotasEmitidas({
                     <td className="p-3 min-w-[13rem]">
                       <EmpenhoDaNota c={conferencia?.get(n.numero)} />
                     </td>
-                    <td className="p-3 text-slate-600 min-w-[16rem]">{referencia(n) || <span className="text-slate-400">—</span>}</td>
+                    <td className="p-3 text-slate-600 min-w-[16rem]">
+                      {referencia(n, conferencia?.get(n.numero)) || <span className="text-slate-400">—</span>}
+                    </td>
                   </tr>
                   {abrir && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
@@ -2460,7 +2483,7 @@ function notasProvaveis(conferencia: Conferencia | null): Map<string, NotaProvav
   for (const [nota, c] of conferencia || [])
     for (const it of c.itens)
       if (it.situacao === 'perto')
-        for (const e of it.sugestao.split(', ').filter(Boolean)) if (!m.has(semZeros(e))) m.set(semZeros(e), { nota, citado: it.citado });
+        for (const e of (it.certo || it.sugestao).split(', ').filter(Boolean)) if (!m.has(semZeros(e))) m.set(semZeros(e), { nota, citado: it.citado });
   return m;
 }
 const notaProvavelDe = (pd: Pedido, provaveis: Map<string, NotaProvavel>) =>
