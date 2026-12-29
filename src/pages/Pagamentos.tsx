@@ -6,7 +6,7 @@ import { Icon } from '../components/ui.tsx';
 import { deBase64, paraBase64 } from '../lib/cofre.js';
 import { guardarExtrato, marcarCobranca, marcarNotaCobrada, marcarNotaPaga, usePagamentosDaEquipe, type PagamentosDaEquipe } from '../lib/meusEditais.ts';
 import { lerXlsxAbas } from '../lib/planilhaLeitura.js';
-import { cobrancasDoGrupo, cobrancasPorNota, comoCobrou, ultimaCobranca } from '../lib/privado/cobrancas.js';
+import { cobrancasDoGrupo, comoCobrou, ultimaCobranca } from '../lib/privado/cobrancas.js';
 import { abrirJson, chaveDaSessao, fecharJson } from '../lib/privado/cofreDaSessao.ts';
 import { nomeDoPedido } from '../lib/privado/nomePedido.js';
 import {
@@ -103,7 +103,16 @@ export type CobrancasPorNota = Map<number, CobrancaDaNota[]>;
 export interface CobrancasDados {
   versao: number;
   lidoAte: string;
-  cobrancas: { id: string; em: string; notas: number[]; conversa?: string; resposta?: string }[];
+  /** quando o leitor de e-mails passa sozinho: "nos dias úteis, às 6h, 12h e 17h" */
+  rotina?: string;
+  cobrancas: { id: string; em: string; notas: number[]; conversa?: string; refs?: string[]; orgao?: string; todas?: boolean; resposta?: string }[];
+}
+/** O e-mail de cobrança que não deu em nenhuma nota em aberto (pagas: as que ele cobrou depois de pagas) */
+export interface CobrancaSolta {
+  dia: string;
+  link: string;
+  orgao: string;
+  pagas: number[];
 }
 interface LinhaAReceber {
   numero: number;
@@ -148,8 +157,8 @@ const soma = <T,>(l: T[], f: (x: T) => number) => l.reduce((s, x) => s + (f(x) |
 
 // ---------------------------------------------------------------- os dados
 
-/** Junta o extrato publicado, o que a equipe importou no site, as notas marcadas à mão e quando cada uma foi cobrada */
-export function usePagamentos<N extends NotaMinima>(base: { dados: PagamentosDados | null; estado: string }, lidas: N[], emails: CobrancasDados | null) {
+/** Junta o extrato publicado, o que a equipe importou no site e as notas marcadas à mão */
+export function usePagamentos<N extends NotaMinima>(base: { dados: PagamentosDados | null; estado: string }, lidas: N[]) {
   const daEquipe = usePagamentosDaEquipe();
   const [importado, setImportado] = useState<PagamentosDados | null>(null);
   const cofre = daEquipe.extrato?.cofre || '';
@@ -171,8 +180,7 @@ export function usePagamentos<N extends NotaMinima>(base: { dados: PagamentosDad
     () => comOQueAEquipeDisse([...lidas, ...(notasDoExtrato(pagamentos, lidas) as unknown as N[])], daEquipe) as N[],
     [pagamentos, lidas, daEquipe],
   );
-  const cobradas = useMemo(() => cobrancasPorNota(emails?.cobrancas, daEquipe) as CobrancasPorNota, [emails, daEquipe]);
-  return { pagamentos, notas, cobradas, marcas: daEquipe.cobrancas };
+  return { pagamentos, notas, daEquipe };
 }
 
 interface Contexto {
@@ -404,6 +412,8 @@ function ImportarExtrato({ pagamentos, base }: { pagamentos: Pagamentos; base: P
 // ---------------------------------------------------------------- Painel: a receber
 
 const lista = (n: number[]) => (n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} e ${n.at(-1)}`);
+/** "nota 40" ou "notas 40 e 51" */
+const quais = (n: number[]) => `${n.length === 1 ? 'nota' : 'notas'} ${lista(n)}`;
 
 /** O texto da cobrança de um órgão, para copiar ou abrir no Gmail, e a marca de quando foi cobrado */
 function Cobranca({ g }: { g: GrupoACobrar }) {
@@ -498,7 +508,6 @@ function Grupo({
       ) as { feitas: (CobrancaDaNota & { notas: number[] })[]; faltam: number[] },
     [g, cobradas],
   );
-  const quais = (n: number[]) => `${n.length === 1 ? 'nota' : 'notas'} ${lista(n)}`;
   return (
     <li className="py-3">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -655,7 +664,8 @@ export function AReceber({
   semLancamento,
   cobradas,
   marcas,
-  emailsAte,
+  emails,
+  soltas,
   verPedido,
   verNotas,
 }: {
@@ -667,8 +677,9 @@ export function AReceber({
   cobradas: CobrancasPorNota;
   /** o que a equipe marcou no site, por CNPJ */
   marcas: PagamentosDaEquipe['cobrancas'];
-  /** até que dia os e-mails enviados já foram lidos, atrás de cobrança */
-  emailsAte: string;
+  /** os e-mails de cobrança lidos: até que dia, ou a rotina do leitor */
+  emails: CobrancasDados | null;
+  soltas: CobrancaSolta[];
   verPedido: (id: string) => void;
   verNotas: (filtro: string) => void;
 }) {
@@ -718,10 +729,12 @@ export function AReceber({
           <h3 className="mt-4 font-bold text-[#0F2053]">
             Para cobrar <span className="font-semibold text-slate-500">· {moeda(r.valorCobrar)}</span>
           </h3>
-          {emailsAte && (
+          {emails && (
             <p className="text-sm text-slate-600">
-              E-mails de cobrança lidos até {dataBR(emailsAte)}. Cobrou depois, ou por telefone? Marque “Cobrei hoje” na nota: a data aparece para a equipe
-              toda.
+              {emails.rotina
+                ? `Mandou e-mail cobrando? O leitor de e-mails anota sozinho, ${emails.rotina}. Foi por telefone ou WhatsApp?`
+                : `E-mails de cobrança lidos até ${dataBR(emails.lidoAte)}. Cobrou depois, ou por telefone?`}{' '}
+              Marque “Cobrei hoje” na nota: a data aparece para a equipe toda.
             </p>
           )}
           <ul className="divide-y divide-slate-100">
@@ -732,6 +745,25 @@ export function AReceber({
         </>
       )}
       {pagamentos.em && !r.notas && <p className="mt-3 font-semibold text-emerald-700">Tudo recebido.</p>}
+      {soltas.length > 0 && (
+        <ul className="mt-3 text-[15px] text-slate-700">
+          {soltas.map((c) => (
+            <li key={`${c.dia}${c.link}`}>
+              {c.link ? (
+                <a href={c.link} target="_blank" rel="noopener noreferrer" className={elo}>
+                  E-mail cobrando em {dataBR(c.dia)}
+                </a>
+              ) : (
+                `E-mail cobrando em ${dataBR(c.dia)}`
+              )}
+              {c.orgao && ` (${c.orgao})`}:{' '}
+              {c.pagas.length
+                ? `${quais(c.pagas)} já ${c.pagas.length === 1 ? 'estava paga' : 'estavam pagas'}.`
+                : 'não achei de qual nota em aberto ele fala. Veja o e-mail e marque “Cobrei hoje” na nota certa.'}
+            </li>
+          ))}
+        </ul>
+      )}
       {r.entrega.length > 0 && (
         <Dobra
           titulo={`Resolver a entrega antes de cobrar · ${plural(r.entrega.length, 'nota', 'notas')}`}

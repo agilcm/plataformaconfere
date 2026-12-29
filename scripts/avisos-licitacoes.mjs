@@ -19,7 +19,7 @@ import { daVespera, deHoje, montarAgenda } from '../src/lib/privado/agenda.js';
 import { montarCentral, pedidosCobrados, pedidosParaEntregar, recadosDosPedidos } from '../src/lib/privado/central.js';
 import { montarConcorrer } from '../src/lib/privado/concorrer.js';
 import { nomeDoPedido } from '../src/lib/privado/nomePedido.js';
-import { cobrancasDoGrupo, cobrancasPorNota, comoCobrou } from '../src/lib/privado/cobrancas.js';
+import { cobrancasDoGrupo, cobrancasPorNota, comoCobrou, ligarCobrancas } from '../src/lib/privado/cobrancas.js';
 import { aReceber, montarPagamentos, notasDoExtrato } from '../src/lib/privado/pagamentos.js';
 import { comOQueAEquipeDisse, pagamentosDaEquipe } from '../src/lib/privado/pagamentosDaEquipe.js';
 import { completarRef } from '../src/lib/privado/notas.js';
@@ -203,7 +203,8 @@ async function main() {
   const atrasadas = agenda.filter((e) => e.tipo === 'entrega' && e.atrasado);
   const atas = atasVencendo(processos, central);
   const recados = recadosDosPedidos(pedidos?.pedidos || [], alertas?.alertas || [], central, notas);
-  const cobradas = cobrancasPorNota(emailsDeCobranca?.cobrancas, daEquipe);
+  const emails = ligarCobrancas(emailsDeCobranca?.cobrancas, { notas, pedidos: pedidos?.pedidos || [], central, pagamentos, alertas: alertas?.alertas || [] });
+  const cobradas = cobrancasPorNota(emails.ligadas, daEquipe);
   const semana = {
     recados,
     cobradas,
@@ -216,7 +217,7 @@ async function main() {
   console.log(
     `Avisos: ${processos.length} licitações, ${vaiEntrar.length} em que a Ágil vai entrar, ${agenda.length} compromissos na agenda, ` +
       `${vespera.length} para avisar (hoje e véspera), ` +
-      `${atrasadas.length} entregas atrasadas, ${semana.entregar.abertos.length} pedidos para entregar, ${semana.cobrados.length} cobrados pelo órgão, ${semana.receber.notas} notas a receber (${notas.filter((n) => n.cancelado).length} canceladas fora), ${lidas.length} notas lidas (${lidas.filter((n) => n.ref?.empenho?.length).length} citam o empenho), ${cobradas.size} já cobradas, ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
+      `${atrasadas.length} entregas atrasadas, ${semana.entregar.abertos.length} pedidos para entregar, ${semana.cobrados.length} cobrados pelo órgão, ${semana.receber.notas} notas a receber (${notas.filter((n) => n.cancelado).length} canceladas fora), ${lidas.length} notas lidas (${lidas.filter((n) => n.ref?.empenho?.length).length} citam o empenho), ${cobradas.size} já cobradas (${emails.ligadas.length} e-mails ligados, ${emails.soltas.length} sem nota), ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
   );
   if (soVer) return;
   if (args.includes('--teste')) return enviar(`✅ Teste dos avisos da Licitações Ágil: ${agenda.length} compromissos na agenda.`);

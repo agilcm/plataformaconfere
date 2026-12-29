@@ -1,0 +1,13 @@
+{
+ "versao": 1,
+ "sobre": "E-mails de cobrança já anotados (SHA-256 do id; nada do conteúdo).",
+ "lidasAte": "2026-12-29",
+ "emails": [
+  "079a7bf8e310ba381478",
+  "0ad758c5b342a814deed",
+  "10d7646ca92b37896042",
+  "6b91dd9a07dd8f6c6b1a",
+  "8b7c0db38133e33e9d2e",
+  "ba4407b0834121268977"
+ ]
+}

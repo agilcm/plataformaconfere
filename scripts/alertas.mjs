@@ -27,13 +27,13 @@ import { EVENTOS_PORTAL, eventoDoPortal, processoNormal } from '../src/lib/priva
 export const VISTOS = `${PASTA_SELOS}/alertas-lidos.json`;
 export const TIPOS_ALERTA = ['empenho', 'licitacao', 'nota', 'orgao'];
 export const marcaDoAlerta = (id) => createHash('sha256').update(`agilcm-alerta:${id}`).digest('hex').slice(0, 20);
-const curto = (s, n) =>
+export const curto = (s, n) =>
   String(s || '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, n);
 /** Tira do texto o que não precisa ir para a central: e-mail, telefone, CPF */
-const limpo = (s) =>
+export const limpo = (s) =>
   String(s || '')
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[e-mail]')
     .replace(/\(?\d{2}\)?\s?\d{4,5}-?\d{4}/g, '[telefone]')

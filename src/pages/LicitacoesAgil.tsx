@@ -43,6 +43,7 @@ import {
   SITUACOES_EMPENHO,
   SITUACOES_ITEM,
 } from '../lib/privado/central.js';
+import { cobrancasPorNota, ligarCobrancas } from '../lib/privado/cobrancas.js';
 import { nomeDoPedido } from '../lib/privado/nomePedido.js';
 import { completarRef } from '../lib/privado/notas.js';
 import { aReceber, pagamentosPorProcesso, prazoDePagamento, semLancamento } from '../lib/privado/pagamentos.js';
@@ -89,6 +90,8 @@ import {
   useSituacaoPagamento,
   type AReceberDados,
   type CobrancasDados,
+  type CobrancasPorNota,
+  type CobrancaSolta,
   type Pagamentos,
   type PagamentosDados,
 } from './Pagamentos.tsx';
@@ -810,7 +813,7 @@ export default function LicitacoesAgil() {
   );
   const notasLidas = useMemo(() => (cofreNotas.dados?.notas || []).map((n) => completarRef(n) as Nota), [cofreNotas.dados]);
   // pago ou não pago: o extrato do Conta Azul, que também traz as notas que a central ainda não leu
-  const { pagamentos, notas, cobradas, marcas } = usePagamentos<Nota>(cofrePagamentos, notasLidas, cofreCobrancas.dados);
+  const { pagamentos, notas, daEquipe } = usePagamentos<Nota>(cofrePagamentos, notasLidas);
   const pedidos = useMemo(() => cofrePedidos.dados?.pedidos || [], [cofrePedidos.dados]);
   const resolvidos = usePedidosResolvidos();
   const central = useMemo(
@@ -854,6 +857,15 @@ export default function LicitacoesAgil() {
     ) as Conferencia;
   }, [cofreNotas.dados, notas, pedidos, processos, central, cofreEmpenhos.dados, cofreControle.dados]);
   const alertas = useMemo(() => cofreAlertas.dados?.alertas || [], [cofreAlertas.dados]);
+  // quando cada nota foi cobrada: os e-mails, levados às notas que estavam em aberto, e o que a equipe marcou
+  const { cobradas, soltas } = useMemo(() => {
+    const l = ligarCobrancas(cofreCobrancas.dados?.cobrancas, { notas, pedidos, central, pagamentos, alertas });
+    const recente = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    return {
+      cobradas: cobrancasPorNota(l.ligadas, daEquipe) as CobrancasPorNota,
+      soltas: (central ? l.soltas : []).filter((c) => c.dia >= recente) as CobrancaSolta[],
+    };
+  }, [cofreCobrancas.dados, notas, pedidos, central, pagamentos, alertas, daEquipe]);
   // nota que cita um empenho com um dígito trocado: o pedido provavelmente já foi faturado (a nota é que precisa de correção)
   const provaveis = useMemo(() => notasProvaveis(conferencia), [conferencia]);
   const recados = useMemo(() => recadosDosPedidos(pedidos, alertas, central, notas) as Recados, [pedidos, alertas, central, notas]);
@@ -1129,8 +1141,9 @@ export default function LicitacoesAgil() {
                         base={cofrePagamentos.dados}
                         semLancamento={foraDoExtrato}
                         cobradas={cobradas}
-                        marcas={marcas}
-                        emailsAte={cofreCobrancas.dados?.lidoAte || ''}
+                        marcas={daEquipe.cobrancas}
+                        emails={cofreCobrancas.dados}
+                        soltas={soltas}
                         verPedido={verPedido}
                         verNotas={verNotas}
                       />
