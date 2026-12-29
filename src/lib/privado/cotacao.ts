@@ -4,10 +4,11 @@
 //   - o Google Drive, com o login de quem tem acesso às planilhas: as da pasta PLANILHAS PARA LICITAÇÕES e as que
 //     seguem o molde fora dela (o arquivo de cada cidade fica na conta da empresa, compartilhado). Só baixa o que mudou
 //     depois da lista publicada, e guarda neste navegador, cifrado com a chave do login.
-import { chaveDoTexto, cifrar, decifrar } from '../cofre.js';
+import { chaveDoTexto } from '../cofre.js';
 import { lerXlsxAbas } from '../planilhaLeitura.js';
 import { CHAVE_PROSPECCAO, chavePeloLogin } from './auth.ts';
 import { cotacoesDe } from './baseCustos.js';
+import { abrirJson, chaveDaSessao, fecharJson } from './cofreDaSessao.ts';
 import { juntarPesquisas, pesquisasDaPlanilha } from './ondeComprar.js';
 import { baixar, exportar, listarFilhos, PASTA, PLANILHA_GOOGLE, procurarArquivos, XLSX, type ArquivoDrive } from './drive.ts';
 
@@ -125,30 +126,11 @@ async function naLoja<T>(modo: IDBTransactionMode, f: (loja: IDBObjectStore) => 
   }
 }
 
-/** A chave das listas desta sessão (quem entrou no Privado); null fora dele: aí nada fica guardado no navegador. */
-async function chaveDaSessao(): Promise<CryptoKey | null> {
-  try {
-    const texto = sessionStorage.getItem(CHAVE_PROSPECCAO);
-    return texto ? await chaveDoTexto(texto) : null;
-  } catch {
-    return null;
-  }
-}
-
-const compactar = async (bytes: Uint8Array, fluxo: CompressionStream | DecompressionStream) =>
-  new Uint8Array(await new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(fluxo as ReadableWritablePair<Uint8Array, Uint8Array>)).arrayBuffer());
-
-async function abrirGuardado(g: Guardado, chave: CryptoKey): Promise<AbaPesquisada[] | null> {
-  try {
-    return JSON.parse(new TextDecoder().decode(await compactar(await decifrar(g.dados, chave), new DecompressionStream('gzip'))));
-  } catch {
-    return null;
-  }
-}
+const abrirGuardado = (g: Guardado, chave: CryptoKey) => abrirJson<AbaPesquisada[]>(g.dados, chave);
 
 async function guardar(id: string, mod: string, abas: AbaPesquisada[], chave: CryptoKey) {
   try {
-    const dados = (await cifrar(await compactar(new TextEncoder().encode(JSON.stringify(abas)), new CompressionStream('gzip')), chave)) as Uint8Array;
+    const dados = await fecharJson(abas, chave);
     await naLoja('readwrite', (l) => l.put({ mod, dados } satisfies Guardado, id));
   } catch {
     /* sem espaço: lê de novo na próxima vez */
@@ -173,8 +155,7 @@ export async function pesquisasPublicadas(): Promise<PesquisasDados | null> {
     if (!texto) return null;
     const r = await fetch(`${import.meta.env.BASE_URL}prospeccao/pesquisas.bin?t=${Date.now()}`, { cache: 'no-store' });
     if (!r.ok) return null;
-    const bytes = await decifrar(new Uint8Array(await r.arrayBuffer()), await chaveDoTexto(texto));
-    return JSON.parse(new TextDecoder().decode(await compactar(bytes, new DecompressionStream('gzip'))));
+    return await abrirJson<PesquisasDados>(new Uint8Array(await r.arrayBuffer()), await chaveDoTexto(texto));
   } catch {
     return null;
   }

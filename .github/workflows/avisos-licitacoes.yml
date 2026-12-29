@@ -3,7 +3,7 @@ run-name: Avisos das licitações${{ (inputs.teste || inputs.so_ver) && ' (teste
 
 # Licitações Ágil pelo Telegram (scripts/avisos-licitacoes.mjs): todo dia útil, de manhã, as disputas e os prazos de hoje e a
 # agenda da véspera (disputa, prazo do portal, entrega de pedido, ata que vence); na segunda-feira, também o resumo da semana (o
-# que o órgão está cobrando, pedidos para entregar, licitações a concorrer e disputas sem o resultado) e as atas que vencem em até
+# que o órgão está cobrando, quem está devendo, pedidos para entregar, licitações a concorrer e disputas sem o resultado) e as atas que vencem em até
 # 60 dias com saldo a pedir. Lê do site as listas cifradas com a senha das listas e, da planilha da equipe (Meus
 # editais), as licitações em que a Ágil vai entrar. Quem chama é o Relógio dos avisos (relogio.yml), uma vez por dia e de novo
 # se falhar.

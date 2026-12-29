@@ -1,8 +1,8 @@
 // Avisos da Licitações Ágil pelo Telegram (workflow "Avisos das licitações", dias úteis de manhã):
 //   todo dia útil   a agenda: as disputas e os prazos de hoje e o que tem data de amanhã até o próximo dia útil (disputa,
 //                   prazo do portal, entrega de pedido, ata que vence), mais quantas entregas estão atrasadas
-//   segunda-feira   o resumo da semana (o que o órgão está cobrando, pedidos para entregar, licitações a concorrer e disputas
-//                   sem o resultado) e as atas que vencem em até 60 dias e ainda têm saldo, para ligar para o órgão antes de perder
+//   segunda-feira   o resumo da semana (o que o órgão está cobrando, quem está devendo, pedidos para entregar, licitações a
+//                   concorrer e disputas sem o resultado) e as atas que vencem em até 60 dias e ainda têm saldo, para ligar para o órgão antes de perder
 // Lê do site o que a central usa: privado/leitura.json (público) e as listas cifradas (notas, pedidos, planilha de
 // controle, alertas), que abre com a senha das listas (segredo PRIVADO_SENHA). As disputas das planilhas de custo criadas vêm
 // da planilha da equipe (Meus editais, segredo MEUS_EDITAIS_SENHA). O log do Actions é público: só mostra quantidades, nunca o
@@ -13,12 +13,14 @@
 //     --teste    monta tudo e manda só "teste" (confere a senha e o Telegram)
 //     --so-ver   monta tudo e não manda nada (o log mostra as quantidades)
 import { gunzipSync } from 'node:zlib';
-import { chaveDaSenha, decifrar } from '../src/lib/cofre.js';
+import { chaveDaSenha, deBase64, decifrar } from '../src/lib/cofre.js';
 import { diaUtil } from '../src/lib/docpref.js';
 import { daVespera, deHoje, montarAgenda } from '../src/lib/privado/agenda.js';
 import { montarCentral, pedidosCobrados, pedidosParaEntregar, recadosDosPedidos } from '../src/lib/privado/central.js';
 import { montarConcorrer } from '../src/lib/privado/concorrer.js';
 import { nomeDoPedido } from '../src/lib/privado/nomePedido.js';
+import { aReceber, montarPagamentos, notasDoExtrato } from '../src/lib/privado/pagamentos.js';
+import { pagamentosDaEquipe } from '../src/lib/privado/pagamentosDaEquipe.js';
 import { participacoes } from '../src/lib/privado/participacoes.js';
 import { pedidosResolvidos } from '../src/lib/privado/pedidosResolvidos.js';
 import { montarDisputas } from '../src/lib/privado/portal.js';
@@ -87,9 +89,9 @@ export function textoVespera(eventos, atrasadas, hoje) {
 /**
  * Resumo da semana: o que está esperando alguém da equipe, ou '' se não houver nada. O mesmo recado do órgão para várias ordens é
  * uma linha só, como no Painel.
- * @param {{ cobrados?: any[], recados?: Map<string, any[]>, entregar?: ReturnType<typeof pedidosParaEntregar>, concorrer?: ReturnType<typeof montarConcorrer> }} d
+ * @param {{ cobrados?: any[], recados?: Map<string, any[]>, entregar?: ReturnType<typeof pedidosParaEntregar>, concorrer?: ReturnType<typeof montarConcorrer>, receber?: ReturnType<typeof aReceber> }} d
  */
-export function textoSemana({ cobrados = [], recados = new Map(), entregar, concorrer } = {}) {
+export function textoSemana({ cobrados = [], recados = new Map(), entregar, concorrer, receber } = {}) {
   const linhas = [];
   const porRecado = new Map();
   for (const pd of cobrados) {
@@ -98,12 +100,20 @@ export function textoSemana({ cobrados = [], recados = new Map(), entregar, conc
     porRecado.set(k, { r, orgao: pd.orgao, docs: [...(porRecado.get(k)?.docs || []), nomeDoPedido(pd)] });
   }
   if (porRecado.size) {
-    linhas.push('', '<b>O órgão está cobrando</b>');
+    linhas.push('', '<b>O órgão está cobrando a entrega</b>');
     for (const { r, orgao, docs } of [...porRecado.values()].slice(0, 8))
       linhas.push(
         `• ${esc(docs.join(', '))} · ${esc(orgao)}, em ${dataBr(r.data.slice(0, 10))}: ${esc(r.texto.length > 220 ? `${r.texto.slice(0, 219)}…` : r.texto)}`,
       );
     if (porRecado.size > 8) linhas.push(`• e mais ${porRecado.size - 8} no Painel`);
+  }
+  if (receber?.cobrar.length) {
+    linhas.push('', `<b>Para cobrar: ${moeda(receber.valorCobrar)}</b>`);
+    for (const g of receber.cobrar.slice(0, 6))
+      linhas.push(
+        `• ${esc(g.orgao)}: <b>${moeda(g.valor)}</b> em ${g.notas.length} ${g.notas.length === 1 ? 'nota' : 'notas'}, a mais antiga há ${g.dias} ${g.dias === 1 ? 'dia' : 'dias'}`,
+      );
+    if (receber.cobrar.length > 6) linhas.push(`• e mais ${receber.cobrar.length - 6} no Painel`);
   }
   const conta = [];
   const n = entregar?.abertos.length || 0;
@@ -161,28 +171,41 @@ async function main() {
   const chave = await chaveDaSenha(process.env.PRIVADO_SENHA);
   const leitura = JSON.parse(new TextDecoder().decode(await baixar('privado/leitura.json')));
   const processos = leitura.resultado?.processos || [];
-  const [notas, pedidos, controle, alertas] = await Promise.all(['notas', 'pedidos', 'controle', 'alertas'].map((n) => lista(n, chave)));
+  const [listaNotas, pedidos, controle, alertas, extrato] = await Promise.all(
+    ['notas', 'pedidos', 'controle', 'alertas', 'pagamentos'].map((n) => lista(n, chave)),
+  );
   // sem a planilha da equipe, o resto da agenda sai assim mesmo
   const editais = await meusEditais().catch((e) => console.log(`::warning::Avisos: ${e.message}`));
-  const central = montarCentral(processos, notas?.notas || [], pedidos?.pedidos || [], agora, controle, pedidosResolvidos(editais));
+  // pago ou não pago: o extrato publicado, o que a equipe importou no site e as notas marcadas à mão
+  const daEquipe = pagamentosDaEquipe(editais);
+  const importado = daEquipe.extrato
+    ? await decifrar(deBase64(daEquipe.extrato.cofre), chave)
+        .then((b) => JSON.parse(gunzipSync(b).toString('utf8')))
+        .catch(() => console.log('::warning::Avisos: não abri o extrato importado no site.'))
+    : null;
+  const pagamentos = montarPagamentos([extrato, importado], daEquipe.notas);
+  const lidas = listaNotas?.notas || [];
+  const notas = [...lidas, ...notasDoExtrato(pagamentos, lidas)];
+  const central = montarCentral(processos, notas, pedidos?.pedidos || [], agora, controle, pedidosResolvidos(editais));
   const disputas = montarDisputas(alertas?.alertas || [], processos, agora);
   const vaiEntrar = participacoes(editais);
   const agenda = montarAgenda({ disputas, pedidos: pedidos?.pedidos || [], central, processos, participacoes: vaiEntrar }, agora);
   const vespera = [...deHoje(agenda, hoje, agora), ...daVespera(agenda, hoje, (d) => !diaUtil(d) && new Date(`${d}T12:00:00Z`).getUTCDay() % 6 !== 0)];
   const atrasadas = agenda.filter((e) => e.tipo === 'entrega' && e.atrasado);
   const atas = atasVencendo(processos, central);
-  const recados = recadosDosPedidos(pedidos?.pedidos || [], alertas?.alertas || [], central, notas?.notas || []);
+  const recados = recadosDosPedidos(pedidos?.pedidos || [], alertas?.alertas || [], central, notas);
   const semana = {
     recados,
     cobrados: pedidosCobrados(pedidos?.pedidos || [], recados, central, agora),
     entregar: pedidosParaEntregar(pedidos?.pedidos || [], central),
     concorrer: montarConcorrer(editais, disputas, agora),
+    receber: aReceber({ notas, pedidos: pedidos?.pedidos || [], processos, central, pagamentos, recados }, hoje),
   };
   const semanal = args.includes('--semanal') || new Date(`${hoje}T12:00:00Z`).getUTCDay() === 1;
   console.log(
     `Avisos: ${processos.length} licitações, ${vaiEntrar.length} em que a Ágil vai entrar, ${agenda.length} compromissos na agenda, ` +
       `${vespera.length} para avisar (hoje e véspera), ` +
-      `${atrasadas.length} entregas atrasadas, ${semana.entregar.abertos.length} pedidos para entregar, ${semana.cobrados.length} cobrados pelo órgão, ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
+      `${atrasadas.length} entregas atrasadas, ${semana.entregar.abertos.length} pedidos para entregar, ${semana.cobrados.length} cobrados pelo órgão, ${semana.receber.notas} notas a receber, ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
   );
   if (soVer) return;
   if (args.includes('--teste')) return enviar(`✅ Teste dos avisos da Licitações Ágil: ${agenda.length} compromissos na agenda.`);

@@ -23,7 +23,7 @@
 //   Drive          a pasta "Licitacoes - Agil": a VER, a organização no Drive e o que precisa de atenção
 // Os processos vêm de privado/leitura.json, que o GitHub Actions grava várias vezes por dia lendo a pasta pelo link público
 // (scripts/privado-dados.mjs). Só os termos (documentos públicos) passam por lá; notas e pedidos vão cifrados.
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ContaGoogle, useLoginGoogle } from '../components/ContaGoogle.tsx';
 import { Icon } from '../components/ui.tsx';
 import { PASTA_LICITACOES_ID } from '../data/privadoConfig.ts';
@@ -43,6 +43,7 @@ import {
   SITUACOES_ITEM,
 } from '../lib/privado/central.js';
 import { nomeDoPedido } from '../lib/privado/nomePedido.js';
+import { aReceber, pagamentosPorProcesso, prazoDePagamento, semLancamento } from '../lib/privado/pagamentos.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
 import { EVENTOS_PORTAL, montarDisputas } from '../lib/privado/portal.js';
 import { montarAgenda } from '../lib/privado/agenda.js';
@@ -57,6 +58,7 @@ import {
   useSincronizacao,
   type Etapa,
   type PedidoResolvido,
+  marcarNotaPaga,
 } from '../lib/meusEditais.ts';
 import { RESOLVIDO_COMO } from '../lib/privado/pedidosResolvidos.js';
 import { distanciaKm } from '../lib/filtrosEditais.js';
@@ -70,6 +72,19 @@ import { Cadeado, useClientesCifrados, useEquipeDoLogin, type EstadoCofre } from
 import { AConcorrer, gruposDe } from './AConcorrer.tsx';
 import RelatoriosLicitacoes from './RelatoriosLicitacoes.tsx';
 import { ComprasDoPedido, FonteDasPesquisas, JaPesquisei, LinkSalvo, usePesquisas, type LinhaCompra, type PesquisasDaAgil } from './OndeComprar.tsx';
+import {
+  AReceber,
+  ComPagamentos,
+  FiltroPago,
+  passaNoFiltro,
+  QuemPaga,
+  SeloPago,
+  usePagamentos,
+  useSituacaoPagamento,
+  type AReceberDados,
+  type Pagamentos,
+  type PagamentosDados,
+} from './Pagamentos.tsx';
 import type { Pesquisa } from '../lib/privado/cotacao.ts';
 import { comprasDoPedido, contaDaCompra, lojaDoLink, ondeComprar, quandoPesquisou } from '../lib/privado/ondeComprar.js';
 import { chaveDoItem, desconto, lucroPrevisto, porcento } from '../lib/privado/descontos.js';
@@ -179,6 +194,8 @@ interface Nota {
   origem?: string;
   /** cancelada pelo evento de cancelamento da NF-e que chegou por e-mail */
   cancelado?: boolean;
+  /** só o extrato do Conta Azul conhece (pagamentos.js): sem os itens nem a chave */
+  doExtrato?: boolean;
 }
 /** Quantas notas vieram do XML da NF-e no e-mail (as outras são do relatório de NF-e) */
 const notasDoEmail = (ns: Nota[]) => ns.filter((n) => n.origem === 'e-mail').length;
@@ -451,6 +468,9 @@ interface ConferenciaDaNota {
 }
 type Conferencia = Map<number, ConferenciaDaNota>;
 /** As listas cifradas da central (notas, pedidos, planilha de controle e empenhos do e-mail) abrem juntas, com o login do Privado */
+/** licitação → quanto entrou e quanto falta receber das notas dela */
+type Recebidos = Map<string, { recebido: number; falta: number; perda: number; notasEmAberto: number; dias: number }>;
+
 interface Listas {
   notas: Cofre<NotasDados>;
   pedidos: Cofre<PedidosDados>;
@@ -651,9 +671,12 @@ function Cabecalho({
   );
 }
 
+/** Colunas de pagamento: o primeiro clique mostra quem deve (há mais tempo ou o maior valor) */
+const DO_MAIOR = new Set(['pago', 'recebido', 'falta']);
 function useOrdem(inicial: string, dirInicial: Direcao = 'desc') {
   const [ordem, setOrdem] = useState<{ col: string; dir: Direcao }>({ col: inicial, dir: dirInicial });
-  const ordenar = (col: string) => setOrdem((o) => (o.col === col ? { col, dir: o.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: 'asc' }));
+  const ordenar = (col: string) =>
+    setOrdem((o) => (o.col === col ? { col, dir: o.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: DO_MAIOR.has(col) ? 'desc' : 'asc' }));
   return { ordem, ordenar };
 }
 
@@ -694,6 +717,7 @@ export default function LicitacoesAgil() {
   const cofreAlertas = useClientesCifrados<AlertasDados>('alertas');
   const cofrePrecos = useClientesCifrados<PrecosDados>('precos');
   const cofreCustos = useClientesCifrados<CustosDados>('custos');
+  const cofrePagamentos = useClientesCifrados<PagamentosDados>('pagamentos');
   const digitados: MapaCustos = useMemo(() => new Map((cofreCustos.dados?.itens || []).map((c) => [c.chave, c])), [cofreCustos.dados]);
   const pesquisas = usePesquisas();
   const listas: Listas = {
@@ -741,7 +765,9 @@ export default function LicitacoesAgil() {
     [processos],
   );
   const atencao = (leitura?.resultado.pendencias.length || 0) + (leitura?.resultado.ver?.arquivos || 0);
-  const notas = useMemo(() => cofreNotas.dados?.notas || [], [cofreNotas.dados]);
+  const notasLidas = useMemo(() => cofreNotas.dados?.notas || [], [cofreNotas.dados]);
+  // pago ou não pago: o extrato do Conta Azul, que também traz as notas que a central ainda não leu
+  const { pagamentos, notas, cobrancas } = usePagamentos<Nota>(cofrePagamentos, notasLidas);
   const pedidos = useMemo(() => cofrePedidos.dados?.pedidos || [], [cofrePedidos.dados]);
   const resolvidos = usePedidosResolvidos();
   const central = useMemo(
@@ -774,7 +800,14 @@ export default function LicitacoesAgil() {
     }));
     const porId = new Map(pedidos.map((pd) => [pd.id, pd]));
     const pedidoDaNota = new Map(notas.map((n) => [n.numero, porId.get(central?.notas.get(n.numero)?.pedido || '')]));
-    return conferirEmpenhos(notas, [...(cofreEmpenhos.dados?.documentos || []), ...dosPedidos], processos, cofreControle.dados, pedidoDaNota) as Conferencia;
+    // a nota que veio só do extrato não diz o que ela cita: não há o que conferir
+    return conferirEmpenhos(
+      notas.filter((n) => !n.doExtrato),
+      [...(cofreEmpenhos.dados?.documentos || []), ...dosPedidos],
+      processos,
+      cofreControle.dados,
+      pedidoDaNota,
+    ) as Conferencia;
   }, [cofreNotas.dados, notas, pedidos, processos, central, cofreEmpenhos.dados, cofreControle.dados]);
   const alertas = useMemo(() => cofreAlertas.dados?.alertas || [], [cofreAlertas.dados]);
   // nota que cita um empenho com um dígito trocado: o pedido provavelmente já foi faturado (a nota é que precisa de correção)
@@ -784,12 +817,34 @@ export default function LicitacoesAgil() {
     () => montarAResolver(pedidos, central, alertas, vistos, provaveis, recados),
     [pedidos, central, alertas, vistos, provaveis, recados],
   );
+  const receber = useMemo(
+    () => aReceber({ notas, pedidos, processos, central, pagamentos, recados } as never) as unknown as AReceberDados,
+    [notas, pedidos, processos, central, pagamentos, recados],
+  );
+  const foraDoExtrato = useMemo(() => semLancamento(notas, central, pagamentos as never) as Nota[], [notas, central, pagamentos]);
+  const recebidos = useMemo(() => pagamentosPorProcesso(notas, central, pagamentos as never) as Recebidos, [notas, central, pagamentos]);
+  const notaVale = useCallback((n: { numero: number }) => !NOTA_FORA.has(central?.notas.get(n.numero)?.estado || ''), [central]);
+  const nomesDosOrgaos = useMemo(
+    () =>
+      new Map(
+        [...processos.map((p) => [p.cnpjOrgao, p.orgao]), ...pedidos.map((pd) => [pd.cnpj, pd.orgao])].map(([c, o]) => [
+          String(c || '').replace(/\D/g, ''),
+          o || '',
+        ]),
+      ),
+    [processos, pedidos],
+  );
+  const [filtroPagoNotas, setFiltroPagoNotas] = useState('');
+  const verNotas = (filtro: string) => {
+    setFiltroPagoNotas(filtro);
+    setAba('notas');
+  };
   const disputas = useMemo(() => montarDisputas(alertas, processos) as Disputa[], [alertas, processos]);
   const avisosVisiveis = useMemo(() => {
     const porId = new Map(pedidos.map((pd) => [pd.id, pd]));
     return avisos.filter((a) => !a.pedido || !porId.has(a.pedido) || !notaProvavelDe(porId.get(a.pedido) as Pedido, provaveis));
   }, [avisos, pedidos, provaveis]);
-  const resumo = useMemo(() => resumoDoPainel(processos, central, notas, conferencia), [processos, central, notas, conferencia]);
+  const resumo = useMemo(() => resumoDoPainel(processos, central, notas, conferencia, pagamentos), [processos, central, notas, conferencia, pagamentos]);
   // reequilíbrio só com custo digitado: o pesquisado é o preço de antes da licitação, não prova aumento
   const reequilibrio = useMemo(() => itensParaReequilibrio(processos, central, digitados), [processos, central, digitados]);
   const pedidosAbertos = resolver.abertos.length;
@@ -960,86 +1015,122 @@ export default function LicitacoesAgil() {
             ))}
           </div>
 
-          <div role="tabpanel" id={`painel-${aba}`} aria-labelledby={`aba-${aba}`} className="mt-4">
-            {aba === 'painel' && (
-              <Painel
-                resumo={resumo}
-                reequilibrio={reequilibrio}
-                disputas={disputas}
-                concorrer={concorrer}
-                proximas={agenda.filter((e) => e.participacao && e.dia >= hojeBrasilia())}
-                recados={recados}
-                verPedidosDe={verPedidosDe}
-                resolver={resolver}
-                listas={listas}
-                central={central}
-                comprar={comprasPorPedido}
-                irPara={setAba}
-                verPedido={verPedido}
-                verItens={verItens}
-                marcarVisto={marcarVisto}
-              />
-            )}
-            {aba === 'concorrer' && <AConcorrer grupos={concorrer} meus={meus} abas={pesquisas.abas} />}
-            {aba === 'agenda' && (
-              <Agenda
-                agenda={agenda}
-                notasAte={central?.notasAte || ''}
-                semData={concorrer.concorrer.filter((l) => l.passo.id === 'sem-data').length}
-                verPedido={verPedido}
-                verItens={verItens}
-                irPara={setAba}
-              />
-            )}
-            {aba === 'disputa' && <EmDisputa disputas={disputas} listas={listas} verItens={verItens} />}
-            {aba === 'lance' && <AntesDoLance precos={cofrePrecos} processos={processos} notas={notas} central={central} pesquisas={pesquisas} />}
-            {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} custos={custos} />}
-            {aba === 'acompanhamento' && (
-              <Acompanhamento
-                processos={processos}
-                central={central}
-                avisos={avisosVisiveis}
-                abertos={resolver.abertos}
-                custos={custos}
-                listas={listas}
-                pedidos={pedidos}
-                verItens={verItens}
-                verPedido={verPedido}
-              />
-            )}
-            {aba === 'itens' && (
-              <ItensGanhos
-                processos={processos}
-                processo={processoItens}
-                limparProcesso={() => setProcessoItens('')}
-                central={central}
-                listas={listas}
-                custos={custos}
-                compras={compras}
-                pesquisas={pesquisas}
-              />
-            )}
-            {aba === 'pedidos' && (
-              <Pedidos
-                pedidos={pedidos}
-                central={central}
-                provaveis={provaveis}
-                listas={listas}
-                processos={processos}
-                recados={recados}
-                situacao={filtroPedidos}
-                setSituacao={setFiltroPedidos}
-                aberto={pedidoAberto}
-                abrir={setPedidoAberto}
-                verItens={verItens}
-                comprar={comprasPorPedido}
-                pesquisas={pesquisas}
-              />
-            )}
-            {aba === 'notas' && <NotasEmitidas listas={listas} central={central} processos={processos} conferencia={conferencia} />}
-            {aba === 'relatorios' && <RelatoriosLicitacoes processos={processos} verItens={verItens} custos={custos} />}
-            {aba === 'pasta' && <PastaDrive leitura={leitura} recarregar={carregar} />}
-          </div>
+          <ComPagamentos pagamentos={pagamentos} notas={notas}>
+            <div role="tabpanel" id={`painel-${aba}`} aria-labelledby={`aba-${aba}`} className="mt-4">
+              {aba === 'painel' && (
+                <Painel
+                  resumo={resumo}
+                  reequilibrio={reequilibrio}
+                  disputas={disputas}
+                  concorrer={concorrer}
+                  proximas={agenda.filter((e) => e.participacao && e.dia >= hojeBrasilia())}
+                  recados={recados}
+                  verPedidosDe={verPedidosDe}
+                  resolver={resolver}
+                  listas={listas}
+                  central={central}
+                  comprar={comprasPorPedido}
+                  irPara={setAba}
+                  verPedido={verPedido}
+                  verItens={verItens}
+                  marcarVisto={marcarVisto}
+                  receber={receber}
+                  verNotas={verNotas}
+                  blocoReceber={
+                    central && (
+                      <AReceber
+                        r={receber}
+                        pagamentos={pagamentos}
+                        base={cofrePagamentos.dados}
+                        semLancamento={foraDoExtrato}
+                        cobrancas={cobrancas}
+                        verPedido={verPedido}
+                        verNotas={verNotas}
+                      />
+                    )
+                  }
+                />
+              )}
+              {aba === 'concorrer' && <AConcorrer grupos={concorrer} meus={meus} abas={pesquisas.abas} />}
+              {aba === 'agenda' && (
+                <Agenda
+                  agenda={agenda}
+                  notasAte={central?.notasAte || ''}
+                  semData={concorrer.concorrer.filter((l) => l.passo.id === 'sem-data').length}
+                  verPedido={verPedido}
+                  verItens={verItens}
+                  irPara={setAba}
+                />
+              )}
+              {aba === 'disputa' && <EmDisputa disputas={disputas} listas={listas} verItens={verItens} />}
+              {aba === 'lance' && (
+                <AntesDoLance precos={cofrePrecos} processos={processos} notas={notas} central={central} pesquisas={pesquisas} pagamentos={pagamentos} />
+              )}
+              {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} custos={custos} recebidos={recebidos} />}
+              {aba === 'acompanhamento' && (
+                <Acompanhamento
+                  processos={processos}
+                  central={central}
+                  avisos={avisosVisiveis}
+                  abertos={resolver.abertos}
+                  custos={custos}
+                  listas={listas}
+                  pedidos={pedidos}
+                  recebidos={recebidos}
+                  verItens={verItens}
+                  verPedido={verPedido}
+                />
+              )}
+              {aba === 'itens' && (
+                <ItensGanhos
+                  processos={processos}
+                  processo={processoItens}
+                  limparProcesso={() => setProcessoItens('')}
+                  central={central}
+                  listas={listas}
+                  custos={custos}
+                  compras={compras}
+                  pesquisas={pesquisas}
+                />
+              )}
+              {aba === 'pedidos' && (
+                <Pedidos
+                  pedidos={pedidos}
+                  central={central}
+                  provaveis={provaveis}
+                  listas={listas}
+                  processos={processos}
+                  recados={recados}
+                  situacao={filtroPedidos}
+                  setSituacao={setFiltroPedidos}
+                  aberto={pedidoAberto}
+                  abrir={setPedidoAberto}
+                  verItens={verItens}
+                  comprar={comprasPorPedido}
+                  pesquisas={pesquisas}
+                />
+              )}
+              {aba === 'notas' && (
+                <NotasEmitidas
+                  notas={notas}
+                  listas={listas}
+                  central={central}
+                  processos={processos}
+                  conferencia={conferencia}
+                  pago={filtroPagoNotas}
+                  setPago={setFiltroPagoNotas}
+                  verPedido={verPedido}
+                />
+              )}
+              {aba === 'relatorios' && (
+                <>
+                  {central && <QuemPaga notas={notas} pagamentos={pagamentos} valem={notaVale} nomes={nomesDosOrgaos} />}
+                  <RelatoriosLicitacoes processos={processos} verItens={verItens} custos={custos} />
+                </>
+              )}
+              {aba === 'pasta' && <PastaDrive leitura={leitura} recarregar={carregar} />}
+            </div>
+          </ComPagamentos>
 
           <p className="mt-8">
             <a
@@ -1064,11 +1155,13 @@ function Inicial({
   verItens,
   central,
   custos,
+  recebidos,
 }: {
   processos: Processo[];
   verItens: (chave: string) => void;
   central: Central | null;
   custos: MapaCustos;
+  recebidos: Recebidos;
 }) {
   const [busca, setBusca] = useState('');
   const [situacao, setSituacao] = useState<'' | Situacao>('');
@@ -1112,6 +1205,8 @@ function Inicial({
       processo: (p) => `${p.processo.ano}-${pad3(String(p.processo.numero)).padStart(8, '0')}`,
       id: (p) => (p.amm ? Number(p.amm) : null),
       pregao: (p) => cDe(p)?.dataPregao || p.dataPregao,
+      // o que falta receber primeiro; depois, o que já entrou
+      recebido: (p) => (recebidos.get(p.chave)?.falta ? 1e9 + recebidos.get(p.chave)!.falta : (recebidos.get(p.chave)?.recebido ?? null)),
       entregue: (p) => {
         const c = cDe(p);
         return c && c.itens.length ? c.completos / c.itens.length : null;
@@ -1131,7 +1226,7 @@ function Inicial({
     return base
       .filter((p) => (!situacao || p.situacao === situacao) && (!estado || cDe(p)?.estado.id === estado))
       .sort((a, b) => comparar(f(a), f(b), ordem.dir) || a.orgao.localeCompare(b.orgao, 'pt-BR'));
-  }, [base, situacao, estado, ordem, central]);
+  }, [base, situacao, estado, ordem, central, recebidos]);
 
   const numeros = {
     homologados: processos.filter((p) => p.situacao === 'homologado').length,
@@ -1171,7 +1266,7 @@ function Inicial({
       </div>
 
       <div className="mt-4 overflow-x-auto rounded-2xl bg-white border border-slate-200">
-        <table className="w-full min-w-[68rem] text-sm">
+        <table className="w-full min-w-[74rem] text-sm">
           <thead>
             <tr className="text-left text-slate-500 border-b border-slate-200 bg-slate-50/70">
               <Cabecalho id="processo" ordem={ordem} ordenar={ordenar}>
@@ -1183,8 +1278,8 @@ function Inicial({
               <Cabecalho id="pregao" ordem={ordem} ordenar={ordenar}>
                 Data do Pregão
               </Cabecalho>
-              <Cabecalho id="termo" ordem={ordem} ordenar={ordenar} largura="min-w-[12rem]">
-                Data do Termo de homologação ou adjudicação
+              <Cabecalho id="termo" ordem={ordem} ordenar={ordenar} largura="min-w-[7.5rem]" dica="Data do termo de homologação ou, sem ele, de adjudicação">
+                Data do termo
               </Cabecalho>
               <Cabecalho id="orgao" ordem={ordem} ordenar={ordenar}>
                 Organização e CNPJ
@@ -1210,6 +1305,17 @@ function Inicial({
               <Cabecalho id="entregue" ordem={ordem} ordenar={ordenar} dica="Itens sem nada a pedir (pelas notas e pedidos) e o que ainda falta pedir">
                 Entregue
               </Cabecalho>
+              {recebidos.size > 0 && (
+                <Cabecalho
+                  id="recebido"
+                  ordem={ordem}
+                  ordenar={ordenar}
+                  direita
+                  dica="Das notas desta licitação, quanto já entrou e quanto falta receber (extrato do Conta Azul)"
+                >
+                  Recebido
+                </Cabecalho>
+              )}
               <Cabecalho
                 id={central ? 'estado' : 'situacao'}
                 ordem={ordem}
@@ -1227,7 +1333,7 @@ function Inicial({
               return (
                 <Fragment key={p.chave}>
                   <tr className={`border-b border-slate-100 align-top ${abrir ? 'bg-[#0478CA]/5' : 'hover:bg-slate-50'}`}>
-                    <td className="px-2.5 py-3 whitespace-nowrap">
+                    <td className="px-2 py-3 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => setAberto(abrir ? '' : p.chave)}
@@ -1241,7 +1347,7 @@ function Inicial({
                         <span className="block pl-4 text-xs font-semibold text-slate-500">{editalDe(p)}</span>
                       </button>
                     </td>
-                    <td className="px-2.5 py-3 tabular-nums whitespace-nowrap">
+                    <td className="px-2 py-3 tabular-nums whitespace-nowrap">
                       {p.amm ? (
                         <a href={p.linkAmm} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#0369B3] underline">
                           {p.amm}
@@ -1250,26 +1356,31 @@ function Inicial({
                         <span className="text-slate-400">—</span>
                       )}
                     </td>
-                    <td className="px-2.5 py-3 tabular-nums whitespace-nowrap">
-                      {dataBR(p.dataPregao || '', true) || dataBR(c?.dataPregao || '') || <span className="text-slate-400">—</span>}
+                    <td className="px-2 py-3 tabular-nums whitespace-nowrap">
+                      <DiaEHora iso={p.dataPregao || c?.dataPregao || ''} />
                     </td>
-                    <td className="px-2.5 py-3 tabular-nums whitespace-nowrap">
+                    <td className="px-2 py-3 tabular-nums whitespace-nowrap">
                       {dataBR(dataDoTermo(p) || '') || <span className="text-slate-400">—</span>}
                       <span className="block text-xs text-slate-500">{p.dataHomologacao ? 'homologação' : p.dataAdjudicacao ? 'adjudicação' : ''}</span>
                     </td>
-                    <td className="px-2.5 py-3 min-w-[14rem]">
+                    <td className="px-2 py-3 min-w-[11rem]">
                       {p.orgao}
                       <span className="block text-xs text-slate-500 tabular-nums">{p.cnpjOrgao || '—'}</span>
                     </td>
-                    <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap">{moeda(p.estimadoAgil)}</td>
-                    <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap font-bold text-[#0F2053]">
+                    <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">{moeda(p.estimadoAgil)}</td>
+                    <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap font-bold text-[#0F2053]">
                       {moeda(p.valorAgil)}
                       <DescontoPequeno d={desconto(p.estimadoAgil, p.valorAgil)} />
                     </td>
-                    <td className="px-2.5 py-3 whitespace-nowrap">
+                    <td className="px-2 py-3 whitespace-nowrap">
                       <Entregue c={c} />
                     </td>
-                    <td className="p-3 min-w-[13rem]">
+                    {recebidos.size > 0 && (
+                      <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
+                        <Recebido r={recebidos.get(p.chave)} />
+                      </td>
+                    )}
+                    <td className="px-2 py-3 min-w-[9.5rem]">
                       {c ? (
                         <>
                           <EstadoSelo e={c.estado} />
@@ -1285,8 +1396,14 @@ function Inicial({
                   </tr>
                   {abrir && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
-                      <td colSpan={9} className="px-4 pb-4 pt-1">
-                        <Detalhe p={p} verItens={() => verItens(p.chave)} c={central?.processos.get(p.chave) || null} custos={custos} />
+                      <td colSpan={recebidos.size > 0 ? 10 : 9} className="px-4 pb-4 pt-1">
+                        <Detalhe
+                          p={p}
+                          verItens={() => verItens(p.chave)}
+                          c={central?.processos.get(p.chave) || null}
+                          custos={custos}
+                          recebido={recebidos.get(p.chave)}
+                        />
                       </td>
                     </tr>
                   )}
@@ -1300,8 +1417,8 @@ function Inicial({
                 <td className="p-3" colSpan={5}>
                   {lista.length} {lista.length === 1 ? 'licitação' : 'licitações'}
                 </td>
-                <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista, (p) => p.estimadoAgil))}</td>
-                <td className="px-2.5 py-3 text-right tabular-nums whitespace-nowrap">
+                <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista, (p) => p.estimadoAgil))}</td>
+                <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
                   {moeda(soma(lista, (p) => p.valorAgil))}
                   <DescontoPequeno
                     d={desconto(
@@ -1316,7 +1433,16 @@ function Inicial({
                     )}
                   />
                 </td>
-                <td colSpan={2} />
+                <td />
+                {recebidos.size > 0 && (
+                  <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap">
+                    {moeda(soma(lista, (p) => recebidos.get(p.chave)?.recebido))}
+                    {soma(lista, (p) => recebidos.get(p.chave)?.falta) > 0 && (
+                      <span className="block text-xs text-red-700">falta {moeda(soma(lista, (p) => recebidos.get(p.chave)?.falta))}</span>
+                    )}
+                  </td>
+                )}
+                <td />
               </tr>
             </tfoot>
           )}
@@ -1331,7 +1457,49 @@ function Inicial({
   );
 }
 
-function Detalhe({ p, verItens, c, custos }: { p: Processo; verItens: () => void; c: ProcessoCentral | null; custos: MapaCustos }) {
+/** A data e, embaixo, a hora (se houver) */
+function DiaEHora({ iso }: { iso: string }) {
+  const [dia, hora] = dataBR(iso, true).split(' ');
+  if (!dia) return <span className="text-slate-400">—</span>;
+  return (
+    <>
+      {dia}
+      {hora && <span className="block text-xs text-slate-500">às {hora}</span>}
+    </>
+  );
+}
+
+/** Quanto entrou das notas de uma licitação e, em vermelho, o que falta */
+function Recebido({ r }: { r?: { recebido: number; falta: number; dias: number } }) {
+  if (!r || (!r.recebido && !r.falta)) return <span className="text-slate-400">—</span>;
+  return (
+    <>
+      {r.recebido ? moeda(r.recebido) : <span className="text-slate-500">nada ainda</span>}
+      {r.falta > 0 && (
+        <span className="block text-xs font-bold text-red-700">
+          falta {moeda(r.falta)}
+          <span className="block font-normal text-slate-600">
+            há {r.dias} {r.dias === 1 ? 'dia' : 'dias'}
+          </span>
+        </span>
+      )}
+    </>
+  );
+}
+
+function Detalhe({
+  p,
+  verItens,
+  c,
+  custos,
+  recebido,
+}: {
+  p: Processo;
+  verItens: () => void;
+  c: ProcessoCentral | null;
+  custos: MapaCustos;
+  recebido?: { recebido: number; falta: number; perda: number; notasEmAberto: number; dias: number };
+}) {
   const m = custos.size ? lucroPrevisto(p, custos) : null;
   const v = c?.v || vigencia(p);
   const link = 'font-semibold text-[#0369B3] underline';
@@ -1413,6 +1581,19 @@ function Detalhe({ p, verItens, c, custos }: { p: Processo; verItens: () => void
               )}
             </p>
           </div>
+        )}
+        {recebido && (recebido.recebido > 0 || recebido.falta > 0 || recebido.perda > 0) && (
+          <p className="mt-1 text-sm text-slate-700">
+            Recebido <strong>{moeda(recebido.recebido)}</strong>
+            {recebido.falta > 0 && (
+              <strong className="text-red-700">
+                {' '}
+                · falta receber {moeda(recebido.falta)} em {recebido.notasEmAberto} {recebido.notasEmAberto === 1 ? 'nota' : 'notas'}, a mais antiga há{' '}
+                {recebido.dias} {recebido.dias === 1 ? 'dia' : 'dias'}
+              </strong>
+            )}
+            {recebido.perda > 0 && <> · perda {moeda(recebido.perda)}</>}
+          </p>
         )}
         <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {p.termos.map((t) =>
@@ -1848,17 +2029,63 @@ function EmpenhoDaNota({ c }: { c?: ConferenciaDaNota }) {
   );
 }
 
+/** Na nota aberta: quando foi paga (e em quantos dias) ou há quanto tempo espera, com a marca à mão */
+function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; verPedido: (id: string) => void }) {
+  const { daNota } = useSituacaoPagamento();
+  const s = daNota(n.numero);
+  if (!s && !pedido) return null;
+  const elo = 'font-bold text-[#0369B3] underline cursor-pointer';
+  const levou = s?.id === 'pago' && s.pagoEm && n.emissao ? Math.round((Date.parse(s.pagoEm) - Date.parse(n.emissao.slice(0, 10))) / 864e5) : null;
+  return (
+    <p className="py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px] text-slate-700">
+      {s && (
+        <span>
+          <strong className={s.id === 'pago' ? 'text-emerald-800' : s.falta ? 'text-red-700' : 'text-[#0F2053]'}>{s.texto}</strong>
+          {s.detalhe && ` ${s.detalhe}`}
+          {levou != null && levou >= 0 && `, ${levou === 0 ? 'no dia da nota' : `${levou} ${levou === 1 ? 'dia' : 'dias'} depois da nota`}`}
+          {s.falta > 0 && s.vencimento && ` · vencimento no Conta Azul: ${dataBR(s.vencimento)}`}
+        </span>
+      )}
+      {s && s.falta > 0 && (
+        <button type="button" onClick={() => marcarNotaPaga(n, hojeBrasilia())} className={elo}>
+          Marcar como paga hoje
+        </button>
+      )}
+      {s?.aMao && (
+        <button type="button" onClick={() => marcarNotaPaga(n, '')} className={elo}>
+          Desfazer a marca
+        </button>
+      )}
+      {pedido && (
+        <button type="button" onClick={() => verPedido(pedido)} className={elo}>
+          Ver o pedido
+        </button>
+      )}
+    </p>
+  );
+}
+
 function NotasEmitidas({
+  notas,
   listas,
   central,
   processos,
   conferencia,
+  pago,
+  setPago,
+  verPedido,
 }: {
+  /** as lidas e as que só o extrato do Conta Azul conhece */
+  notas: Nota[];
   listas: Listas;
   central: Central | null;
   processos: Processo[];
   conferencia: Conferencia | null;
+  pago: string;
+  setPago: (v: string) => void;
+  verPedido: (id: string) => void;
 }) {
+  const { temExtrato, daNota } = useSituacaoPagamento();
   const { dados, estado } = listas.notas;
   const controle = listas.controle.dados;
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
@@ -1870,7 +2097,6 @@ function NotasEmitidas({
   const [ano, setAno] = useState('');
   const [aberta, setAberta] = useState<number | null>(null);
   const { ordem, ordenar } = useOrdem('emissao');
-  const notas = useMemo(() => dados?.notas || [], [dados]);
   const orgaos = useMemo(() => [...new Set(notas.map((n) => n.orgao))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [notas]);
   const anos = useMemo(() => [...new Set(notas.map((n) => (n.emissao || '').slice(0, 4)).filter(Boolean))].sort().reverse(), [notas]);
   const lista = useMemo(() => {
@@ -1880,6 +2106,11 @@ function NotasEmitidas({
       cnpj: (n) => n.cnpj,
       orgao: (n) => n.orgao,
       total: (n) => n.total,
+      // não pago primeiro, do que espera há mais tempo; depois o pago, do mais recente
+      pago: (n) => {
+        const s = daNota(n.numero);
+        return !s ? null : s.falta ? 1e6 + (s.dias ?? 0) : s.id === 'pago' ? Number(s.pagoEm.replace(/-/g, '')) / 100 : 0;
+      },
     };
     const f = valor[ordem.col] || valor.emissao;
     return notas
@@ -1887,6 +2118,7 @@ function NotasEmitidas({
         (n) =>
           (!orgao || n.orgao === orgao) &&
           (!ano || (n.emissao || '').startsWith(ano)) &&
+          (!pago || (passaNoFiltro(daNota(n.numero), pago) && (pago !== 'sem' || central?.notas.get(n.numero)?.estado === 'valida'))) &&
           (!ligacao ||
             (ligacao === 'com' && !!central?.notas.get(n.numero)?.processos.length) ||
             (ligacao === 'sem' && !!central?.notas.get(n.numero)?.semProcesso) ||
@@ -1905,7 +2137,11 @@ function NotasEmitidas({
           ),
       )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir));
-  }, [notas, orgao, ano, busca, ordem, ligacao, situacaoNota, empenho, central, conferencia]);
+  }, [notas, orgao, ano, busca, ordem, ligacao, situacaoNota, empenho, central, conferencia, pago, daNota]);
+  const pagamentosDaTela = useMemo(
+    () => notas.map((n) => daNota(n.numero)).filter((s, i) => s && (s.id !== 'sem' || central?.notas.get(notas[i].numero)?.estado === 'valida')),
+    [notas, daNota, central],
+  );
   const porEmpenho = useMemo(() => {
     const n: Record<string, number> = {};
     for (const [, c] of conferencia || []) {
@@ -1986,11 +2222,13 @@ function NotasEmitidas({
             </select>
           </label>
         )}
+        {temExtrato && <FiltroPago valor={pago} mudar={setPago} situacoes={pagamentosDaTela} />}
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por número, órgão, CNPJ, empenho, processo ou produto" />
       </div>
       <p className="mt-3 text-sm text-slate-600">
         {notas.length} notas · {dados.fonte}
         {notasDoEmail(notas) > 0 && <> e {notasDoEmail(notas)} pelo e-mail (XML da NF-e)</>} · atualizado em {dataBR(dados.atualizadoEm)}
+        {notas.some((n) => n.doExtrato) && <> · {notas.filter((n) => n.doExtrato).length} só pelo extrato do Conta Azul, sem os itens</>}
         {controle ? (
           <>
             {' '}
@@ -2016,7 +2254,7 @@ function NotasEmitidas({
       </p>
 
       <div className="mt-4 overflow-x-auto rounded-2xl bg-white border border-slate-200">
-        <table className="w-full min-w-[64rem] text-sm">
+        <table className="w-full min-w-[70rem] text-sm">
           <thead>
             <tr className="text-left text-slate-500 border-b border-slate-200 bg-slate-50/70">
               <Cabecalho id="numero" ordem={ordem} ordenar={ordenar}>
@@ -2034,6 +2272,16 @@ function NotasEmitidas({
               <Cabecalho id="total" ordem={ordem} ordenar={ordenar} direita>
                 Valor total
               </Cabecalho>
+              {temExtrato && (
+                <Cabecalho
+                  id="pago"
+                  ordem={ordem}
+                  ordenar={ordenar}
+                  dica="Pelo extrato do Conta Azul. Clique para ver primeiro quem está devendo há mais tempo"
+                >
+                  Pago?
+                </Cabecalho>
+              )}
               <th scope="col" className="p-3 font-semibold">
                 Situação
               </th>
@@ -2082,6 +2330,11 @@ function NotasEmitidas({
                     <td className={`p-3 text-right tabular-nums whitespace-nowrap font-bold ${fora ? 'line-through text-slate-400' : 'text-[#0F2053]'}`}>
                       {moeda(n.total)}
                     </td>
+                    {temExtrato && (
+                      <td className="p-3">
+                        {fora && daNota(n.numero)?.id === 'sem' ? <span className="text-slate-400">—</span> : <SeloPago s={daNota(n.numero)} />}
+                      </td>
+                    )}
                     <td className="p-3 whitespace-nowrap">
                       {info?.estadoTexto ? (
                         <span
@@ -2113,8 +2366,15 @@ function NotasEmitidas({
                   </tr>
                   {abrir && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
-                      <td colSpan={9} className="px-4 pb-4 pt-1">
-                        <table className="w-full text-sm">
+                      <td colSpan={temExtrato ? 10 : 9} className="px-4 pb-4 pt-1">
+                        <PagamentoDaNota n={n} pedido={info?.pedido || ''} verPedido={verPedido} />
+                        {n.doExtrato && (
+                          <p className="py-2 text-slate-700">
+                            Esta nota veio do extrato do Conta Azul: a central ainda não leu os itens dela (chegam pelo relatório de NF-e ou pelo XML no
+                            e-mail).
+                          </p>
+                        )}
+                        <table className={n.itens.length ? 'w-full text-sm' : 'hidden'}>
                           <thead>
                             <tr className="text-left text-slate-500">
                               <th className="py-1.5 pr-3 font-semibold">Produto</th>
@@ -2136,10 +2396,12 @@ function NotasEmitidas({
                             ))}
                           </tbody>
                         </table>
-                        <p className="mt-2 text-xs text-slate-500">
-                          {n.natureza} · chave {n.chave}
-                          {n.obs && <> · {n.obs}</>}
-                        </p>
+                        {n.chave && (
+                          <p className="mt-2 text-xs text-slate-500">
+                            {n.natureza} · chave {n.chave}
+                            {n.obs && <> · {n.obs}</>}
+                          </p>
+                        )}
                       </td>
                     </tr>
                   )}
@@ -2157,6 +2419,14 @@ function NotasEmitidas({
                   )}
                 </td>
                 <td className="p-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista.filter(contam), (n) => n.total))}</td>
+                {temExtrato && (
+                  <td className="p-3 tabular-nums whitespace-nowrap">
+                    {(() => {
+                      const falta = soma(lista, (n) => daNota(n.numero)?.falta);
+                      return falta ? <span className="text-red-700">falta {moeda(falta)}</span> : null;
+                    })()}
+                  </td>
+                )}
                 <td colSpan={4} />
               </tr>
             </tfoot>
@@ -2217,6 +2487,16 @@ function BarraPct({ pct }: { pct: number }) {
 
 /** De onde veio o PEDIDO de um item: os pedidos lidos e as notas */
 function Ligacoes({ c, medida }: { c: LinhaCentral; medida?: string }) {
+  const { daNota } = useSituacaoPagamento();
+  const pagamento = (numero?: number) => {
+    const s = numero ? daNota(numero) : null;
+    return s ? (
+      <strong className={s.id === 'pago' ? 'text-emerald-800' : s.falta ? 'text-red-700' : 'text-slate-600'}>
+        {' '}
+        · {`${s.texto} ${s.detalhe}`.trim().toLowerCase()}
+      </strong>
+    ) : null;
+  };
   return (
     <div className="text-sm">
       <p className="font-semibold text-[#0F2053]">
@@ -2246,6 +2526,7 @@ function Ligacoes({ c, medida }: { c: LinhaCentral; medida?: string }) {
               </>
             )}{' '}
             · {qtd(l.quantidade)} {medida} · {moeda(l.total)}
+            {l.tipo === 'nota' && pagamento(l.numero)}
           </li>
         ))}
       </ul>
@@ -2308,6 +2589,7 @@ function Acompanhamento({
   custos,
   listas,
   pedidos,
+  recebidos,
   verItens,
   verPedido,
 }: {
@@ -2319,6 +2601,7 @@ function Acompanhamento({
   custos: MapaCustos;
   listas: Listas;
   pedidos: Pedido[];
+  recebidos: Recebidos;
   verItens: (chave: string) => void;
   verPedido: (id: string) => void;
 }) {
@@ -2342,11 +2625,12 @@ function Acompanhamento({
       ganho: ({ c }) => c.ganho,
       pct: ({ c }) => c.pct,
       saldo: ({ c }) => c.saldo,
+      falta: ({ p }) => recebidos.get(p.chave)?.falta ?? 0,
       ultima: ({ c }) => c.ultima,
     };
     const f = valor[ordem.col] || valor.validade;
     return [...valendo].sort((a, b) => comparar(f(a), f(b), ordem.dir));
-  }, [valendo, ordem]);
+  }, [valendo, ordem, recebidos]);
   const exigencias = useMemo(() => {
     const m = new Map<string, Set<string>>();
     for (const pd of pedidos) {
@@ -2435,7 +2719,7 @@ function Acompanhamento({
         <h2 className="text-lg font-bold text-[#0F2053]">Atas valendo</h2>
         {/* relative: segura o texto de leitor de tela da última coluna, que sem isso alargava a página no celular */}
         <div className="relative mt-2 overflow-x-auto rounded-2xl bg-white border border-slate-200">
-          <table className="w-full min-w-[60rem] text-sm">
+          <table className="w-full min-w-[66rem] text-sm">
             <thead>
               <tr className="text-left text-slate-500 border-b border-slate-200 bg-slate-50/70">
                 <Cabecalho id="processo" ordem={ordem} ordenar={ordenar}>
@@ -2456,6 +2740,11 @@ function Acompanhamento({
                 <Cabecalho id="saldo" ordem={ordem} ordenar={ordenar} direita>
                   Falta pedir
                 </Cabecalho>
+                {recebidos.size > 0 && (
+                  <Cabecalho id="falta" ordem={ordem} ordenar={ordenar} direita dica="Das notas desta ata, o que ainda não foi pago (extrato do Conta Azul)">
+                    Falta receber
+                  </Cabecalho>
+                )}
                 <Cabecalho id="ultima" ordem={ordem} ordenar={ordenar}>
                   Último movimento
                 </Cabecalho>
@@ -2493,6 +2782,22 @@ function Acompanhamento({
                     </span>
                   </td>
                   <td className="p-3 text-right tabular-nums whitespace-nowrap font-semibold text-[#0369B3]">{moeda(c.saldo)}</td>
+                  {recebidos.size > 0 && (
+                    <td className="p-3 text-right tabular-nums whitespace-nowrap">
+                      {recebidos.get(p.chave)?.falta ? (
+                        <>
+                          <strong className="text-red-700">{moeda(recebidos.get(p.chave)!.falta)}</strong>
+                          <span className="block text-xs text-slate-600">
+                            há {recebidos.get(p.chave)!.dias} {recebidos.get(p.chave)!.dias === 1 ? 'dia' : 'dias'}
+                          </span>
+                        </>
+                      ) : recebidos.get(p.chave)?.recebido ? (
+                        <span className="text-emerald-800">tudo pago</span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                  )}
                   <td className="p-3 tabular-nums whitespace-nowrap">
                     {c.ultima ? dataBR(c.ultima) : <span className="text-slate-400">nenhum</span>}
                     {c.diasSemPedido != null && <span className="block text-xs text-slate-500">há {c.diasSemPedido} dias</span>}
@@ -2574,10 +2879,11 @@ interface ResumoPainel {
   vencendo: { p: Processo; c: ProcessoCentral }[];
   ano: number;
   faturadoAno: number;
+  recebidoAno: number;
   notasAte: string;
   notasCorrigir: number;
 }
-function resumoDoPainel(processos: Processo[], central: Central | null, notas: Nota[], conferencia: Conferencia | null): ResumoPainel {
+function resumoDoPainel(processos: Processo[], central: Central | null, notas: Nota[], conferencia: Conferencia | null, pagamentos: Pagamentos): ResumoPainel {
   const valendo = central
     ? processos
         .map((p) => ({ p, c: central.processos.get(p.chave) as ProcessoCentral }))
@@ -2585,16 +2891,16 @@ function resumoDoPainel(processos: Processo[], central: Central | null, notas: N
     : [];
   const ano = new Date().getFullYear();
   const contam = notas.filter((n) => !NOTA_FORA.has(central?.notas.get(n.numero)?.estado || ''));
+  const doAno = contam.filter((n) => String(n.emissao || '').slice(0, 4) === String(ano));
   return {
     atasValendo: valendo.length,
     ganhoValendo: soma(valendo, ({ c }) => c.ganho),
     saldoValendo: soma(valendo, ({ c }) => c.saldo),
     vencendo: valendo.filter(({ c }) => c.v.situacao === 'vencendo' && c.saldo > 0.009).sort((a, b) => (a.c.v.dias ?? 0) - (b.c.v.dias ?? 0)),
     ano,
-    faturadoAno: soma(
-      contam.filter((n) => String(n.emissao || '').slice(0, 4) === String(ano)),
-      (n) => n.total,
-    ),
+    faturadoAno: soma(doAno, (n) => n.total),
+    // das notas do ano, o que já entrou
+    recebidoAno: soma(doAno, (n) => pagamentos.notas.get(n.numero)?.recebido),
     notasAte: contam.reduce((m, n) => (String(n.emissao || '').slice(0, 10) > m ? String(n.emissao).slice(0, 10) : m), ''),
     notasCorrigir: conferencia ? [...conferencia.values()].filter((c) => EMPENHO_A_CORRIGIR.has(c.situacao)).length : 0,
   };
@@ -2625,6 +2931,9 @@ function Painel({
   verPedido,
   verItens,
   marcarVisto,
+  receber,
+  verNotas,
+  blocoReceber,
 }: {
   resumo: ResumoPainel;
   reequilibrio: Reequilibrio[];
@@ -2642,7 +2951,11 @@ function Painel({
   verPedido: (id: string) => void;
   verItens: (chave: string) => void;
   marcarVisto: (id: string, sim?: boolean) => void;
+  receber: AReceberDados;
+  verNotas: (filtro: string) => void;
+  blocoReceber: ReactNode;
 }) {
+  const { temExtrato, daNota } = useSituacaoPagamento();
   const prazos = disputas.filter((d) => d.situacao === 'prazo');
   const marcadas = disputas.filter((d) => d.situacao === 'sessao');
   // novidade nas disputas dos últimos 15 dias (sem prazo aberto)
@@ -2657,7 +2970,7 @@ function Painel({
       }, new Map<string, Pedido[]>())
       .values(),
   ];
-  const cartoes: [string, string, string, Aba, string][] = [
+  const cartoes: [string, string, string, Aba | 'a-receber', string][] = [
     [
       'A concorrer',
       `${aVir}`,
@@ -2687,6 +3000,13 @@ function Painel({
       'pedidos',
       resolver.atrasados ? 'text-red-700' : resolver.abertos.length ? 'text-amber-800' : 'text-[#0F2053]',
     ],
+    [
+      'A receber',
+      temExtrato ? moeda(receber.total) : '—',
+      temExtrato ? `${receber.notas} ${receber.notas === 1 ? 'nota' : 'notas'} · ${moeda(receber.valorCobrar)} para cobrar` : 'importe o extrato do Conta Azul',
+      'a-receber',
+      receber.valorCobrar ? 'text-red-700' : 'text-[#0F2053]',
+    ],
     ['Notas a corrigir', `${resumo.notasCorrigir}`, 'empenho errado ou cancelado', 'notas', resumo.notasCorrigir ? 'text-amber-800' : 'text-[#0F2053]'],
     ['Falta pedir nas atas', moeda(resumo.saldoValendo), `${resumo.atasValendo} atas valendo`, 'acompanhamento', 'text-[#0369B3]'],
     [
@@ -2699,19 +3019,19 @@ function Painel({
     [
       `Faturado em ${resumo.ano}`,
       moeda(resumo.faturadoAno),
-      resumo.notasAte ? `notas lidas até ${dataBR(resumo.notasAte)}` : 'sem notas lidas',
+      resumo.notasAte ? `${temExtrato ? `recebido ${moeda(resumo.recebidoAno)} · ` : ''}notas até ${dataBR(resumo.notasAte)}` : 'sem notas lidas',
       'notas',
       'text-[#0F2053]',
     ],
   ];
   return (
     <section aria-label="Painel" className="space-y-6">
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {cartoes.map(([titulo, valor, sub, aba, cor]) => (
           <button
             key={titulo}
             type="button"
-            onClick={() => irPara(aba)}
+            onClick={() => (aba === 'a-receber' ? document.getElementById('a-receber')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : irPara(aba))}
             className="text-left p-4 rounded-2xl bg-white border border-slate-200 hover:border-[#0478CA] cursor-pointer"
           >
             <span className="block text-sm text-slate-500">{titulo}</span>
@@ -2724,7 +3044,7 @@ function Painel({
       {resolver.cobrados.length > 0 && (
         <div className={`${cartao} border-red-300`}>
           <h2 className="text-xl font-bold font-display text-red-800">
-            O órgão está cobrando <span className="font-semibold text-slate-500">· {resolver.cobrados.length}</span>
+            O órgão está cobrando a entrega <span className="font-semibold text-slate-500">· {resolver.cobrados.length}</span>
           </h2>
           <p className="mt-1 text-[15px] text-slate-600">
             Pedidos em que o órgão escreveu depois de mandar: cobrança de entrega, notificação ou material trocado. Resolveu? Clique no pedido e diga como
@@ -2733,7 +3053,7 @@ function Painel({
           <ul className="mt-2 divide-y divide-slate-100">
             {cobrancas.map((grupo) => {
               const [ultimo, ...antes] = recados.get(grupo[0].id)!;
-              const notas = [...new Set(grupo.flatMap((pd) => central?.pedidos.get(pd.id)?.notas || []))];
+              const notas = [...new Set(grupo.flatMap((pd) => central?.pedidos.get(pd.id)?.notas || []))].sort((a, b) => a - b);
               return (
                 <li key={grupo[0].id} className="py-3">
                   <strong className="block text-[15px] text-[#0F2053]">
@@ -2756,7 +3076,13 @@ function Painel({
                     )}
                   </span>
                   <span className="block text-sm text-slate-600">
-                    {notas.length > 0 && `A nota ${notas.join(', ')} já saiu${ultimo.depoisDaNota ? ', mas a cobrança veio depois dela' : ''}. `}
+                    {notas.length > 0 &&
+                      `${notas.length === 1 ? 'A nota' : 'As notas'} ${notas.join(', ')} já ${notas.length === 1 ? 'saiu' : 'saíram'}${ultimo.depoisDaNota ? ', mas a cobrança veio depois' : ''}. `}
+                    {temExtrato && notas.length > 0 && (
+                      <strong className={notas.every((k) => daNota(k)?.id === 'pago') ? 'text-emerald-800' : 'text-red-700'}>
+                        {notas.every((k) => daNota(k)?.id === 'pago') ? 'Já pago. ' : 'Não pago. '}
+                      </strong>
+                    )}
                     {antes.length > 0 && `Escreveu também em ${antes.map((r) => dataBR(r.data)).join(' e ')}.`}
                   </span>
                 </li>
@@ -2765,6 +3091,8 @@ function Painel({
           </ul>
         </div>
       )}
+
+      {blocoReceber}
 
       {proximas.length > 0 && (
         <div className={cartao}>
@@ -3155,12 +3483,14 @@ function AntesDoLance({
   notas,
   central,
   pesquisas,
+  pagamentos,
 }: {
   precos: Cofre<PrecosDados>;
   processos: Processo[];
   notas: Nota[];
   central: Central | null;
   pesquisas: PesquisasDaAgil;
+  pagamentos: Pagamentos;
 }) {
   const [vista, setVista] = useState<'preco' | 'pesquisei' | 'vale'>('preco');
   return (
@@ -3196,7 +3526,7 @@ function AntesDoLance({
       </div>
       {vista === 'preco' && <PrecoReferencia precos={precos} processos={processos} />}
       {vista === 'pesquisei' && <JaPesquisei pesquisas={pesquisas} />}
-      {vista === 'vale' && <ValeAPena processos={processos} notas={notas} central={central} />}
+      {vista === 'vale' && <ValeAPena processos={processos} notas={notas} central={central} pagamentos={pagamentos} />}
     </section>
   );
 }
@@ -3392,7 +3722,7 @@ interface Avaliacao {
   margemLiquida: number;
 }
 const AVALIACOES = 'agilcm:vale-a-pena';
-function ValeAPena({ processos, notas, central }: { processos: Processo[]; notas: Nota[]; central: Central | null }) {
+function ValeAPena({ processos, notas, central, pagamentos }: { processos: Processo[]; notas: Nota[]; central: Central | null; pagamentos: Pagamentos }) {
   const [geo, setGeo] = useState<{ coords: Record<string, [number, number]>; cidades: [string, string][] } | null>(null);
   const [cidade, setCidade] = useState('');
   const [valor, setValor] = useState('');
@@ -3403,6 +3733,22 @@ function ValeAPena({ processos, notas, central }: { processos: Processo[]; notas
   const [exclusivo, setExclusivo] = useState<'' | 'sim' | 'nao'>('');
   const [margem, setMargem] = useState('15');
   const [paga, setPaga] = useState<'' | 'sim' | 'nao' | 'nao-sei'>('');
+  // como os órgãos desta cidade pagaram até hoje (extrato do Conta Azul)
+  const pagadores = useMemo(() => {
+    if (!cidade || !pagamentos.em) return [];
+    const nome = semAcento(cidade.replace(/\s*[-/]\s*MG\s*$/i, ''));
+    const daqui = notas.filter((n) => semAcento(String(n.municipio || '').replace(/\s*[-/]\s*[A-Z]{2}\s*$/i, '')) === nome);
+    const prazo = prazoDePagamento(daqui, pagamentos as never) as Map<string, { dias: number; notas: number }>;
+    return [...prazo].map(([cnpj, x]) => {
+      const dele = daqui.filter((n) => n.cnpj.replace(/\D/g, '') === cnpj);
+      const abertas = dele.map((n) => pagamentos.notas.get(n.numero)).filter((p) => p && (p.situacao === 'aberto' || p.situacao === 'parte'));
+      return {
+        orgao: processos.find((p) => String(p.cnpjOrgao || '').replace(/\D/g, '') === cnpj)?.orgao || dele[0].orgao,
+        ...x,
+        falta: soma(abertas, (p) => p!.falta ?? p!.valor),
+      };
+    });
+  }, [cidade, pagamentos, notas, processos]);
   const [salvas, setSalvas] = useState<Avaliacao[]>(() => {
     try {
       return JSON.parse(localStorage.getItem(AVALIACOES) || '[]') as Avaliacao[];
@@ -3534,6 +3880,19 @@ function ValeAPena({ processos, notas, central }: { processos: Processo[]; notas
           </div>
           <div>
             <p className="text-sm font-bold text-slate-700 mb-1">O órgão paga em dia?</p>
+            {pagadores.length > 0 && (
+              <p className="mb-2 text-sm text-slate-700">
+                {pagadores.map((x) => (
+                  <span key={x.orgao} className="block">
+                    {x.orgao} costuma pagar em{' '}
+                    <strong className={x.dias > 30 ? 'text-amber-900' : 'text-emerald-800'}>
+                      {x.dias} {x.dias === 1 ? 'dia' : 'dias'}
+                    </strong>{' '}
+                    ({x.notas} notas){x.falta > 0 && <strong className="text-red-700">, e deve {moeda(x.falta)}</strong>}
+                  </span>
+                ))}
+              </p>
+            )}
             <SimNao
               v={paga}
               mudar={setPaga}
@@ -4156,6 +4515,9 @@ const COLUNAS_PEDIDOS = [
   { titulo: 'Situação', largura: 18 },
   { titulo: 'Notas', largura: 14 },
   { titulo: 'Falta faturar', largura: 14, tipo: 'moeda' as const },
+  { titulo: 'Pago?', largura: 14 },
+  { titulo: 'Pago em', largura: 12, tipo: 'data' as const },
+  { titulo: 'Falta receber', largura: 14, tipo: 'moeda' as const },
   { titulo: 'Prazo', largura: 12, tipo: 'data' as const },
   { titulo: 'Itens', largura: 70 },
   { titulo: 'O órgão escreveu', largura: 60 },
@@ -4262,6 +4624,9 @@ function Pedidos({
   const [busca, setBusca] = useState('');
   const [orgao, setOrgao] = useState('');
   const [ano, setAno] = useState('');
+  const [pago, setPago] = useState('');
+  const { temExtrato, doPedido } = useSituacaoPagamento();
+  const pagamentoDe = useCallback((pd: Pedido) => doPedido(central?.pedidos.get(pd.id)?.notas), [doPedido, central]);
   const { ordem, ordenar } = useOrdem('data');
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
   const porId = useMemo(() => new Map(pedidos.map((pd) => [pd.id, pd])), [pedidos]);
@@ -4277,6 +4642,11 @@ function Pedidos({
       documento: (pd) => nomeDoPedido(pd),
       total: (pd) => pd.total,
       prazo: (pd) => pd.prazo?.ate || null,
+      // não pago primeiro, do que espera há mais tempo
+      pago: (pd) => {
+        const s = pagamentoDe(pd);
+        return !s ? null : s.falta ? 1e6 + (s.dias ?? 0) : s.id === 'pago' ? Number(s.pagoEm.replace(/-/g, '')) / 100 : 0;
+      },
     };
     const f = valor[ordem.col] || valor.data;
     return pedidos
@@ -4285,13 +4655,15 @@ function Pedidos({
           (!orgao || pd.orgao === orgao) &&
           (!ano || pd.data.startsWith(ano)) &&
           (!situacao || noFiltro(pd, situacao)) &&
+          (!pago || passaNoFiltro(pagamentoDe(pd), pago)) &&
           contem(
             `${pd.orgao} ${pd.setor} ${pd.documento.tipo} ${pd.documento.numero} ${pd.processo} ${pd.empenho.join(' ')} ${(central?.pedidos.get(pd.id)?.notas || []).map((n) => `nota ${n}`).join(' ')} ${pd.itens.map((i) => i.descricao).join(' ')}`,
             busca,
           ),
       )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir));
-  }, [pedidos, orgao, ano, situacao, busca, ordem, central]);
+  }, [pedidos, orgao, ano, situacao, busca, ordem, central, pago, pagamentoDe]);
+  const pagamentosDaTela = useMemo(() => pedidos.map(pagamentoDe), [pedidos, pagamentoDe]);
   useEffect(() => {
     if (aberto) document.getElementById(`pedido-${aberto}`)?.scrollIntoView({ block: 'center' });
   }, [aberto]);
@@ -4323,6 +4695,9 @@ function Pedidos({
         SITUACAO_PEDIDO[sit(pd)]?.[0] || '',
         s?.notas.join(', ') || '',
         s?.falta ?? (['faturado', 'cancelado', 'substituido', 'resolvido'].includes(sit(pd)) ? 0 : pd.total),
+        pagamentoDe(pd)?.texto || '',
+        pagamentoDe(pd)?.pagoEm || '',
+        pagamentoDe(pd)?.falta || '',
         s?.prazo || '',
         pd.itens.map((i) => `${qtd(i.quantidade)} ${i.un} ${i.descricao.slice(0, 60)}`).join('; '),
         (recados.get(pd.id) || []).map((r) => `${dataBR(r.data)}: ${r.texto}`).join(' | '),
@@ -4351,6 +4726,7 @@ function Pedidos({
         </div>
         <Opcoes valor={orgao} mudar={setOrgao} rotulo="Órgão" todos="Todos os órgãos" opcoes={orgaos} />
         <Opcoes valor={ano} mudar={setAno} rotulo="Ano" todos="Todos os anos" opcoes={anos} />
+        {temExtrato && <FiltroPago valor={pago} mudar={setPago} situacoes={pagamentosDaTela} />}
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por órgão, documento, empenho, nota, processo ou produto" />
         <button
           type="button"
@@ -4381,7 +4757,7 @@ function Pedidos({
       <FonteDasPesquisas p={pesquisas} />
 
       <div className="mt-4 overflow-x-auto rounded-2xl bg-white border border-slate-200">
-        <table className="w-full min-w-[66rem] text-sm">
+        <table className="w-full min-w-[73rem] text-sm">
           <thead>
             <tr className="text-left text-slate-500 border-b border-slate-200 bg-slate-50/70">
               <Cabecalho id="data" ordem={ordem} ordenar={ordenar}>
@@ -4408,6 +4784,16 @@ function Pedidos({
               <th scope="col" className="p-3 font-semibold">
                 Situação
               </th>
+              {temExtrato && (
+                <Cabecalho
+                  id="pago"
+                  ordem={ordem}
+                  ordenar={ordenar}
+                  dica="As notas deste pedido no extrato do Conta Azul. Clique para ver primeiro quem está devendo há mais tempo"
+                >
+                  Pago?
+                </Cabecalho>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -4501,10 +4887,15 @@ function Pedidos({
                         <span className="block text-xs font-semibold text-red-700">o órgão escreveu em {dataBR(recados.get(pd.id)![0].data)}</span>
                       )}
                     </td>
+                    {temExtrato && (
+                      <td className="p-3">
+                        <SeloPago s={pagamentoDe(pd)} vazio={s?.notas.length ? '—' : 'sem nota'} />
+                      </td>
+                    )}
                   </tr>
                   {abre && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
-                      <td colSpan={8} className="px-4 pb-4 pt-1">
+                      <td colSpan={temExtrato ? 9 : 8} className="px-4 pb-4 pt-1">
                         {/* no celular a tabela rola para o lado; o pedido aberto fica na largura da tela */}
                         <div className="sticky left-4 w-[min(100%,calc(100vw-4rem))]">
                           <ComprasDoPedido
@@ -4568,6 +4959,13 @@ function Pedidos({
                 </td>
                 <td className="p-3 text-right tabular-nums whitespace-nowrap">{moeda(soma(lista, (pd) => pd.total))}</td>
                 <td colSpan={2} />
+                {temExtrato && (
+                  <td className="p-3 tabular-nums whitespace-nowrap">
+                    {soma(lista, (pd) => pagamentoDe(pd)?.falta) > 0 && (
+                      <span className="text-red-700">falta {moeda(soma(lista, (pd) => pagamentoDe(pd)?.falta))}</span>
+                    )}
+                  </td>
+                )}
               </tr>
             </tfoot>
           )}

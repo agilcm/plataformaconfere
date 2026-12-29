@@ -2,6 +2,7 @@
 // Ficam neste navegador (localStorage) e, com a planilha da equipe conectada, iguais para todos.
 import { useSyncExternalStore } from 'react';
 import { MEUS_EDITAIS_URL } from '../data/privadoConfig.ts';
+import { ehPagamento, ID_EXTRATO, pagamentosDaEquipe, PREFIXO_COBRANCA, PREFIXO_NOTA } from './privado/pagamentosDaEquipe.js';
 import { PREFIXO_PEDIDO, pedidosResolvidos } from './privado/pedidosResolvidos.js';
 
 export const ETAPAS = [
@@ -53,7 +54,10 @@ export interface MeuEdital {
     idPortal?: string;
     // do funil: o número do WhatsApp em que a mensagem foi aberta (ou "e-mail")
     para?: string;
+    // o extrato do Conta Azul importado no site, cifrado (pagamentosDaEquipe.js)
+    cofre?: string;
   };
+  // 'pedido': os registros da central (pedido resolvido, nota paga, cobrança, extrato)
   etapa: Etapa | EtapaFunil | 'semwhats' | 'pedido';
   nota: string;
   por?: string; // quem salvou (nome digitado ao conectar à planilha da equipe)
@@ -123,12 +127,26 @@ const VAZIO: Record<string, MeuEdital> = {};
 type Lista = Record<string, MeuEdital>;
 export type PedidoResolvido = { como: string; por: string; em: string };
 const NENHUM: Map<string, PedidoResolvido> = new Map();
-let separada: { base: Lista | null; editais: Lista; funil: Lista; semWhats: Lista; resolvidos: Map<string, PedidoResolvido> } = {
+export type PagamentosDaEquipe = {
+  notas: Map<number, { pago: string; em: string; por: string }>;
+  cobrancas: Map<string, { em: string; por: string; notas: number[] }>;
+  extrato: { em: string; cofre: string } | null;
+};
+const SEM_PAGAMENTOS = pagamentosDaEquipe({}) as PagamentosDaEquipe;
+let separada: {
+  base: Lista | null;
+  editais: Lista;
+  funil: Lista;
+  semWhats: Lista;
+  resolvidos: Map<string, PedidoResolvido>;
+  pagamentos: PagamentosDaEquipe;
+} = {
   base: null,
   editais: VAZIO,
   funil: VAZIO,
   semWhats: VAZIO,
   resolvidos: NENHUM,
+  pagamentos: SEM_PAGAMENTOS,
 };
 function separar() {
   const base = ler();
@@ -137,11 +155,18 @@ function separar() {
     const funil: Lista = {};
     const semWhats: Lista = {};
     for (const [id, m] of Object.entries(base)) {
-      if (id.startsWith(PREFIXO_PEDIDO)) continue;
+      if (id.startsWith(PREFIXO_PEDIDO) || ehPagamento(id)) continue;
       if (id.startsWith(PREFIXO_SEM_WHATS)) semWhats[id.slice(PREFIXO_SEM_WHATS.length)] = m;
       else (id.startsWith(PREFIXO_FUNIL) ? funil : editais)[id] = m;
     }
-    separada = { base, editais, funil, semWhats, resolvidos: pedidosResolvidos(base) as Map<string, PedidoResolvido> };
+    separada = {
+      base,
+      editais,
+      funil,
+      semWhats,
+      resolvidos: pedidosResolvidos(base) as Map<string, PedidoResolvido>,
+      pagamentos: pagamentosDaEquipe(base) as PagamentosDaEquipe,
+    };
   }
   return separada;
 }
@@ -180,6 +205,56 @@ export function usePedidosResolvidos(): Map<string, PedidoResolvido> {
   );
 }
 
+/** O que a equipe registrou dos pagamentos: notas pagas à mão, cobranças feitas e o extrato importado no site */
+export function usePagamentosDaEquipe(): PagamentosDaEquipe {
+  return useSyncExternalStore(
+    assinar,
+    () => separar().pagamentos,
+    () => SEM_PAGAMENTOS,
+  );
+}
+
+/** Grava (ou refaz) um registro da central na lista da equipe */
+function registrarDaCentral(id: string, nota: string, edital: Partial<MeuEdital['edital']>) {
+  const removidos = lerRemovidos();
+  delete removidos[id];
+  const agora = new Date().toISOString();
+  const nova: MeuEdital = {
+    edital: { id, titulo: '', objeto: '', orgao: '', municipio: '', modalidade: 'Pedido', valor: null, propostasAte: null, link: '', ...edital },
+    etapa: 'pedido',
+    nota,
+    por: equipe()?.nome || '',
+    salvoEm: agora,
+    atualizadoEm: agora,
+  };
+  gravar({ ...ler(), [id]: nova }, removidos);
+}
+
+/** Marca uma nota como paga no dia dado (AAAA-MM-DD) ou, com '', desfaz. Para a planilha da equipe não vai o valor. */
+export function marcarNotaPaga(n: { numero: number; orgao: string; municipio?: string }, pagoEm: string) {
+  const id = PREFIXO_NOTA + n.numero;
+  if (!pagoEm) return removerMeuEdital(id);
+  registrarDaCentral(id, 'pago', {
+    titulo: `NF ${n.numero}`,
+    objeto: 'Nota paga (marcada à mão)',
+    orgao: n.orgao,
+    municipio: n.municipio || '',
+    propostasAte: pagoEm,
+  });
+}
+
+/** Marca que o órgão foi cobrado hoje por estas notas ou, sem notas, desfaz */
+export function marcarCobranca(g: { cnpj: string; orgao: string }, notas: number[]) {
+  const id = PREFIXO_COBRANCA + g.cnpj;
+  if (!notas.length) return removerMeuEdital(id);
+  registrarDaCentral(id, 'cobrado', { titulo: 'Cobrança', objeto: `NF ${notas.join(', ')}`, orgao: g.orgao });
+}
+
+/** Guarda o extrato importado no site, já cifrado (vale para a equipe toda até o próximo) */
+export function guardarExtrato(em: string, cofre: string, resumo: string) {
+  registrarDaCentral(ID_EXTRATO, em, { titulo: 'Extrato do Conta Azul', objeto: resumo, cofre });
+}
+
 /**
  * Resolve um pedido à mão (entregue e com nota, cancelado pelo órgão, não vai entregar) ou, com '', devolve à lista. Para a
  * planilha da equipe vai só o número do documento e o órgão.
@@ -187,28 +262,12 @@ export function usePedidosResolvidos(): Map<string, PedidoResolvido> {
 export function resolverPedido(pd: { id: string; documento: { tipo: string; numero: string }; orgao: string; cidade?: string }, como: string) {
   const id = PREFIXO_PEDIDO + pd.id;
   if (!como) return removerMeuEdital(id);
-  const removidos = lerRemovidos();
-  delete removidos[id];
-  const agora = new Date().toISOString();
-  const nova: MeuEdital = {
-    edital: {
-      id,
-      titulo: `${pd.documento.tipo} ${pd.documento.numero}`,
-      objeto: 'Pedido resolvido à mão',
-      orgao: pd.orgao,
-      municipio: pd.cidade || '',
-      modalidade: 'Pedido',
-      valor: null,
-      propostasAte: null,
-      link: '',
-    },
-    etapa: 'pedido',
-    nota: como,
-    por: equipe()?.nome || '',
-    salvoEm: agora,
-    atualizadoEm: agora,
-  };
-  gravar({ ...ler(), [id]: nova }, removidos);
+  registrarDaCentral(id, como, {
+    titulo: `${pd.documento.tipo} ${pd.documento.numero}`,
+    objeto: 'Pedido resolvido à mão',
+    orgao: pd.orgao,
+    municipio: pd.cidade || '',
+  });
 }
 
 /**
@@ -391,8 +450,7 @@ export function importarMeusEditais(texto: string): number {
   const atual = { ...ler() };
   let n = 0;
   for (const [id, m] of Object.entries(vindos)) {
-    if (!m?.edital?.id || !(id.startsWith(PREFIXO_SEM_WHATS) || id.startsWith(PREFIXO_PEDIDO) || [...ETAPAS, ...ETAPAS_FUNIL].some((e) => e.id === m.etapa)))
-      continue;
+    if (!m?.edital?.id || !(id.startsWith(PREFIXO_SEM_WHATS) || m.etapa === 'pedido' || [...ETAPAS, ...ETAPAS_FUNIL].some((e) => e.id === m.etapa))) continue;
     if (!atual[id] || (m.atualizadoEm || '') > (atual[id].atualizadoEm || '')) {
       atual[id] = m;
       n++;

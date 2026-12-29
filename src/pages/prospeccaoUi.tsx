@@ -105,6 +105,7 @@ export function useClientesCifrados<T>(
     | 'empenhos'
     | 'precos'
     | 'custos'
+    | 'pagamentos'
     | 'pesquisas'
     | 'mercados'
     | 'grandes'

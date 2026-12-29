@@ -403,7 +403,8 @@ const assinatura = (n) =>
  */
 export function notasRepetidas(notas) {
   const grupos = new Map();
-  for (const n of notas || []) if (!n.ref?.parcial) grupos.set(assinatura(n), [...(grupos.get(assinatura(n)) || []), n]);
+  // a nota que veio só do extrato financeiro não traz os itens: duas do mesmo valor no mesmo dia são duas entregas
+  for (const n of notas || []) if (!n.ref?.parcial && !n.doExtrato) grupos.set(assinatura(n), [...(grupos.get(assinatura(n)) || []), n]);
   const repetidas = new Map();
   for (const g of grupos.values()) {
     if (g.length < 2) continue;
@@ -888,10 +889,13 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     const achar = (l) => (l || []).find((c) => numerosDoProcesso(c.p).includes(num));
     return achar(candidatosDe(n.cnpj, n.municipio).lista) || achar(porCidade.get(cidadeChave(n.municipio))) || null;
   };
-  for (const n of notas || []) {
+  const pedidoPorId = new Map((pedidos || []).map((pd) => [pd.id, pd]));
+  for (const lida of notas || []) {
+    const pedido = pedidoDaNota.get(lida.numero) || '';
+    // a nota que veio só do extrato financeiro (pagamentos.js) não tem os itens: são os do pedido ligado a ela
+    const n = lida.doExtrato && pedido ? { ...lida, itens: pedidoPorId.get(pedido)?.itens || [] } : lida;
     const { modo } = candidatosDe(n.cnpj, n.municipio);
     let { lista } = candidatosDe(n.cnpj, n.municipio);
-    const pedido = pedidoDaNota.get(n.numero) || '';
     const doControle = estadoNota(n);
     const base = { itens: (n.itens || []).length, porCidade: false, repetidaDe: null, planilha: !!doControle && !doControle.doEmail };
     if (doControle && doControle.id !== 'valida') {
@@ -946,7 +950,7 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
         return i < 0 ? null : { chave: `${forcado.p.chave}#${i}`, processo: forcado.p.chave, i, k, preco: 'planilha', naValidade: true, citado: true };
       });
     } else ligados = lista.length ? casarItens(n.itens, lista, n.emissao, citados) : [];
-    if (modoNota === 'itens' && lista.length && !ligados.some(Boolean)) {
+    if (modoNota === 'itens' && lista.length && !ligados.some(Boolean) && !n.doExtrato) {
       // a nota inteira é um processo (ou um item) com outro detalhamento: o mesmo valor total
       const alvo = lista
         .flatMap((c) => [

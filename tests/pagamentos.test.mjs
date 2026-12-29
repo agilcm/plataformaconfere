@@ -1,0 +1,287 @@
+// Pago ou não pago: extrato do Conta Azul, notas que só ele conhece, quem cobrar e o que a equipe marca. Dados inventados.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { montarCentral, recadosDosPedidos } from '../src/lib/privado/central.js';
+import {
+  aReceber,
+  dataDoExtrato,
+  juntarArquivos,
+  lerExtrato,
+  montarPagamentos,
+  notaDoLancamento,
+  notasDoExtrato,
+  novidades,
+  pagamentosPorProcesso,
+  prazoDePagamento,
+  semLancamento,
+  situacaoDaNota,
+  situacaoDoLancamento,
+  situacaoDoPedido,
+  soOQueMudou,
+  textoDaCobranca,
+} from '../src/lib/privado/pagamentos.js';
+import { pagamentosDaEquipe } from '../src/lib/privado/pagamentosDaEquipe.js';
+
+const HOJE = '2026-12-29';
+const PREF = '11.222.333/0001-81';
+const CAMARA = '44.555.666/0001-99';
+const CAB = [
+  'Data movimento',
+  'Identificador do fornecedor/cliente',
+  'Nome do fornecedor/cliente',
+  'Descrição',
+  'Tipo',
+  'Origem do lançamento',
+  'Valor (R$)',
+  'Saldo conta (R$)',
+  'Situação',
+  'Valor original (R$)',
+  'Data de competência',
+  'Data original de vencimento',
+  'Nota fiscal',
+];
+const linha = (descricao, situacao, valor, o = {}) => [
+  o.movimento || '30/12/2026',
+  o.cnpj ?? '11222333000181',
+  o.cliente ?? 'VILA INVENTADA PREFEITURA GABINETE',
+  descricao,
+  o.tipo || 'Receita',
+  o.origem || 'Venda',
+  situacao === 'Perdido/Desconsiderado' ? 0 : (o.recebido ?? valor),
+  9999.99,
+  situacao,
+  valor,
+  o.emitida || '01/09/2026',
+  o.vencimento || '01/10/2026',
+  o.nf || '',
+];
+const extrato = (...linhas) => lerExtrato([{ nome: 'Extrato Financeiro', linhas: [CAB, ...linhas] }]);
+
+test('lançamento: número da nota, data e situação do Conta Azul', () => {
+  assert.equal(notaDoLancamento('NF 12'), 12);
+  assert.equal(notaDoLancamento('NF 13 -Perda'), 13);
+  assert.equal(notaDoLancamento('Venda 5 / NF-e:14'), 14);
+  assert.equal(notaDoLancamento('Venda 6', 'NFE - 15'), 15);
+  assert.equal(notaDoLancamento('Venda 7 / NFS-e:3', 'NFSE - 3'), 0, 'nota de serviço tem outra numeração');
+  assert.equal(notaDoLancamento('Ref. a NF nº 1234 - Desconto'), 0, 'nota de fornecedor não é venda');
+  assert.equal(notaDoLancamento('Pix recebido: "Fulano de Teste"'), 0);
+  assert.deepEqual(['31/10/2025', '2026-01-02T00:00:00', 46023, ''].map(dataDoExtrato), ['2025-10-31', '2026-01-02', '2026-01-01', '']);
+  assert.deepEqual(
+    ['Conciliado', 'Quitado', 'Em aberto', 'Atrasado', 'Perdido/Desconsiderado', 'Transferido', 'Cancelado'].map(situacaoDoLancamento),
+    ['pago', 'pago', 'aberto', 'aberto', 'perda', '', ''],
+  );
+});
+
+test('extrato: só as notas de venda entram; o resto do banco fica de fora', () => {
+  const e = extrato(
+    linha('Venda 1 / NF-e:10', 'Conciliado', 100, { movimento: '20/09/2026', nf: 'NFE - 10' }),
+    linha('NF 11', 'Em aberto', 50.5),
+    linha('NF 12 -Perda', 'Perdido/Desconsiderado', 30, { cnpj: null, cliente: null }),
+    linha('Venda 7', 'Em aberto', 56.2),
+    linha('Venda 8 / NFS-e:3', 'Conciliado', 900),
+    linha('Pix recebido: "Fulana de Teste"', 'Conciliado', 700, { origem: 'Lançamento Financeiro' }),
+    linha('Aporte', 'Quitado', 5000, { origem: 'Lançamento Financeiro' }),
+    linha('NF 9999 fornecedor', 'Conciliado', 80, { tipo: 'Despesa' }),
+    linha('NF 13', 'Transferido', 10),
+  );
+  assert.deepEqual(
+    e.notas.map((n) => [n.numero, n.situacao, n.valor, n.recebido, n.pagoEm]),
+    [
+      [10, 'pago', 100, 100, '2026-09-20'],
+      [11, 'aberto', 50.5, 0, ''],
+      [12, 'perda', 30, 0, ''],
+    ],
+  );
+  assert.deepEqual(e.semNota, [{ venda: 7, valor: 56.2, vencimento: '2026-10-01', emitida: '2026-09-01', cnpj: PREF, cliente: 'VILA INVENTADA PREFEITURA GABINETE' }]);
+  assert.doesNotMatch(JSON.stringify(e), /Fulana|Aporte|9999\.99|5000/, 'nem pessoa, nem aporte, nem saldo');
+  assert.equal(lerExtrato([{ nome: 'Outra', linhas: [['Data', 'Valor'], ['01/01/2026', 3]] }]), null, 'outra planilha é recusada');
+});
+
+test('extrato: parcelas da mesma nota e os dois arquivos do mesmo dia', () => {
+  const [n] = extrato(linha('NF 20', 'Conciliado', 60, { movimento: '10/10/2026' }), linha('NF 20', 'Em aberto', 40)).notas;
+  assert.deepEqual([n.situacao, n.valor, n.recebido, n.falta], ['parte', 100, 60, 40]);
+  const j = juntarArquivos([extrato(linha('NF 21', 'Em aberto', 10), linha('NF 22', 'Em aberto', 5)), extrato(linha('NF 21', 'Conciliado', 10, { movimento: '05/12/2026' })), null], '2026-12-29T12:00:00Z');
+  assert.deepEqual(
+    j.notas.map((x) => [x.numero, x.situacao]),
+    [
+      [21, 'pago'],
+      [22, 'aberto'],
+    ],
+  );
+});
+
+const em = (d, ...linhas) => juntarArquivos([extrato(...linhas)], `${d}T12:00:00.000Z`);
+
+test('vale o mais novo: extrato publicado, o importado no site e a nota marcada à mão', () => {
+  const velho = em('2026-12-01', linha('NF 30', 'Em aberto', 100), linha('NF 31', 'Em aberto', 200), linha('Venda 5', 'Em aberto', 9));
+  const novo = em('2026-12-20', linha('NF 30', 'Conciliado', 100, { movimento: '15/12/2026' }));
+  const marcas = new Map([
+    [30, { pago: '2026-12-02', em: '2026-12-02T10:00:00.000Z', por: 'Allan' }], // mais velha que o extrato novo: vale o extrato
+    [31, { pago: '2026-12-28', em: '2026-12-28T10:00:00.000Z', por: 'Allan' }],
+  ]);
+  const p = montarPagamentos([novo, null, velho], marcas);
+  assert.equal(p.em, '2026-12-20T12:00:00.000Z');
+  assert.deepEqual([p.notas.get(30).pagoEm, p.notas.get(30).aMao], ['2026-12-15', undefined]);
+  assert.deepEqual([p.notas.get(31).situacao, p.notas.get(31).pagoEm, p.notas.get(31).aMao, p.notas.get(31).recebido], ['pago', '2026-12-28', true, 200]);
+  assert.deepEqual(p.semNota, [], 'a venda sem nota é a do extrato mais novo');
+  // o extrato seguinte ainda diz em aberto (ninguém deu baixa no Conta Azul): a nota volta para a lista
+  assert.equal(montarPagamentos([velho, em('2026-12-29', linha('NF 31', 'Em aberto', 200))], marcas).notas.get(31).situacao, 'aberto');
+  assert.deepEqual(montarPagamentos([null, undefined]), { em: '', notas: new Map(), semNota: [] });
+
+  const n = novidades(em('2026-12-29', linha('NF 31', 'Conciliado', 200), linha('NF 32', 'Em aberto', 7)), montarPagamentos([velho]));
+  assert.deepEqual([n.pagas, n.valorPago, n.novas, n.faltaram], [[31], 200, [32], [30]]);
+  assert.deepEqual(
+    soOQueMudou(em('2026-12-29', linha('NF 30', 'Em aberto', 100), linha('NF 31', 'Conciliado', 200)), montarPagamentos([velho])).notas.map((x) => x.numero),
+    [31],
+    'para a planilha da equipe vai só o que mudou',
+  );
+});
+
+const item = (descricao, quantidade, unitario) => ({ descricao, un: 'UN', quantidade, unitario, total: quantidade * unitario });
+const nota = (numero, emissao, itens, o = {}) => ({
+  numero,
+  serie: '1',
+  emissao,
+  orgao: 'MUNICIPIO DE VILA INVENTADA',
+  cnpj: PREF,
+  municipio: 'Vila Inventada-MG',
+  total: itens.reduce((s, i) => s + i.total, 0),
+  obs: '',
+  ref: { processo: [], empenho: [], ordem: [], solicitacao: [], pregao: [], parcial: false, ...(o.ref || {}) },
+  itens,
+  ...(o.nota || {}),
+});
+const pedido = (id, numero, data, itens, o = {}) => ({
+  id,
+  orgao: 'Prefeitura Municipal de Vila Inventada',
+  cnpj: PREF,
+  cidade: 'Vila Inventada',
+  documento: { tipo: 'OC', nome: 'Ordem de compra', numero },
+  data,
+  processo: '',
+  modalidade: '',
+  ata: '',
+  empenho: [],
+  solicitacao: '',
+  refs: [],
+  prazo: null,
+  itens,
+  total: itens.reduce((s, i) => s + i.total, 0),
+  exigencias: [],
+  email: { data: `${data}T10:00:00Z`, conversa: id, assunto: '', arquivo: '' },
+  ...o,
+});
+
+test('a receber: para cobrar, resolver a entrega antes, conferir, e a venda sem nota', () => {
+  const pedidos = [
+    pedido('p1', '1/2026', '2026-08-01', [item('CANETA AZUL', 10, 5)], { empenho: ['101/2026'] }),
+    pedido('p2', '2/2026', '2026-08-02', [item('EXTENSAO 50 M', 2, 150)], { recados: [{ data: '2026-12-18T10:00:00Z', texto: 'A extensão veio errada.', conversa: 'p2' }] }),
+    pedido('p3', '3/2026', '2026-08-03', [item('LIXEIRA 20 L', 4, 20)], { cancelado: true }),
+    pedido('p4', '4/2026', '2026-08-04', [item('PILHA AA', 7, 8)]),
+    pedido('p5', '5/2026', '2026-08-05', [item('TONER 85A', 1, 90)]),
+  ];
+  const lidas = [
+    nota(40, '2026-09-01', [item('CANETA AZUL', 10, 5)], { ref: { ordem: ['1/2026'] } }),
+    nota(42, '2026-09-03', [item('LIXEIRA 20 L', 4, 20)], { ref: { ordem: ['3/2026'] } }),
+    nota(43, '2026-09-04', [item('TONER 85A', 1, 90)], { ref: { ordem: ['5/2026'] } }),
+    nota(44, '2026-09-05', [item('TONER 85A', 1, 90)], { ref: { ordem: ['5/2026'] } }),
+    nota(45, '2026-12-20', [item('GRAMPO', 3, 4)], { nota: { cnpj: CAMARA, orgao: 'CAMARA MUNICIPAL DE VILA INVENTADA' } }),
+    nota(46, '2026-09-06', [item('COLA', 1, 11)]),
+  ];
+  const pg = montarPagamentos([
+    em(
+      HOJE,
+      linha('NF 40', 'Em aberto', 50),
+      linha('Venda 9 / NF-e:41', 'Em aberto', 300, { emitida: '02/12/2026' }),
+      linha('NF 42', 'Em aberto', 80),
+      linha('NF 43', 'Conciliado', 90, { movimento: '20/09/2026' }),
+      linha('NF 44', 'Em aberto', 90),
+      linha('NF 45', 'Em aberto', 12, { cnpj: '44555666000199' }),
+      linha('Venda 7', 'Em aberto', 56),
+    ),
+  ]);
+  const soDoExtrato = notasDoExtrato(pg, lidas);
+  assert.deepEqual(
+    soDoExtrato.map((n) => [n.numero, n.emissao, n.total, n.orgao, n.municipio, n.doExtrato]),
+    [[41, '2026-12-02', 300, 'MUNICIPIO DE VILA INVENTADA', 'Vila Inventada-MG', true]],
+  );
+  const notas = [...lidas, ...soDoExtrato];
+  const central = montarCentral([], notas, pedidos, new Date(`${HOJE}T12:00:00-03:00`));
+  assert.equal(central.notas.get(41).pedido, 'p2', 'a nota sem os itens liga pelo valor');
+  assert.equal(central.pedidos.get('p2').situacao, 'faturado');
+  const recados = recadosDosPedidos(pedidos, [], central, notas);
+  const r = aReceber({ notas, pedidos, central, pagamentos: pg, recados }, HOJE);
+  assert.deepEqual([r.total, r.notas, r.valorCobrar], [532, 5, 62]);
+  assert.deepEqual(
+    r.cobrar.map((g) => [g.orgao, g.valor, g.notas.map((l) => l.numero), g.atrasadas]),
+    [
+      ['Prefeitura Municipal de Vila Inventada', 50, [40], 1],
+      ['CAMARA MUNICIPAL DE VILA INVENTADA', 12, [45], 0],
+    ],
+  );
+  assert.deepEqual(r.entrega.map((l) => [l.numero, l.porque]), [[41, 'A extensão veio errada.']]);
+  assert.deepEqual(r.conferir.map((l) => l.numero), [42, 44]);
+  assert.match(r.conferir[0].porque, /cancelou este pedido/);
+  assert.match(r.conferir[1].porque, /nota 43/);
+  assert.deepEqual(r.semNota.map((v) => [v.venda, v.pedido?.id]), [[7, 'p4']], 'a venda sem nota é o pedido de mesmo valor que está sem nota');
+  assert.deepEqual(semLancamento(notas, central, pg).map((n) => n.numero), [46]);
+
+  const t = textoDaCobranca(r.cobrar[0], (pd) => `OC ${pd.documento.numero}`);
+  assert.match(t, /Consta em aberto em nosso controle a nota fiscal abaixo, emitida para a Prefeitura Municipal de Vila Inventada:/);
+  assert.match(t, /- NF-e 40, de 01\/09\/2026, R\$\s?50,00 \(OC 1\/2026, empenho 101\/2026\)/);
+  assert.doesNotMatch(t, /Total:/, 'com uma nota só, sem total');
+});
+
+test('situação da nota e do pedido para a tela', () => {
+  const pg = montarPagamentos([em(HOJE, linha('NF 50', 'Conciliado', 10, { movimento: '10/10/2026' }), linha('NF 51', 'Em aberto', 20), linha('NF 52', 'Perdido/Desconsiderado', 5), linha('NF 54', 'Em aberto', 7))]);
+  const n = (k, e = '2026-10-01') => nota(k, e, [item('X', 1, k)]);
+  const s = (k, e) => situacaoDaNota(n(k, e), pg, HOJE);
+  assert.deepEqual([s(50).id, s(50).detalhe], ['pago', 'em 10/10/2026']);
+  assert.deepEqual([s(51).id, s(51).detalhe, s(51).atrasada, s(51).falta], ['aberto', 'há 89 dias', true, 20]);
+  assert.deepEqual([s(54, '2026-12-28').detalhe, s(54, '2026-12-28').atrasada], ['há 1 dia', false], 'até 30 dias da nota não é atraso');
+  assert.deepEqual([s(52).id, s(53).id], ['perda', 'sem']);
+  assert.equal(situacaoDaNota(n(50), montarPagamentos([]), HOJE), null, 'sem extrato, nada a dizer');
+  const porNumero = new Map([50, 51, 52, 54].map((k) => [k, n(k)]));
+  const pd = (...k) => situacaoDoPedido(k, porNumero, pg, HOJE);
+  assert.equal(pd(), null);
+  assert.deepEqual([pd(50).id, pd(51).id, pd(51, 54).id, pd(50, 51).id, pd(50, 52).id], ['pago', 'aberto', 'aberto', 'parte', 'pago']);
+  assert.match(pd(50, 51).detalhe, /faltam R\$\s?20,00/);
+});
+
+test('por licitação: o que entrou e o que falta; prazo em que o órgão costuma pagar', () => {
+  const notas = [60, 61, 62, 63].map((k, i) => nota(k, `2026-0${i + 1}-01`, [item('X', 1, 100)]));
+  const pg = montarPagamentos([
+    em(HOJE, linha('NF 60', 'Conciliado', 100, { movimento: '11/01/2026' }), linha('NF 61', 'Conciliado', 100, { movimento: '21/02/2026' }), linha('NF 62', 'Conciliado', 100, { movimento: '31/03/2026' }), linha('NF 63', 'Em aberto', 100)),
+  ]);
+  assert.deepEqual(prazoDePagamento(notas, pg).get('11222333000181'), { dias: 20, notas: 3 });
+  const central = {
+    notas: new Map([
+      [60, { processos: ['a'] }],
+      [61, { processos: ['a', 'b'] }],
+      [62, { processos: [] }],
+      [63, { processos: ['b'] }],
+    ]),
+    processos: new Map([
+      ['a', { itens: [{ ligacoes: [{ tipo: 'nota', numero: 61, total: 25 }] }] }],
+      ['b', { itens: [{ ligacoes: [{ tipo: 'nota', numero: 61, total: 75 }] }] }],
+    ]),
+  };
+  const p = pagamentosPorProcesso(notas, central, pg, HOJE);
+  assert.deepEqual([p.get('a').recebido, p.get('a').falta], [125, 0]);
+  assert.deepEqual([p.get('b').recebido, p.get('b').falta, p.get('b').notasEmAberto], [75, 100, 1]);
+});
+
+test('o que a equipe marca: nota paga, cobrança e extrato ficam fora dos editais, do funil e do que foi removido', () => {
+  const reg = (edital, o = {}) => ({ etapa: 'pedido', nota: '', por: 'Allan', atualizadoEm: '2026-12-29T10:00:00Z', edital, ...o });
+  const p = pagamentosDaEquipe({
+    'funil:nota:51': reg({ propostasAte: '2026-12-28' }),
+    'funil:nota:52': reg({ propostasAte: '2026-12-28' }, { removido: true }),
+    'funil:cobranca:11222333000181': reg({ objeto: 'NF 40, 51' }),
+    'funil:extrato': reg({ cofre: 'abc' }, { nota: '2026-12-29T09:00:00Z' }),
+    'funil:pedido:x': reg({}),
+    'funil:11222333000181': reg({}, { etapa: 'contato' }),
+  });
+  assert.deepEqual([...p.notas], [[51, { pago: '2026-12-28', em: '2026-12-29T10:00:00Z', por: 'Allan' }]]);
+  assert.deepEqual(p.cobrancas.get('11222333000181').notas, [40, 51]);
+  assert.deepEqual(p.extrato, { em: '2026-12-29T09:00:00Z', cofre: 'abc' });
+});

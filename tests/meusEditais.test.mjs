@@ -173,3 +173,34 @@ test('pedido resolvido à mão: fica na lista da equipe, fora dos editais e do f
     delete globalThis.window;
   }
 });
+
+test('pagamentos marcados no site: nota paga, cobrança e extrato ficam na lista da equipe, fora dos editais e do funil', async () => {
+  const guardado = new Map();
+  globalThis.localStorage = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => guardado.set(k, String(v)), removeItem: (k) => guardado.delete(k) };
+  globalThis.window = { dispatchEvent: () => true };
+  try {
+    const m = await import('../src/lib/meusEditais.ts?pagamentos');
+    const { pagamentosDaEquipe } = await import('../src/lib/privado/pagamentosDaEquipe.js');
+    const { retornosDoFunil } = await import('../src/lib/funilAviso.js');
+    const { participacoes } = await import('../src/lib/privado/participacoes.js');
+    const { montarConcorrer } = await import('../src/lib/privado/concorrer.js');
+    const lista = () => JSON.parse(guardado.get('agilcm:meus-editais') || '{}');
+    m.marcarNotaPaga({ numero: 40, orgao: 'Prefeitura Municipal de Vila Inventada', municipio: 'Vila Inventada', total: 136.5 }, '2026-12-29');
+    m.marcarCobranca({ cnpj: '11222333000181', orgao: 'Prefeitura Municipal de Vila Inventada' }, [40, 51]);
+    m.guardarExtrato('2026-12-29T12:00:00.000Z', 'AAAA', '350 notas');
+    const p = pagamentosDaEquipe(lista());
+    assert.deepEqual([p.notas.get(40).pago, p.cobrancas.get('11222333000181').notas, p.extrato], ['2026-12-29', [40, 51], { em: '2026-12-29T12:00:00.000Z', cofre: 'AAAA' }]);
+    assert.doesNotMatch(JSON.stringify(lista()), /136\.5/, 'o valor não vai para a planilha da equipe');
+    assert.deepEqual([retornosDoFunil(lista(), '2026-12-30').noFunil.size, participacoes(lista()).length, montarConcorrer(lista()).concorrer.length], [0, 0, 0]);
+    // a cópia de segurança leva as marcas; desfazer tira
+    const copia = m.exportarMeusEditais();
+    m.marcarNotaPaga({ numero: 40, orgao: '' }, '');
+    m.marcarCobranca({ cnpj: '11222333000181', orgao: '' }, []);
+    assert.deepEqual([pagamentosDaEquipe(lista()).notas.size, pagamentosDaEquipe(lista()).cobrancas.size], [0, 0]);
+    assert.equal(m.importarMeusEditais(copia), 2);
+    assert.equal(pagamentosDaEquipe(lista()).notas.get(40).pago, '2026-12-29');
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.window;
+  }
+});

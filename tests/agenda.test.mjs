@@ -82,7 +82,9 @@ test('avisos: resumo da semana com o que o órgão cobrou, os pedidos em aberto 
     cobrados: [pedidos[0], pedidos[1], pedidos[3]],
     entregar: { abertos: [pedidos[0], pedidos[1]], antigos: [pedidos[5]], atrasados: 1, valor: 170 },
     concorrer: { concorrer: [{ passo: { id: 'sem-data' } }, { passo: { id: 'proposta' } }], resultado: [{}], estudo: [], fechadas: [] },
+    receber: { valorCobrar: 60, cobrar: [{ orgao: 'Câmara de Vila <Teste>', valor: 60, dias: 41, notas: [{}, {}] }] },
   });
+  assert.match(t, /<b>Para cobrar: R\$\s?60,00<\/b>\n• Câmara de Vila &lt;Teste&gt;: <b>R\$\s?60,00<\/b> em 2 notas, a mais antiga há 41 dias/);
   assert.match(t, /• AF 10\/2026, AF 12\/2026 · Prefeitura Municipal de Vila Teste, em 15\/12\/2026: Falta entregar os itens &lt;1&gt; da ordem\./);
   assert.equal((t.match(/em 15\/12\/2026/g) || []).length, 2, 'o mesmo recado para duas ordens é uma linha só');
   assert.match(t, /<b>2<\/b> pedidos para entregar e faturar \(R\$\s?170,00\), 1 com o prazo vencido/);
