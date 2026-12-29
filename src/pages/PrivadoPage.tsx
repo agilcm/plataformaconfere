@@ -16,7 +16,10 @@ type Vista = 'inicio' | 'licitacoes' | 'custos' | 'clientes';
 const ENDERECOS: Record<string, Vista> = {
   '#licitacoes-agil': 'licitacoes',
   '#agenda': 'licitacoes',
+  '#pregoes': 'licitacoes',
   '#a-concorrer': 'licitacoes',
+  '#em-disputa': 'licitacoes',
+  '#antes-do-lance': 'licitacoes',
   '#pedidos': 'licitacoes',
   '#planilha-de-custos': 'custos',
   '#possiveis-clientes': 'clientes',

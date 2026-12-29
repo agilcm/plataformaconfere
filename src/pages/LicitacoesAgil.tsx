@@ -1,16 +1,18 @@
 // Licitações Ágil: a plataforma de controle das licitações da AGIL (área da equipe, atrás do login do Privado).
 //   Painel         o que fazer agora: prazos dos portais, pedidos para entregar, notas a corrigir, atas vencendo e os
 //                  e-mails a verificar (monitor de e-mail)
-//   A concorrer    as licitações em que a Ágil vai entrar: cada planilha de custos criada, com a data, o que fazer e o
-//                  resultado (AConcorrer.tsx, src/lib/privado/concorrer.js)
+//   Pregões        o que vem antes de ganhar, num submenu com três telas:
+//     A concorrer    as licitações em que a Ágil vai entrar: cada planilha de custos criada, com a data, o que fazer e o
+//                    resultado (AConcorrer.tsx, src/lib/privado/concorrer.js)
+//     Em disputa     as licitações em andamento nos portais (AMM Licita e Licitar Digital), pelos e-mails que eles mandam
+//                    (src/lib/privado/portal.js)
+//     Antes do lance preço de referência (o que ganhou o mesmo item na Zona da Mata, prospeccao/precos.bin), o que já foi
+//                    pesquisado nas planilhas de cotação e o checklist "Vale a pena participar?" (distância, frete, prazo,
+//                    amostra, ME/EPP, histórico e em quantos dias o órgão paga)
 //   Agenda         o que tem data: prazos e disputas dos portais, entregas de pedidos e atas que vencem
 //                  (src/lib/privado/agenda.js; aviso na véspera pelo Telegram, scripts/avisos-licitacoes.mjs)
-//   Em disputa     as licitações em andamento nos portais (AMM Licita e Licitar Digital), pelos e-mails que eles mandam
-//                  (src/lib/privado/portal.js)
-//   Antes do lance preço de referência (o que ganhou o mesmo item na Zona da Mata, prospeccao/precos.bin) e o checklist
-//                  "Vale a pena participar?" (distância, frete, prazo, amostra, ME/EPP, histórico do órgão) e o que já foi
-//                  pesquisado nas planilhas de cotação
-//   Licitações     um processo ganho por linha: HOMOLOGADO ou EM PROCESSO
+//   Licitações     um processo ganho por linha: HOMOLOGADO ou EM PROCESSO; no fim, a organização da pasta do Drive
+//                  "Licitacoes - Agil" (os arquivos da VER e as pastas sem termo)
 //   Atas e saldos  avisos (ata vencendo, ata parada, pedido atrasado), saldo das atas valendo e o que cada órgão pede
 //                  na nota
 //   Itens          um item ganho por linha, com PEDIDO, Falta Pedir e SITUAÇÃO (src/lib/privado/central.js) e onde comprar
@@ -20,7 +22,6 @@
 //   Notas          as notas fiscais emitidas, ligadas ao processo e conferidas com o empenho
 //   Relatórios     preço inicial (estimado pelo órgão) x valor ganho: desconto por órgão, edital, tipo de produto e item,
 //                  com Excel e versão para imprimir (RelatoriosLicitacoes.tsx, src/lib/privado/descontos.js)
-//   Drive          a pasta "Licitacoes - Agil": a VER, a organização no Drive e o que precisa de atenção
 // Os processos vêm de privado/leitura.json, que o GitHub Actions grava várias vezes por dia lendo a pasta pelo link público
 // (scripts/privado-dados.mjs). Só os termos (documentos públicos) passam por lá; notas e pedidos vão cifrados.
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -691,9 +692,24 @@ function comparar(a: string | number | null | undefined, b: string | number | nu
   return dir === 'asc' ? r : -r;
 }
 
-type Aba = 'painel' | 'concorrer' | 'agenda' | 'disputa' | 'lance' | 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'relatorios' | 'pasta';
-/** /privado/#agenda abre na Agenda; #a-concorrer, nas licitações a concorrer; #pedidos, nos pedidos; #licitacoes-agil, no Painel */
-const ABA_DO_ENDERECO: Record<string, Aba> = { '#agenda': 'agenda', '#a-concorrer': 'concorrer', '#pedidos': 'pedidos' };
+type Aba = 'painel' | 'concorrer' | 'agenda' | 'disputa' | 'lance' | 'inicial' | 'acompanhamento' | 'itens' | 'pedidos' | 'notas' | 'relatorios';
+/** O submenu Pregões: tudo o que vem antes de ganhar */
+type AbaPregoes = Extract<Aba, 'concorrer' | 'disputa' | 'lance'>;
+const PREGOES: [AbaPregoes, string, string, string][] = [
+  ['concorrer', 'A concorrer', 'flag', 'Onde vamos entrar: a data, a proposta e o resultado'],
+  ['disputa', 'Em disputa', 'gavel', 'O que a AMM Licita e a Licitar Digital avisaram'],
+  ['lance', 'Antes do lance', 'calc', 'Preço de referência, o que já pesquisei e se vale a pena'],
+];
+const ehPregoes = (a: Aba): a is AbaPregoes => PREGOES.some(([id]) => id === a);
+/** Cada tela tem o seu endereço (/privado/#agenda, #pregoes, #a-concorrer...); #licitacoes-agil abre no Painel */
+const ABA_DO_ENDERECO: Record<string, Aba> = {
+  '#agenda': 'agenda',
+  '#pregoes': 'concorrer',
+  '#a-concorrer': 'concorrer',
+  '#em-disputa': 'disputa',
+  '#antes-do-lance': 'lance',
+  '#pedidos': 'pedidos',
+};
 const abaDoEndereco = (): Aba => ABA_DO_ENDERECO[window.location.hash] || 'painel';
 
 export default function LicitacoesAgil() {
@@ -701,6 +717,9 @@ export default function LicitacoesAgil() {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [aba, setAba] = useState<Aba>(abaDoEndereco);
+  // "Pregões" volta na última tela que estava aberta nele
+  const [dePregoes, setDePregoes] = useState<AbaPregoes>('concorrer');
+  if (ehPregoes(aba) && aba !== dePregoes) setDePregoes(aba);
   useEffect(() => {
     const aoMudar = () => setAba(abaDoEndereco());
     window.addEventListener('hashchange', aoMudar);
@@ -764,7 +783,6 @@ export default function LicitacoesAgil() {
     }),
     [processos],
   );
-  const atencao = (leitura?.resultado.pendencias.length || 0) + (leitura?.resultado.ver?.arquivos || 0);
   const notasLidas = useMemo(() => cofreNotas.dados?.notas || [], [cofreNotas.dados]);
   // pago ou não pago: o extrato do Conta Azul, que também traz as notas que a central ainda não leu
   const { pagamentos, notas, cobrancas } = usePagamentos<Nota>(cofrePagamentos, notasLidas);
@@ -885,19 +903,21 @@ export default function LicitacoesAgil() {
     setAba('pedidos');
   };
 
-  const abas: [Aba, string, string, string | number | null][] = [
+  const contaPregoes: Record<AbaPregoes, number | null> = {
+    concorrer: concorrer.concorrer.length + concorrer.resultado.length || null,
+    disputa: disputasAtivas || null,
+    lance: null,
+  };
+  const abas: [Aba | 'pregoes', string, string, string | number | null][] = [
     ['painel', 'Painel', 'chart', prazosAbertos + resolver.abertos.length + resolver.empenhos.length + resolver.novos || null],
-    ['concorrer', 'A concorrer', 'flag', concorrer.concorrer.length + concorrer.resultado.length || null],
+    ['pregoes', 'Pregões', 'gavel', (contaPregoes.concorrer || 0) + (contaPregoes.disputa || 0) || null],
     ['agenda', 'Agenda', 'calendar', agendaSemana || null],
-    ['disputa', 'Em disputa', 'gavel', disputasAtivas || null],
-    ['lance', 'Antes do lance', 'calc', null],
     ['inicial', 'Licitações', 'doc', numeros.licitacoes],
     ['acompanhamento', 'Atas e saldos', 'bank', urgentes || null],
     ['itens', 'Itens', 'box', numeros.itens],
     ['pedidos', 'Pedidos', 'clock', pedidosAbertos || null],
     ['notas', 'Notas', 'receipt', resumo.notasCorrigir || null],
     ['relatorios', 'Relatórios', 'desconto', null],
-    ['pasta', 'Drive', 'sheet', atencao || null],
   ];
 
   return (
@@ -976,47 +996,83 @@ export default function LicitacoesAgil() {
 
       {leitura && (
         <>
-          {/* uma linha só: compacta na tela larga (ícones só a partir de 1536 px) e rola para o lado no celular */}
+          {/* uma linha só: ícones na tela larga, e rola para o lado no celular */}
           <div
             role="tablist"
             aria-label="Telas da central"
             className="mt-6 flex flex-nowrap gap-0.5 p-1 rounded-2xl bg-slate-200/60 overflow-x-auto overscroll-x-contain"
           >
-            {abas.map(([id, label, icone, n]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                id={`aba-${id}`}
-                aria-selected={aba === id}
-                aria-controls={`painel-${id}`}
-                onClick={(e) => {
-                  setAba(id);
-                  e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                }}
-                className={`flex-[1_0_auto] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap ${
-                  aba === id ? 'bg-white text-[#0F2053] shadow-sm' : 'text-slate-600 hover:text-[#0F2053]'
-                }`}
-              >
-                <Icon name={icone} className="hidden 2xl:block w-4 h-4 shrink-0" />
-                {label}
-                {n != null && (
-                  <span
-                    className={`px-1.5 py-px rounded-full text-[11px] leading-4 tabular-nums ${
-                      (id === 'painel' && (prazosAbertos || resolver.abertos.some((pd) => central?.pedidos.get(pd.id)?.situacao === 'atrasado'))) ||
-                      id === 'acompanhamento'
-                        ? 'bg-red-100 text-red-800'
-                        : ['painel', 'concorrer', 'agenda', 'disputa', 'pasta', 'pedidos', 'notas'].includes(id)
-                          ? 'bg-amber-100 text-amber-900'
-                          : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {typeof n === 'number' ? n.toLocaleString('pt-BR') : n}
-                  </span>
-                )}
-              </button>
-            ))}
+            {abas.map(([id, label, icone, n]) => {
+              const aberta = id === 'pregoes' ? ehPregoes(aba) : aba === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`aba-${id}`}
+                  aria-selected={aberta}
+                  aria-controls={`painel-${id === 'pregoes' ? dePregoes : id}`}
+                  onClick={(e) => {
+                    setAba(id === 'pregoes' ? dePregoes : id);
+                    e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                  }}
+                  className={`flex-[1_0_auto] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-[15px] font-bold cursor-pointer whitespace-nowrap ${
+                    aberta ? 'bg-white text-[#0F2053] shadow-sm' : 'text-slate-600 hover:text-[#0F2053]'
+                  }`}
+                >
+                  <Icon name={icone} className="hidden min-[1400px]:block w-4 h-4 shrink-0" />
+                  {label}
+                  {n != null && (
+                    <span
+                      className={`px-1.5 py-px rounded-full text-[11px] leading-4 tabular-nums ${
+                        (id === 'painel' && (prazosAbertos || resolver.abertos.some((pd) => central?.pedidos.get(pd.id)?.situacao === 'atrasado'))) ||
+                        (id === 'pregoes' && prazosAbertos) ||
+                        id === 'acompanhamento'
+                          ? 'bg-red-100 text-red-800'
+                          : ['painel', 'pregoes', 'agenda', 'pedidos', 'notas'].includes(id)
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {typeof n === 'number' ? n.toLocaleString('pt-BR') : n}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
+
+          {ehPregoes(aba) && (
+            <div role="tablist" aria-label="Pregões" className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
+              {PREGOES.map(([id, nome, icone, texto]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`aba-${id}`}
+                  aria-selected={aba === id}
+                  aria-controls={`painel-${id}`}
+                  onClick={() => setAba(id)}
+                  className={`px-2 py-2.5 sm:px-4 sm:py-3 rounded-2xl border-2 text-center sm:text-left cursor-pointer ${
+                    aba === id ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-200 text-[#0F2053] hover:border-[#0478CA]'
+                  }`}
+                >
+                  <span className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1 text-[15px] sm:text-base font-bold">
+                    <Icon name={icone} className="hidden sm:block w-5 h-5 shrink-0" />
+                    {nome}
+                    {contaPregoes[id] != null && (
+                      <span
+                        className={`px-1.5 py-px rounded-full text-xs tabular-nums ${aba === id ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-900'}`}
+                      >
+                        {contaPregoes[id]}
+                      </span>
+                    )}
+                  </span>
+                  <span className={`hidden sm:block mt-0.5 text-sm ${aba === id ? 'text-white/80' : 'text-slate-600'}`}>{texto}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           <ComPagamentos pagamentos={pagamentos} notas={notas}>
             <div role="tabpanel" id={`painel-${aba}`} aria-labelledby={`aba-${aba}`} className="mt-4">
@@ -1069,7 +1125,12 @@ export default function LicitacoesAgil() {
               {aba === 'lance' && (
                 <AntesDoLance precos={cofrePrecos} processos={processos} notas={notas} central={central} pesquisas={pesquisas} pagamentos={pagamentos} />
               )}
-              {aba === 'inicial' && <Inicial processos={processos} verItens={verItens} central={central} custos={custos} recebidos={recebidos} />}
+              {aba === 'inicial' && (
+                <>
+                  <Inicial processos={processos} verItens={verItens} central={central} custos={custos} recebidos={recebidos} />
+                  <OrganizarPasta leitura={leitura} recarregar={carregar} />
+                </>
+              )}
               {aba === 'acompanhamento' && (
                 <Acompanhamento
                   processos={processos}
@@ -1132,7 +1193,6 @@ export default function LicitacoesAgil() {
                   <RelatoriosLicitacoes processos={processos} verItens={verItens} custos={custos} />
                 </>
               )}
-              {aba === 'pasta' && <PastaDrive leitura={leitura} recarregar={carregar} />}
             </div>
           </ComPagamentos>
 
@@ -3528,7 +3588,7 @@ function AntesDoLance({
             aria-pressed={vista === k}
             onClick={() => setVista(k)}
             className={`px-4 py-2.5 rounded-xl text-[15px] font-bold border-2 cursor-pointer ${
-              vista === k ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-200 text-[#0F2053] hover:border-[#0478CA]'
+              vista === k ? 'bg-[#0478CA]/10 border-[#0478CA] text-[#0F2053]' : 'bg-white border-slate-200 text-[#0F2053] hover:border-[#0478CA]'
             }`}
           >
             {rotulo}
@@ -4326,7 +4386,7 @@ function montarAResolver(
   const ids = new Set(pedidos.map((pd) => pd.id));
   const limite = new Date(Date.now() - DIAS_ALERTA_VERIFICAR * 864e5).toISOString().slice(0, 10);
   const empenhos = alertas.filter((a) => a.tipo === 'empenho' && !(a.pedido && ids.has(a.pedido)) && !vistos.has(a.id) && a.data.slice(0, 10) >= limite);
-  // os avisos dos portais ficam na aba Em disputa (e no painel, quando têm prazo aberto)
+  // os avisos dos portais ficam em Pregões, Em disputa (e no painel, quando têm prazo aberto)
   const verificar = alertas
     .filter((a) => a.tipo !== 'empenho' && !a.idPortal && !a.processo && a.data.slice(0, 10) >= limite)
     .sort((a, b) => b.data.localeCompare(a.data));
@@ -4486,7 +4546,7 @@ function AResolver({
         </h2>
         <p className="mt-1 text-[15px] text-slate-600">
           E-mails de prefeituras, câmaras, SAAE, oportunidades dos portais e de notas fiscais dos últimos {DIAS_ALERTA_VERIFICAR} dias (os avisos de cada
-          disputa ficam na aba Em disputa). O monitor lê o e-mail às 6h, 12h e 17h nos dias úteis
+          disputa ficam em Pregões, Em disputa). O monitor lê o e-mail às 6h, 12h e 17h nos dias úteis
           {atualizado ? `; última leitura em ${dataBR(atualizado, true)}` : ''}.
         </p>
         {listas.alertas.estado === 'sem' && <p className="mt-3 text-[15px] text-slate-600">O monitor ainda não mandou alertas.</p>}
@@ -5003,6 +5063,44 @@ function resumoOps(ops: { op: string; props?: Record<string, string> }[]) {
   const criar = ops.filter((o) => o.op === 'criar').length;
   const renomear = ops.filter((o) => o.op === 'mover' && o.props?.agil === 'termo').length;
   return { criar, renomear, mover: ops.length - criar - renomear };
+}
+
+/** No fim da aba Licitações: a pasta do Drive só chama a atenção quando há o que organizar (arquivos na VER, pasta sem termo) */
+function OrganizarPasta({ leitura, recarregar }: { leitura: Leitura; recarregar: () => void }) {
+  const [aberta, setAberta] = useState(false);
+  const { ver, ops, pendencias } = leitura.resultado;
+  const chegaram = ver?.arquivos || 0;
+  const aFazer = chegaram || ops || 0;
+  return (
+    <div className="mt-6">
+      <div className={`${cartao} flex flex-wrap items-center justify-between gap-3 ${aFazer ? 'border-2 !border-amber-300' : ''}`}>
+        <p className="text-[15px] text-slate-700">
+          <strong className="text-[#0F2053]">Pasta do Drive:</strong>{' '}
+          {chegaram
+            ? `${chegaram === 1 ? 'chegou 1 arquivo' : `chegaram ${chegaram.toLocaleString('pt-BR')} arquivos`} na pasta VER, para organizar.`
+            : ops
+              ? `há ${ops.toLocaleString('pt-BR')} ${ops === 1 ? 'mudança' : 'mudanças'} para organizar.`
+              : 'organizada.'}
+          {pendencias.length > 0 && (
+            <> {pendencias.length === 1 ? `Uma pasta está sem termo: ${pendencias[0].nome}.` : `${pendencias.length} pastas estão sem termo.`}</>
+          )}
+        </p>
+        <button
+          type="button"
+          onClick={() => setAberta((v) => !v)}
+          aria-expanded={aberta}
+          className="text-sm font-bold text-[#0369B3] underline underline-offset-4 cursor-pointer"
+        >
+          {aberta ? 'Fechar' : aFazer ? 'Organizar' : 'Ver a organização da pasta'}
+        </button>
+      </div>
+      {aberta && (
+        <div className="mt-3">
+          <PastaDrive leitura={leitura} recarregar={recarregar} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 function PastaDrive({ leitura, recarregar }: { leitura: Leitura; recarregar: () => void }) {

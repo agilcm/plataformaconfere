@@ -1003,7 +1003,7 @@ function Duvidas() {
       <>
         Ela entra sozinha em{' '}
         <a href={`${ROUTES.privado}#a-concorrer`} className="font-bold underline">
-          Licitações Ágil › A concorrer
+          Licitações Ágil › Pregões › A concorrer
         </a>
         , com o link da planilha e o do portal, e, se já tem a data da disputa, também na{' '}
         <a href={`${ROUTES.privado}#agenda`} className="font-bold underline">
@@ -1027,7 +1027,7 @@ function Duvidas() {
         Se for uma vez por semana, o acesso do site está em “modo de teste” no Google, que esquece a permissão a cada 7 dias. Para resolver de vez, entre em
         console.cloud.google.com › Google Auth Platform › Público-alvo, com a conta que criou o acesso, e clique em “Publicar app”. Se o botão estiver apagado,
         preencha antes, em Branding, o endereço do site e o da política de privacidade. Se aparecer “Falta configurar o login do Google”, é outro navegador ou
-        os dados dele foram limpos: informe o Client ID em Licitações Ágil › aba Drive (uma vez por navegador).
+        os dados dele foram limpos: informe o Client ID em Licitações Ágil › Licitações, em "Ver a organização da pasta" (uma vez por navegador).
       </>,
     ],
     [

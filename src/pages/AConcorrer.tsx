@@ -1,4 +1,4 @@
-// Aba A concorrer da Licitações Ágil: as licitações em que a Ágil vai entrar. Cada planilha de custos criada entra sozinha aqui
+// Tela A concorrer (Licitações Ágil, submenu Pregões): as licitações em que a Ágil vai entrar. Cada planilha de custos criada entra sozinha aqui
 // (e na Agenda, quando tem data); também dá para pôr à mão ou puxar uma planilha que já está no Drive. Os dados são os de Meus
 // editais (src/lib/meusEditais.ts), iguais para toda a equipe; os grupos e o próximo passo saem de src/lib/privado/concorrer.js.
 import { useId, useMemo, useState, type FormEvent } from 'react';
