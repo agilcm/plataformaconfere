@@ -2,7 +2,15 @@
 // Ficam neste navegador (localStorage) e, com a planilha da equipe conectada, iguais para todos.
 import { useSyncExternalStore } from 'react';
 import { MEUS_EDITAIS_URL } from '../data/privadoConfig.ts';
-import { ehPagamento, ID_EXTRATO, pagamentosDaEquipe, PREFIXO_COBRANCA, PREFIXO_NOTA } from './privado/pagamentosDaEquipe.js';
+import {
+  ehPagamento,
+  ID_EXTRATO,
+  pagamentosDaEquipe,
+  PREFIXO_CANCELADA,
+  PREFIXO_COBRANCA,
+  PREFIXO_EMPENHO,
+  PREFIXO_NOTA,
+} from './privado/pagamentosDaEquipe.js';
 import { PREFIXO_PEDIDO, pedidosResolvidos } from './privado/pedidosResolvidos.js';
 
 export const ETAPAS = [
@@ -131,6 +139,8 @@ export type PagamentosDaEquipe = {
   notas: Map<number, { pago: string; em: string; por: string }>;
   cobrancas: Map<string, { em: string; por: string; notas: number[] }>;
   extrato: { em: string; cofre: string } | null;
+  canceladas: Map<number, { em: string; por: string }>;
+  empenhos: Map<number, { empenho: string; em: string; por: string }>;
 };
 const SEM_PAGAMENTOS = pagamentosDaEquipe({}) as PagamentosDaEquipe;
 let separada: {
@@ -241,6 +251,21 @@ export function marcarNotaPaga(n: { numero: number; orgao: string; municipio?: s
     municipio: n.municipio || '',
     propostasAte: pagoEm,
   });
+}
+
+type NotaMarcada = { numero: number; orgao: string; municipio?: string };
+/** Marca uma nota como cancelada (não conta como faturada nem a receber) ou, com false, desfaz */
+export function marcarNotaCancelada(n: NotaMarcada, sim = true) {
+  const id = PREFIXO_CANCELADA + n.numero;
+  if (!sim) return removerMeuEdital(id);
+  registrarDaCentral(id, 'cancelada', { titulo: `NF ${n.numero}`, objeto: 'Nota cancelada (marcada à mão)', orgao: n.orgao, municipio: n.municipio || '' });
+}
+
+/** Guarda o empenho de uma nota que o e-mail não disse qual é ou, com '', apaga */
+export function escreverEmpenho(n: NotaMarcada, empenho: string) {
+  const id = PREFIXO_EMPENHO + n.numero;
+  if (!empenho) return removerMeuEdital(id);
+  registrarDaCentral(id, 'empenho', { titulo: `NF ${n.numero}`, objeto: empenho, orgao: n.orgao, municipio: n.municipio || '' });
 }
 
 /** Marca que o órgão foi cobrado hoje por estas notas ou, sem notas, desfaz */

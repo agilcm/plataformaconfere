@@ -459,7 +459,9 @@ export function lerPedido(texto, { orgaos, extra = '' } = {}) {
   if (tipo[1] === 'Empenho' && /\//.test(numeroDoc)) empenho.add(numAno(...numeroDoc.split('/')));
   const refs = [];
   if ((m = T.match(/Ordem\s+de\s+Servi[çc]o\s*\/\s*Compra[^\n]*\n\s*(\d+\/\d{4})/i))) refs.push(numAno(...m[1].split('/')));
-  const solic = T.match(/Solicita[çc][ãa]o\s+N[º°o]?\s*:?\s*(\d+\/\d{4})/i);
+  const solic = T.match(/Solicita[çc][ãa]o\s+N[º°o]?\s*:?\s*(\d+\/\d{4})/i) || T.match(/Solicit[ãa]?[çc][ãa]o\s+de\s+Compras?\s*:\s*(\d+\s*\/\s*\d{4})/i);
+  // quando o sistema da prefeitura imprimiu o documento: entre duas versões do mesmo pedido, vale a impressa por último
+  const carimbo = T.match(/Emitido\s+em\s+(\d{2})\/(\d{2})\/(\d{4})\s+[àa]s\s+(\d{2}:\d{2}(?::\d{2})?)/i);
   const vig = {
     inicio: dataIso(T.match(/Vig[êe]ncia\s+Inicial\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i)?.[1] || ''),
     fim: dataIso(T.match(/Vig[êe]ncia\s+Final\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i)?.[1] || ''),
@@ -512,7 +514,7 @@ export function lerPedido(texto, { orgaos, extra = '' } = {}) {
     modalidade,
     ata: ataM ? numAno(ataM[1], ataM[2]) : '',
     empenho: [...empenho],
-    solicitacao: solic ? numAno(...solic[1].split('/')) : '',
+    solicitacao: solic ? numAno(...solic[1].replace(/\s/g, '').split('/')) : '',
     refs,
     vigencia: vig.fim ? vig : null,
     setor: setorM ? espaco(setorM[1]).slice(0, 80) : '',
@@ -522,6 +524,7 @@ export function lerPedido(texto, { orgaos, extra = '' } = {}) {
     total,
     exigencias: exigenciasDe(T, extra, campos),
     conferir: !itens.length || Math.abs(itens.reduce((s, it) => s + it.total, 0) - total) > 0.05,
+    ...(carimbo ? { emitido: `${carimbo[3]}-${carimbo[2]}-${carimbo[1]} ${carimbo[4]}` } : {}),
   };
 }
 

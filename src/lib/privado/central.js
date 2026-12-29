@@ -513,13 +513,17 @@ function restantePorPreco(pd, notas) {
  *      mesmos itens de um pedido sem nota;
  *   3. entrega em partes: as notas que citam o mesmo número somam o valor do pedido; ou a nota sem pedido completa o que
  *      falta, com os mesmos preços;
- *   4. a nota não cita nada e tem o mesmo valor, quando há tantos pedidos quanto notas desse valor.
+ *   4. a nota não cita nada e tem o mesmo valor, quando há tantos pedidos quanto notas desse valor;
+ *   5. tudo o que a nota traz (a mesma quantidade e o mesmo preço) é de um pedido só, que ainda não faturou essas linhas;
+ *   6. pela sequência: notas seguidas do mesmo órgão costumam ser do mesmo e-mail, e a que ficou sem pedido é a do pedido desse
+ *      e-mail que falta na sequência (o mesmo valor ou as mesmas linhas).
  * @param {any[]} ativos      pedidos que valem
  * @param {any[]} notas       notas que contam
  * @param {any[]} cancelados  pedidos cancelados: a nota emitida para eles também se acha pelo valor e pelos itens
  */
 function ligarPedidosENotas(ativos, notas, cancelados = []) {
-  const citadosDe = (n) => [...(n.ref?.empenho || []), ...(n.ref?.ordem || []), ...(n.ref?.solicitacao || [])];
+  // o empenho que a equipe escreveu à mão vale como citado
+  const citadosDe = (n) => [...(n.empenhoEscrito ? [n.empenhoEscrito] : []), ...(n.ref?.empenho || []), ...(n.ref?.ordem || []), ...(n.ref?.solicitacao || [])];
   const refsDaNota = (n) => new Set([...refsDoTexto(n.obs), ...citadosDe(n).map(refChave)].filter(Boolean));
   const refsDoPedido = (pd) => new Set([...(pd.empenho || []), pd.documento?.numero, pd.solicitacao, ...(pd.refs || [])].map(refChave).filter(Boolean));
   const semZero = (t) =>
@@ -581,6 +585,23 @@ function ligarPedidosENotas(ativos, notas, cancelados = []) {
     [...y.soltos].some((t) => x.texto.includes(` ${t} `) || new RegExp(` 0+${t} `).test(x.texto) || x.empenhos.has(t)) ||
     (y.numero.length >= 3 && x.ordens.has(y.numero));
   const semPedido = () => N.filter((x) => !pedidoDaNota.has(x.n.numero));
+  // notas seguidas do mesmo órgão (até 6 números de distância, no mesmo dia ou no seguinte) costumam ser do mesmo e-mail: os
+  // pedidos das vizinhas já ligadas e os dias em que eles chegaram
+  const chegadas = (pd) => [pd.email?.data, pd.reenviadoEm].filter(Boolean).map(dia);
+  const pedidoPorId = new Map(P.map((o) => [o.pd.id, o.pd]));
+  const sequencia = (x) => {
+    const naFila = new Set(
+      N.filter(
+        (o) =>
+          pedidoDaNota.has(o.n.numero) &&
+          soDigitos(o.n.cnpj) === soDigitos(x.n.cnpj) &&
+          Math.abs(o.n.numero - x.n.numero) <= 6 &&
+          Math.abs(diasEntre(o.n.emissao, x.n.emissao)) <= 1,
+      ).map((o) => pedidoDaNota.get(o.n.numero)),
+    );
+    const dias = new Set([...naFila].flatMap((id) => (pedidoPorId.has(id) ? chegadas(pedidoPorId.get(id)) : [])));
+    return { naFila, doEmail: (y) => chegadas(y.pd).some((d) => dias.has(d)) };
+  };
 
   // 1. pela citação: primeiro a nota com o valor do pedido (o mais recente que ela cita); depois, as que juntas mais chegam
   // perto do valor dele sem passar (entrega em partes; nota errada, refeita depois com outro valor, fica de fora)
@@ -614,6 +635,7 @@ function ligarPedidosENotas(ativos, notas, cancelados = []) {
       }),
     );
   const pares = [];
+  const filas = new Map(semPedido().map((x) => [x, sequencia(x)]));
   for (const y of [...P, ...cancelados.map((pd) => ({ pd, refs: refsDoPedido(pd), total: Number(pd.total) || 0, cancelado: true }))]) {
     if (ligacao.has(y.pd.id)) continue;
     for (const x of semPedido()) {
@@ -621,7 +643,9 @@ function ligarPedidosENotas(ativos, notas, cancelados = []) {
       const dias = diasEntre(y.pd.data, x.n.emissao);
       const iguais = linhasIguais(y.pd.itens, x.n.itens);
       if (dias > 365 || iguais < Math.max(1, Math.ceil((y.pd.itens || []).length / 2))) continue;
-      pares.push({ x, y, dias, peso: (y.cancelado ? -10 : 0) + (quase(x, y) ? 2 : 0) + iguais / y.pd.itens.length });
+      // dois pedidos iguais sem nota: o do e-mail das notas vizinhas primeiro
+      const naSequencia = filas.get(x).doEmail(y) ? 0.5 : 0;
+      pares.push({ x, y, dias, peso: (y.cancelado ? -10 : 0) + (quase(x, y) ? 2 : 0) + naSequencia + iguais / y.pd.itens.length });
     }
   }
   for (const { x, y } of pares.sort((a, b) => b.peso - a.peso || a.dias - b.dias))
@@ -687,8 +711,63 @@ function ligarPedidosENotas(ativos, notas, cancelados = []) {
       }
     }
   }
+
+  // o que sobrou não cita pedido nenhum que o e-mail tenha trazido
+  const soltas = () => semPedido().filter((x) => !citadosPor.get(x).length);
+  // cada linha da nota é uma linha inteira do pedido: a mesma quantidade, o mesmo preço e o mesmo produto
+  const mesmaLinha = (i, j) =>
+    perto(i.quantidade, j.quantidade, 0.001) &&
+    perto(i.unitario, j.unitario, 0.011) &&
+    Math.max(parecido(i.descricao, j.descricao), fino(i.descricao, j.descricao)) >= 0.2;
+  const linhasNoPedido = (x, doDocumento) => {
+    const livres = [...doDocumento];
+    return (
+      (x.n.itens || []).length > 0 &&
+      x.n.itens.every((i) => {
+        const k = livres.findIndex((j) => mesmaLinha(i, j));
+        return k >= 0 && !!livres.splice(k, 1);
+      })
+    );
+  };
+  // 5. pelas linhas, num pedido só, que ainda não faturou essas linhas
+  for (const x of soltas()) {
+    const cand = P.filter(
+      (o) =>
+        serve(x, o) &&
+        diasEntre(o.pd.data, x.n.emissao) <= 150 &&
+        x.total <= falta(o) + 0.021 &&
+        linhasNoPedido(
+          x,
+          restantePorPreco(o.pd, doPedido.get(o.pd.id) || [])
+            .filter((l) => perto(l.resta, l.it.quantidade, 0.001))
+            .map((l) => l.it),
+        ),
+    );
+    if (cand.length === 1) ligar(x, cand[0], { pelosItens: true });
+  }
+  // 6. pela sequência: do e-mail das vizinhas, o único pedido com o valor ou as linhas dela que falta na fila
+  for (const x of soltas()) {
+    const { naFila, doEmail } = sequencia(x);
+    const cand = P.filter(
+      (o) =>
+        !naFila.has(o.pd.id) &&
+        serve(x, o) &&
+        doEmail(o) &&
+        ((valorIgual(x.total, o.total) && linhasIguais(o.pd.itens, x.n.itens) > 0) || linhasNoPedido(x, o.pd.itens || [])),
+    );
+    if (cand.length !== 1) continue;
+    if (valorIgual(x.total, cand[0].total) || x.total <= falta(cand[0]) + 0.021) ligar(x, cand[0], { pelaSequencia: true });
+    else {
+      const l = ligacao.get(cand[0].pd.id);
+      l.aMais = [...(l.aMais || []), x.n.numero];
+    }
+  }
   return { pedidoDaNota, ligacao };
 }
+
+const PUBLICO = /MUNICIP|PREFEIT|CAMARA|SAAE|AUTONOMO|FUNDO|SECRETARIA|ESCOLA|CONSORCIO|INSTITUTO|AUTARQUIA/;
+/** Pedido avulso: quem pede direto, sem empenho nem ordem (associação, caixa escolar, empresa, pessoa) */
+export const ehAvulso = (orgao) => /^(ASSOCIACAO|CAIXA ESCOLAR)\b/.test(sem(orgao)) || !PUBLICO.test(sem(orgao));
 
 /** Os processos que um texto cita (número do processo ou do pregão/edital) */
 const citadosEm = (texto, lista) => {
@@ -715,12 +794,16 @@ const citadosEm = (texto, lista) => {
  * @param {Date} hoje
  * @param {any} [controle]   planilha de controle do Allan: licitacoes, itens, notas, itensNota
  * @param {Map<string, { como: string }>} [resolvidos]  pedidos que a equipe resolveu à mão ("entregue", "cancelado", "nao-vai")
+ * @param {string} [extratoAte]  dia do extrato do Conta Azul, que lista toda nota emitida, paga ou não: até ele, pedido sem nota
+ *   está mesmo sem nota, ainda que a última nota seja de antes
  */
-export function montarCentral(processos, notas = [], pedidos = [], hoje = new Date(), controle = null, resolvidos = null) {
+export function montarCentral(processos, notas = [], pedidos = [], hoje = new Date(), controle = null, resolvidos = null, extratoAte = '') {
   const ctrl = indiceDoControle(controle);
-  // a planilha manda; fora dela, a nota cancelada pelo e-mail (evento de cancelamento da NF-e) também não conta
-  const estadoNota = (n) =>
-    estadoDaNotaNoControle(ctrl?.notas.get(n.numero)) || (n.cancelado ? { id: 'cancelada', texto: 'Cancelada', conta: false, doEmail: true } : null);
+  // a planilha manda, mas a nota cancelada depois dela (evento da NF-e no e-mail, ou marcada pela equipe) também não conta
+  const estadoNota = (n) => {
+    const naPlanilha = estadoDaNotaNoControle(ctrl?.notas.get(n.numero));
+    return n.cancelado && naPlanilha?.conta !== false ? { id: 'cancelada', texto: 'Cancelada', conta: false, doEmail: true } : naPlanilha;
+  };
   // cancelada, inutilizada, anulada, duplicada e perda não contam em nada (nem pedido, nem item, nem repetida)
   const notasQueContam = (notas || []).filter((n) => estadoNota(n)?.conta !== false);
   const cands = (processos || []).map((p) => ({ p, v: vigencia(p, hoje), cnpj: soDigitos(p.cnpjOrgao), cidade: cidadeChave(cidadeDoOrgao(p.orgao)) }));
@@ -773,6 +856,8 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     (pedidos || []).filter((pd) => pd.cancelado),
   );
   for (const [id, l] of ligacao) Object.assign(pedidosOut.get(id), l);
+  // a nota a mais de um pedido que já está todo em outra: não conta nele, mas a tela diz de qual é
+  const aMaisDe = new Map([...ligacao].flatMap(([id, l]) => (l.aMais || []).map((k) => [k, id])));
   // a ordem emitida de novo (a prefeitura trocou o empenho, virou o ano): os mesmos itens de outra que já tem nota, e as duas
   // juntas passariam da quantidade ganha
   const pedidoPorItem = new Map();
@@ -805,8 +890,9 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
   const contam = ativos.filter((pd) => pedidosOut.get(pd.id).situacao !== 'substituido');
   const hojeTexto = dia(hoje.toISOString());
   const notasPorNumero = new Map(notasQueContam.map((n) => [n.numero, n]));
-  // até quando as notas foram lidas: depois disso, pedido sem nota não quer dizer pedido atrasado
-  const notasAte = notasQueContam.reduce((m, n) => (dia(n.emissao) > m ? dia(n.emissao) : m), '');
+  // até quando as notas são conhecidas: depois disso, pedido sem nota não quer dizer pedido atrasado
+  const doExtrato = dia(extratoAte) && dia(extratoAte) <= hojeTexto ? dia(extratoAte) : '';
+  const notasAte = notasQueContam.reduce((m, n) => (dia(n.emissao) > m ? dia(n.emissao) : m), doExtrato);
   for (const pd of contam) {
     const s = pedidosOut.get(pd.id);
     const prazo = dia(pd.prazo?.ate);
@@ -897,7 +983,28 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     const { modo } = candidatosDe(n.cnpj, n.municipio);
     let { lista } = candidatosDe(n.cnpj, n.municipio);
     const doControle = estadoNota(n);
-    const base = { itens: (n.itens || []).length, porCidade: false, repetidaDe: null, planilha: !!doControle && !doControle.doEmail };
+    const base = {
+      itens: (n.itens || []).length,
+      porCidade: false,
+      repetidaDe: null,
+      planilha: !!doControle && !doControle.doEmail,
+      ...(aMaisDe.has(n.numero) ? { aMais: aMaisDe.get(n.numero) } : {}),
+    };
+    // pedido avulso (associação, caixa escolar): não é de licitação nenhuma, nem da prefeitura da mesma cidade
+    if (doControle?.conta !== false && !pedido && !(n.ref?.empenho || []).length && !doControle?.processo && ehAvulso(n.orgao)) {
+      notasOut.set(n.numero, {
+        ...base,
+        processos: [],
+        ligados: 0,
+        semProcesso: false,
+        pedido: '',
+        modo: '',
+        estado: 'valida',
+        estadoTexto: 'Autorizada',
+        avulso: true,
+      });
+      continue;
+    }
     if (doControle && doControle.id !== 'valida') {
       // cancelada e afins: fica de fora; dispensa: venda sem processo
       notasOut.set(n.numero, {
@@ -1091,16 +1198,22 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
 /** Situações da conferência do empenho citado na nota, da mais grave para a mais leve */
 export const SITUACOES_EMPENHO = [
   ['cancelado', 'Empenho cancelado pelo órgão'],
-  ['sem-empenho', 'Sem empenho na nota'],
+  ['sem-empenho', 'Sem empenho, e não achei o pedido'],
+  ['outro-orgao', 'Empenho de outro órgão'],
   ['outro-campo', 'Cita a OF/OC/solicitação no lugar do empenho'],
   ['processo', 'Cita o número do processo'],
-  ['outro-orgao', 'Empenho de outro órgão'],
   ['ano', 'Ano errado'],
   ['perto', 'Número parecido no e-mail'],
   ['nao-achado', 'Não achei no e-mail'],
   ['sem-email', 'Órgão não manda empenho por e-mail'],
+  // o documento do órgão não traz o empenho: vale o número dele (OF, OC, solicitação)
+  ['so-ordem', 'Documento sem empenho: vale o nº da OF'],
+  ['avulso', 'Pedido avulso, sem empenho'],
+  ['a-mao', 'Empenho escrito pela equipe'],
   // a nota trocou o número, e o e-mail prova qual é o empenho certo
   ['confere-certo', 'Confere com o e-mail, com o empenho certo'],
+  // a nota não diz o empenho, mas é de um pedido do e-mail, que diz
+  ['pelo-pedido', 'Empenho pelo pedido do e-mail'],
   ['confere', 'Confere com o e-mail'],
 ];
 const ehCamaraNome = (s) => /\bCAMARA\b/.test(sem(s));
@@ -1122,6 +1235,9 @@ function umDigito(a, b) {
  * Confere o empenho citado em cada nota de órgão público com os documentos que chegaram por e-mail (empenho, AF, OF,
  * OC, solicitação): confere, ano errado, número parecido, OF/OC/solicitação no lugar do empenho, número do processo,
  * empenho de outro órgão da cidade, sem empenho (com o empenho provável pelo valor) ou não achado.
+ * Nota sem o empenho escrito, mas de um pedido do e-mail: o empenho é o do pedido (pelo-pedido). Documento do órgão que não traz o
+ * empenho: vale o número dele, em `documento` (so-ordem: "SF 346/2025"). Associação e caixa escolar: pedido avulso, sem empenho.
+ * O que a equipe escreveu à mão (empenhoEscrito) vale mais que tudo isso.
  * Quando a nota trocou o número e o e-mail prova o empenho certo, também confere, e `certo` diz qual é. Prova: o documento
  * citado (OC, OF, AF, solicitação) traz o empenho; ou, com o ano ou um dígito trocado (ou o empenho escrito no lugar do
  * processo), o valor do empenho é o da nota ou o da soma das notas que citam aquele mesmo número (entrega em partes); ou o
@@ -1133,8 +1249,9 @@ function umDigito(a, b) {
  * @param {any} [controle]    planilha de controle (nota cancelada não entra; carta de correção avisa)
  * @param {Map<number, any>} [pedidoDaNota]  nota → o pedido que a central ligou a ela (montarCentral): quando a nota cita outro
  *   número ou nenhum, o empenho certo é o dele
- * @returns {Map<number, { situacao: string, itens: { citado: string, situacao: string, sugestao: string, certo?: string, erro?: string, cancelado?: boolean }[], carta: boolean }>}
- *   certo: o empenho que a nota devia citar; erro: o que é o número que ela cita ("nº da OC", "ano trocado"...)
+ * @returns {Map<number, { situacao: string, itens: { citado: string, situacao: string, sugestao: string, certo?: string, erro?: string, cancelado?: boolean, documento?: string, nomeDocumento?: string }[], carta: boolean }>}
+ *   certo: o empenho que a nota devia citar; erro: o que é o número que ela cita ("nº da OC", "ano trocado"...); documento: o pedido
+ *   de onde veio o empenho (pelo-pedido) ou o número que vale quando ele não traz empenho (so-ordem)
  */
 export function conferirEmpenhos(notas, documentos = [], processos = [], controle = null, pedidoDaNota = null) {
   const ctrl = indiceDoControle(controle);
@@ -1144,16 +1261,20 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
     camara: ehCamaraNome(d.orgao),
     emp: (d.empenho || []).map(refChave).filter(Boolean),
   }));
-  const publico = (n) => /MUNICIP|PREFEIT|CAMARA|SAAE|AUTONOMO|FUNDO|SECRETARIA|CAIXA ESCOLAR|ESCOLA|CONSORCIO|INSTITUTO|AUTARQUIA/.test(sem(n.orgao));
   const dias = (a, b) => Math.round((Date.parse(dia(b)) - Date.parse(dia(a))) / 864e5);
   const ordem = new Map(SITUACOES_EMPENHO.map(([id], i) => [id, i]));
   const out = new Map();
-  const conta = (n) => estadoDaNotaNoControle(ctrl?.notas.get(n.numero))?.conta !== false && publico(n);
+  const conta = (n) => !n.cancelado && estadoDaNotaNoControle(ctrl?.notas.get(n.numero))?.conta !== false;
   const chaveCitada = (bruto, n) => refChave(bruto) || `${digitosSemZero(bruto)}/${dia(n.emissao).slice(0, 4)}`;
   // as notas do órgão que citam cada número
   const quemCita = new Map();
   for (const n of (notas || []).filter(conta))
     for (const k of new Set((n.ref?.empenho || []).map((b) => `${soDigitos(n.cnpj)}|${chaveCitada(b, n)}`))) quemCita.set(k, [...(quemCita.get(k) || []), n]);
+  // de que notas é cada empenho (citado, ou do pedido ligado): o provável pelo valor não pode ser o de outra nota
+  const donas = new Map();
+  for (const n of (notas || []).filter(conta))
+    for (const e of [...(n.ref?.empenho || []).map((b) => chaveCitada(b, n)), ...(pedidoDaNota?.get(n.numero)?.empenho || []).map(refChave)])
+      donas.set(`${soDigitos(n.cnpj)}|${e}`, new Set([...(donas.get(`${soDigitos(n.cnpj)}|${e}`) || []), n.numero]));
   const mesmoValor = (a, b) => a > 0 && Math.abs(a - b) <= Math.max(0.01, b * 0.001);
   const somar = (l) => l.reduce((s, v) => s + (v || 0), 0);
   const unico = (l) => (l.length === 1 ? l[0] : '');
@@ -1185,15 +1306,35 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
         doOrgao.filter((d) => mesmoValor(d.total, n.total) && d.data && dia(d.data) <= dia(n.emissao) && dias(d.data, n.emissao) <= 150).flatMap((d) => d.emp),
       ),
     ];
-    // sem um número que leve ao empenho, só dá para dizer o provável
-    const doPedido = (pedidoDaNota?.get(n.numero)?.empenho || []).map(refChave).filter(Boolean);
-    if (!citados.length)
-      itens.push({
-        citado: '',
-        situacao: 'sem-empenho',
-        sugestao: doPedido.join(', ') || peloValor().join(' ou '),
-        ...(doPedido.length ? { doPedido: true } : {}),
-      });
+    const livre = (e) => [...(donas.get(`${soDigitos(n.cnpj)}|${e}`) || [])].every((k) => k === n.numero);
+    const pedido = pedidoDaNota?.get(n.numero) || null;
+    const doPedido = (pedido?.empenho || []).map(refChave).filter(Boolean);
+    const documento = pedido ? { documento: nomeDoPedido(pedido), nomeDocumento: pedido.documento?.nome || '' } : {};
+    if (n.empenhoEscrito) {
+      out.set(n.numero, { situacao: 'a-mao', itens: [{ citado: citados.join(', '), situacao: 'a-mao', sugestao: '', certo: n.empenhoEscrito }], carta });
+      continue;
+    }
+    if (!citados.length && !pedido && ehAvulso(n.orgao)) {
+      out.set(n.numero, { situacao: 'avulso', itens: [], carta });
+      continue;
+    }
+    if (!citados.length) {
+      const ordem = n.ref?.ordem?.[0];
+      if (doPedido.length)
+        itens.push({
+          citado: '',
+          situacao: 'pelo-pedido',
+          sugestao: '',
+          certo: doPedido.join(', '),
+          ...documento,
+          ...(pedido.cancelado || doPedido.some((e) => cancelados.has(e)) ? { cancelado: true } : {}),
+        });
+      else if (pedido) itens.push({ citado: '', situacao: 'so-ordem', sugestao: '', ...documento });
+      // a ordem não veio por e-mail, mas a nota diz qual é
+      else if (ordem) itens.push({ citado: '', situacao: 'so-ordem', sugestao: '', documento: `OF ${ordem}`, nomeDocumento: '' });
+      // sem um número que leve ao empenho, só dá para dizer o provável
+      else itens.push({ citado: '', situacao: 'sem-empenho', sugestao: peloValor().filter(livre).join(' ou ') });
+    }
     const citaOPedido = citados.some((b) => doPedido.includes(chaveCitada(b, n)));
     for (const bruto of citados) {
       const anoNota = dia(n.emissao).slice(0, 4);
@@ -1248,8 +1389,11 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
             : ehEle(d.solicitacao)
               ? 'nº da solicitação'
               : `outro nº da ${d.tipo || 'ordem'} ${d.numero || ''}`.trim();
+          // o documento veio sem o empenho: o número que vale é o dele
+          if (!doDocumento.length)
+            Object.assign(item, { situacao: 'so-ordem', sugestao: '', documento: nomeDoPedido({ documento: d }), nomeDocumento: d.nome || '' });
         } else if (procs.has(k)) {
-          [item.situacao, item.sugestao, item.erro] = ['processo', peloValor().join(' ou '), 'nº do processo'];
+          [item.situacao, item.sugestao, item.erro] = ['processo', peloValor().filter(livre).join(' ou '), 'nº do processo'];
           // campos trocados: o empenho está escrito na nota, mas no lugar do processo
           item.certo = unico([...emails].filter((e) => (n.ref?.processo || []).some((r) => refChave(r) === e) && provadoPeloValor(e)));
         } else if (deOutro.length) [item.situacao, item.sugestao] = ['outro-orgao', [...new Set(deOutro.map((d) => d.orgao))].join(', ')];
@@ -1262,13 +1406,19 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
         } else if (!doOrgao.length) item.situacao = 'sem-email';
         // o número não leva a lugar nenhum, mas a nota tem o valor e os itens de um pedido: o empenho é o dele
         if (!item.certo && doPedido.length && !citaOPedido)
-          Object.assign(item, { certo: doPedido.join(', '), erro: item.erro || 'não é o empenho deste pedido' });
+          Object.assign(item, {
+            certo: doPedido.join(', '),
+            // "52/2026" no lugar de 1652/2026
+            erro: item.erro || (doPedido.some((e) => e.endsWith(k) || e.startsWith(numero)) ? 'faltou parte do número' : 'não é o empenho deste pedido'),
+          });
+        else if (!item.certo && pedido && !doPedido.length && item.situacao !== 'outro-orgao')
+          Object.assign(item, { situacao: 'so-ordem', sugestao: '', ...documento });
       }
       if ((item.certo ? item.certo.split(', ') : achado ? [achado] : []).some((e) => cancelados.has(e))) item.cancelado = true;
       itens.push(item);
     }
     const pior = itens
-      .map((x) => (x.cancelado ? 'cancelado' : x.certo ? 'confere-certo' : x.situacao))
+      .map((x) => (x.cancelado ? 'cancelado' : x.certo && x.situacao !== 'pelo-pedido' ? 'confere-certo' : x.situacao))
       .reduce((m, s) => (ordem.get(s) < ordem.get(m) ? s : m), 'confere');
     out.set(n.numero, { situacao: pior, itens, carta });
   }
@@ -1463,7 +1613,7 @@ export function avisosDaCentral(processos, central, notas = [], pedidos = []) {
   for (const pd of pedidos || []) {
     const s = central.pedidos.get(pd.id);
     if (s?.situacao !== 'aberto') continue;
-    const ate = central.notasAte ? ` (as notas lidas vão até ${dataBr(central.notasAte)})` : '';
+    const ate = central.notasAte ? ` (as notas conhecidas vão até ${dataBr(central.notasAte)})` : '';
     if (!s.alemDasNotas && s.diasSemNota != null && s.diasSemNota > DIAS_PEDIDO_PARADO)
       avisos.push({ nivel: 'medio', tipo: 'aberto', pedido: pd.id, texto: `${pd.orgao}: ${nomeDoPedido(pd)} sem nota há ${s.dias} dias`, valor: pd.total });
     else

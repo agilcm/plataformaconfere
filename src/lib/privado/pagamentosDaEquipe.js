@@ -1,29 +1,53 @@
-// O que a equipe registra sobre os pagamentos no site. Mora na mesma lista de Meus editais (src/lib/meusEditais.ts), para valer em
+// O que a equipe registra sobre as notas e os pagamentos no site. Mora na mesma lista de Meus editais (src/lib/meusEditais.ts), para valer em
 // todos os computadores e no Telegram:
 //   funil:nota:<número>     nota marcada como paga à mão; o dia do pagamento fica em edital.propostasAte
 //   funil:cobranca:<CNPJ>   quando o órgão foi cobrado; as notas da cobrança ficam em edital.objeto ("NF 40, 51")
 //   funil:extrato           o último extrato do Conta Azul importado no site, cifrado com a chave das listas (edital.cofre)
+//   funil:nf-cancelada:<nº> nota que foi cancelada: não conta como faturada nem a receber
+//   funil:nf-empenho:<nº>   empenho escrito à mão numa nota (edital.objeto), quando o e-mail não diz qual é
 // Puro, para rodar igual no navegador, no GitHub e nos testes.
 export const PREFIXO_NOTA = 'funil:nota:';
 export const PREFIXO_COBRANCA = 'funil:cobranca:';
 export const ID_EXTRATO = 'funil:extrato';
+export const PREFIXO_CANCELADA = 'funil:nf-cancelada:';
+export const PREFIXO_EMPENHO = 'funil:nf-empenho:';
 
-/** O registro é da central (pagamento), e não uma empresa do funil nem um edital? */
-export const ehPagamento = (id) => id === ID_EXTRATO || id.startsWith(PREFIXO_NOTA) || id.startsWith(PREFIXO_COBRANCA);
+/** O registro é da central (nota ou pagamento), e não uma empresa do funil nem um edital? */
+export const ehPagamento = (id) => id === ID_EXTRATO || [PREFIXO_NOTA, PREFIXO_COBRANCA, PREFIXO_CANCELADA, PREFIXO_EMPENHO].some((p) => id.startsWith(p));
+
+/** O empenho que a pessoa digitou: "0918 / 25" → "918/2025"; só o número ganha o ano da nota; "OF 346/2025" fica com a sigla */
+export function lerEmpenhoEscrito(texto, emissao = '') {
+  const t = String(texto || '')
+    .trim()
+    .toUpperCase()
+    .slice(0, 40);
+  const m = t.match(/^(?:EMPENHO\s*)?(?:N[º°O.]*\s*)?((?:OF|OC|AF|NAF|SF|SE)\s+)?0*(\d{1,7})(?:\s*[/-]\s*(\d{4}|\d{2}))?$/);
+  if (!m) return '';
+  const ano = m[3] ? (m[3].length === 2 ? `20${m[3]}` : m[3]) : String(emissao || '').slice(0, 4);
+  return `${m[1] ? `${m[1].trim()} ` : ''}${m[2]}${ano ? `/${ano}` : ''}`;
+}
 
 /**
  * @param {Record<string, any>} editais  a lista da equipe ({ id: registro }, com `removido`)
- * @returns {{ notas: Map<number, { pago: string, em: string, por: string }>, cobrancas: Map<string, { em: string, por: string, notas: number[] }>, extrato: { em: string, cofre: string } | null }}
+ * @returns {{ notas: Map<number, { pago: string, em: string, por: string }>, cobrancas: Map<string, { em: string, por: string, notas: number[] }>, extrato: { em: string, cofre: string } | null, canceladas: Map<number, { em: string, por: string }>, empenhos: Map<number, { empenho: string, em: string, por: string }> }}
  */
 export function pagamentosDaEquipe(editais) {
-  const out = { notas: new Map(), cobrancas: new Map(), extrato: null };
+  const out = { notas: new Map(), cobrancas: new Map(), extrato: null, canceladas: new Map(), empenhos: new Map() };
+  const quem = (m) => ({ em: m.atualizadoEm || '', por: m.por || '' });
   for (const [id, m] of Object.entries(editais || {})) {
     if (!ehPagamento(id) || !m?.edital || m.removido) continue;
     if (id === ID_EXTRATO) {
       if (m.edital.cofre) out.extrato = { em: String(m.nota || m.atualizadoEm || ''), cofre: m.edital.cofre };
     } else if (id.startsWith(PREFIXO_NOTA)) {
       const numero = Number(id.slice(PREFIXO_NOTA.length));
-      if (numero > 0) out.notas.set(numero, { pago: String(m.edital.propostasAte || '').slice(0, 10), em: m.atualizadoEm || '', por: m.por || '' });
+      if (numero > 0) out.notas.set(numero, { pago: String(m.edital.propostasAte || '').slice(0, 10), ...quem(m) });
+    } else if (id.startsWith(PREFIXO_CANCELADA)) {
+      const numero = Number(id.slice(PREFIXO_CANCELADA.length));
+      if (numero > 0) out.canceladas.set(numero, quem(m));
+    } else if (id.startsWith(PREFIXO_EMPENHO)) {
+      const numero = Number(id.slice(PREFIXO_EMPENHO.length));
+      const empenho = lerEmpenhoEscrito(m.edital.objeto);
+      if (numero > 0 && empenho) out.empenhos.set(numero, { empenho, ...quem(m) });
     } else
       out.cobrancas.set(id.slice(PREFIXO_COBRANCA.length), {
         em: m.atualizadoEm || '',
@@ -32,4 +56,15 @@ export function pagamentosDaEquipe(editais) {
       });
   }
   return out;
+}
+
+/** As notas com o que a equipe disse delas: cancelada e o empenho escrito à mão */
+export function comOQueAEquipeDisse(notas, daEquipe) {
+  if (!daEquipe?.canceladas?.size && !daEquipe?.empenhos?.size) return notas;
+  return notas.map((n) => {
+    const c = daEquipe.canceladas.get(n.numero);
+    const e = daEquipe.empenhos.get(n.numero);
+    if (!c && !e) return n;
+    return { ...n, ...(c ? { cancelado: true, canceladaPelaEquipe: c } : {}), ...(e ? { empenhoEscrito: e.empenho, empenhoPor: e.por } : {}) };
+  });
 }

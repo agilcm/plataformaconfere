@@ -3,6 +3,8 @@
 // semana no Telegram. Só as notas de venda da Ágil entram: PIX de pessoa, aporte, transferência entre contas e saldo do banco
 // são descartados na leitura. Puro: roda igual no navegador, no GitHub e nos testes.
 
+import { nomeDoPedido } from './nomePedido.js';
+
 const sem = (s) =>
   String(s ?? '')
     .normalize('NFD')
@@ -240,6 +242,8 @@ export const DIAS_PARA_PAGAR = 30;
 export function situacaoDaNota(n, pagamentos, hoje = diaBrasilia(new Date())) {
   if (!n || !pagamentos?.em) return null;
   const p = pagamentos.notas.get(n.numero);
+  // cancelada: não há o que receber, mesmo que o extrato ainda a mostre em aberto
+  if (n.cancelado && p?.situacao !== 'pago') return null;
   const emitida = dia(n.emissao) || p?.emitida || '';
   const dias = emitida ? Math.max(0, diasEntre(emitida, hoje)) : null;
   const ha = dias == null ? '' : dias === 0 ? 'emitida hoje' : `há ${dias} ${dias === 1 ? 'dia' : 'dias'}`;
@@ -335,7 +339,8 @@ export function prazoDePagamento(notas, pagamentos) {
  * O que falta receber, separado pelo que fazer:
  *   cobrar    a nota está em aberto e nada impede a cobrança
  *   entrega   o órgão reclamou da entrega depois da nota: resolver antes
- *   conferir  o pedido foi cancelado, a nota repete outra ou está cancelada na planilha: talvez nem seja para receber
+ *   conferir  o pedido foi cancelado, a nota repete outra (ou é do mesmo pedido de outra mais nova): talvez nem seja para receber
+ * A nota cancelada não entra em nada.
  * @param {{ notas: any[], pedidos?: any[], processos?: any[], central: any, pagamentos: any, recados?: Map<string, any[]> }} d
  * @param {string} [hoje]
  * @returns {{ total: number, notas: number, cobrar: any[], entrega: any[], conferir: any[], semNota: any[], valorCobrar: number }}
@@ -352,11 +357,28 @@ export function aReceber({ notas, pedidos = [], processos = [], central, pagamen
   const aMais = new Map();
   for (const [id, s] of central?.pedidos || []) for (const k of s.aMais || []) aMais.set(k, { pd: porId.get(id), notas: s.notas });
   const costuma = prazoDePagamento(notas, pagamentos);
+  // duas notas para o mesmo pedido, que juntas passam do valor dele: a velha foi refeita na nova
+  const refeitaEm = new Map();
+  const porNumero = new Map(notas.map((n) => [n.numero, n]));
+  for (const [id, s] of central?.pedidos || []) {
+    const total = porId.get(id)?.total || 0;
+    if (!(total > 0) || (s.notas || []).length < 2) continue;
+    const valem = s.notas.filter((k) => porNumero.has(k) && pagamentos.notas.get(k)?.situacao !== 'perda');
+    // as pagas primeiro; das que esperam, a mais nova
+    valem.sort((a, b) => Number(pagamentos.notas.get(b)?.situacao === 'pago') - Number(pagamentos.notas.get(a)?.situacao === 'pago') || b - a);
+    let coberto = 0;
+    for (const k of valem) {
+      const valor = porNumero.get(k).total || 0;
+      if (coberto + valor <= total * 1.01 + 0.021) coberto += valor;
+      else refeitaEm.set(k, { pedido: porId.get(id), nota: valem[0] });
+    }
+  }
   const linhas = [];
   for (const n of notas) {
     const s = situacaoDaNota(n, pagamentos, hoje);
     if (!s?.falta) continue;
     const info = central?.notas.get(n.numero);
+    if (info?.estado === 'cancelada') continue;
     const pd = porId.get(info?.pedido || '') || null;
     const cnpj = digitos(n.cnpj);
     const recado = pd ? recados.get(pd.id)?.[0] : null;
@@ -369,6 +391,9 @@ export function aReceber({ notas, pedidos = [], processos = [], central, pagamen
         'conferir',
         `o pedido já está todo ${x.notas.length === 1 ? `na nota ${x.notas[0]}` : `nas notas ${x.notas.join(', ')}`}: confira se esta não é repetida`,
       ];
+    } else if (refeitaEm.has(n.numero)) {
+      const x = refeitaEm.get(n.numero);
+      [motivo, porque] = ['conferir', `a nota ${x.nota} é do mesmo pedido (${nomeDoPedido(x.pedido)}): veja qual das duas vale`];
     } else if (info?.repetidaDe) [motivo, porque] = ['conferir', `tem os mesmos itens e o mesmo valor da nota ${info.repetidaDe}`];
     else if (['cancelada', 'inutilizada', 'anulada', 'duplicada', 'perda'].includes(info?.estado || ''))
       [motivo, porque] = ['conferir', `na planilha de controle ela está como ${String(info.estadoTexto || info.estado).toLowerCase()}`];

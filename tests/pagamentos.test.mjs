@@ -20,7 +20,7 @@ import {
   soOQueMudou,
   textoDaCobranca,
 } from '../src/lib/privado/pagamentos.js';
-import { pagamentosDaEquipe } from '../src/lib/privado/pagamentosDaEquipe.js';
+import { comOQueAEquipeDisse, lerEmpenhoEscrito, pagamentosDaEquipe } from '../src/lib/privado/pagamentosDaEquipe.js';
 
 const HOJE = '2026-12-29';
 const PREF = '11.222.333/0001-81';
@@ -310,4 +310,38 @@ test('nota fora do extrato: refeita em outra, pedido já faturado, pedido cancel
       [75, 'o órgão cancelou o pedido'],
     ],
   );
+});
+
+test('nota cancelada não se cobra, e de duas notas do mesmo pedido só a mais nova', () => {
+  const pedidos = [pedido('p', '90/2026', '2026-05-01', [item('DISPENSER DE COPO', 2, 24.9)])];
+  const notas = [
+    nota(130, '2026-06-08', [item('DISPENSER PARA COPO', 2, 24.9)], { ref: { ordem: ['90/2026'] } }),
+    nota(131, '2026-08-31', [item('DISPENSER COPO', 2, 24.9)], { ref: { ordem: ['90/2026'] } }),
+    { ...nota(132, '2026-05-18', [item('BANDEJA', 8, 9.36)]), cancelado: true },
+  ];
+  const pg = montarPagamentos([em(HOJE, linha('NF 130', 'Em aberto', 49.8), linha('NF 131', 'Em aberto', 49.8), linha('NF 132', 'Em aberto', 74.88))]);
+  assert.equal(situacaoDaNota(notas[2], pg, HOJE), null, 'o extrato ainda mostra em aberto, mas ela foi cancelada');
+  const central = montarCentral([], notas, pedidos, new Date(`${HOJE}T12:00:00-03:00`));
+  const r = aReceber({ notas, pedidos, central, pagamentos: pg }, HOJE);
+  assert.deepEqual([r.notas, r.valorCobrar, r.cobrar[0].notas.map((l) => l.numero)], [2, 49.8, [131]]);
+  assert.deepEqual(r.conferir.map((l) => l.numero), [130]);
+  assert.match(r.conferir[0].porque, /nota 131 é do mesmo pedido/);
+});
+
+test('o que a equipe diz de uma nota: cancelada e o empenho escrito à mão', () => {
+  assert.deepEqual(
+    ['918/2026', '0918 / 26', '918', 'empenho nº 918/2026', 'of 346/2026', 'sem número', ''].map((t) => lerEmpenhoEscrito(t, '2026-03-11')),
+    ['918/2026', '918/2026', '918/2026', '918/2026', 'OF 346/2026', '', ''],
+  );
+  const reg = (edital, o = {}) => ({ etapa: 'pedido', nota: '', por: 'Allan', atualizadoEm: '2026-12-29T10:00:00Z', edital, ...o });
+  const p = pagamentosDaEquipe({
+    'funil:nf-cancelada:51': reg({}),
+    'funil:nf-cancelada:52': reg({}, { removido: true }),
+    'funil:nf-empenho:53': reg({ objeto: '918/2026' }),
+  });
+  assert.deepEqual([[...p.canceladas.keys()], p.empenhos.get(53).empenho], [[51], '918/2026']);
+  const notas = [{ numero: 51 }, { numero: 52 }, { numero: 53 }];
+  const l = comOQueAEquipeDisse(notas, p);
+  assert.deepEqual(l.map((n) => [n.numero, !!n.cancelado, n.empenhoEscrito || '']), [[51, true, ''], [52, false, ''], [53, false, '918/2026']]);
+  assert.equal(comOQueAEquipeDisse(notas, pagamentosDaEquipe({})), notas);
 });

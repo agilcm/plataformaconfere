@@ -8,7 +8,7 @@ import test from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { juntarLotes, parDaEquipe, selar } from '../scripts/equipe.mjs';
 import { montarCentral } from '../src/lib/privado/central.js';
-import { CNPJ_AGIL, lerNfeXml, obsDaNfe, referencias } from '../src/lib/privado/notas.js';
+import { CNPJ_AGIL, completarRef, lerNfeXml, obsDaNfe, referencias } from '../src/lib/privado/notas.js';
 import { chaveDaSenha, chaveDoTexto, chaveParaTexto, decifrar } from '../src/lib/cofre.js';
 
 const bruta = async (senha) => Buffer.from(await chaveParaTexto(await chaveDaSenha(senha)), 'hex');
@@ -182,4 +182,16 @@ test('central: nota cancelada pelo e-mail não conta e não passa por conferida 
   assert.equal(c.notas.get(401).planilha, false);
   const valida = montarCentral([], [lerNfeXml(xmlNfe())]);
   assert.notEqual(valida.notas.get(401).estado, 'cancelada');
+});
+
+test('a OF citada pela sigla, com zeros na frente, e a nota lida antes de o leitor conhecer a sigla', () => {
+  const ordem = (t) => referencias(t).ordem;
+  assert.deepEqual(ordem('Processo 65/2026 · OF 040651 · Entrega: Centro'), ['40651']);
+  assert.deepEqual(ordem('AF nº 0115/2026 e OC 681'), ['115/2026', '681']);
+  assert.deepEqual(ordem('ORDEM DE COMPRA NUMERO: 681'), ['681']);
+  assert.deepEqual(ordem('PERFIL OF, PROF 1234, 40 UN'), []);
+  const velha = { numero: 1, obs: 'OF 040651 · Entrega', ref: { empenho: [], ordem: [] } };
+  assert.deepEqual(completarRef(velha).ref.ordem, ['40651']);
+  const comOrdem = { ...velha, ref: { empenho: [], ordem: ['9'] } };
+  assert.equal(completarRef(comOrdem), comOrdem, 'o que já foi lido fica');
 });

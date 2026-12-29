@@ -21,6 +21,7 @@ import {
   soOQueMudou,
   textoDaCobranca,
 } from '../lib/privado/pagamentos.js';
+import { comOQueAEquipeDisse } from '../lib/privado/pagamentosDaEquipe.js';
 import { dataBR } from '../lib/privado/relatorios.js';
 import { baixarXlsx } from '../lib/xlsx.js';
 
@@ -144,7 +145,11 @@ export function usePagamentos<N extends NotaMinima>(base: { dados: PagamentosDad
     };
   }, [cofre, base.estado]);
   const pagamentos = useMemo(() => montarPagamentos([base.dados, importado], daEquipe.notas) as unknown as Pagamentos, [base.dados, importado, daEquipe.notas]);
-  const notas = useMemo(() => [...lidas, ...(notasDoExtrato(pagamentos, lidas) as unknown as N[])], [pagamentos, lidas]);
+  // com o que a equipe disse de cada nota: cancelada, ou o empenho escrito à mão
+  const notas = useMemo(
+    () => comOQueAEquipeDisse([...lidas, ...(notasDoExtrato(pagamentos, lidas) as unknown as N[])], daEquipe) as N[],
+    [pagamentos, lidas, daEquipe],
+  );
   return { pagamentos, notas, cobrancas: daEquipe.cobrancas };
 }
 

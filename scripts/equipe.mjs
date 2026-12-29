@@ -151,13 +151,15 @@ async function publicar() {
 
 /**
  * O mesmo pedido duas vezes (lembrete, "ENC", lote mais novo): vale o conteúdo do envio mais novo, a chegada do mais
- * antigo (é dela que contam o prazo e os dias sem nota) e cancelado continua cancelado. Sem data, vale a ordem.
+ * antigo (é dela que contam o prazo e os dias sem nota) e cancelado continua cancelado. Sem data, vale a ordem. Quando os dois
+ * trazem o carimbo de impressão ("Emitido em"), vale o impresso por último: um lembrete pode reenviar a versão velha.
  */
 export function juntarPedido(antes, depois) {
   if (!antes) return depois;
   const chegou = (o) => String(o?.email?.data || '');
   const [velho, novo] = chegou(antes) && chegou(depois) && chegou(antes) > chegou(depois) ? [depois, antes] : [antes, depois];
-  const out = { ...novo };
+  const reimpresso = velho.emitido && novo.emitido && velho.emitido > novo.emitido;
+  const out = reimpresso ? { ...velho, email: novo.email } : { ...novo };
   if (chegou(velho) && chegou(novo) && chegou(velho) < chegou(novo)) Object.assign(out, { email: velho.email, reenviadoEm: novo.email.data });
   if (velho.cancelado || novo.cancelado) out.cancelado = true;
   return out;
@@ -176,7 +178,9 @@ export function juntarLotes(partes) {
   for (const p of partes) {
     for (const [k, v] of Object.entries(p)) {
       if (k === 'cancelados' && Array.isArray(v)) v.forEach((id) => cancelados.add(id));
-      else if (Array.isArray(v) && v.every((x) => x && typeof x === 'object' && ('id' in x || 'chave' in x))) {
+      // lote sem nada novo nesta lista (só cancelamentos): a que já existe continua inteira
+      else if (Array.isArray(v) && !v.length && (out[k] || []).some((x) => x && typeof x === 'object')) continue;
+      else if (Array.isArray(v) && [...(out[k] || []), ...v].every((x) => x && typeof x === 'object' && ('id' in x || 'chave' in x))) {
         const porId = new Map((out[k] || []).map((x) => [idDoObjeto(x), x]));
         for (const x of v) porId.set(idDoObjeto(x), juntarPedido(porId.get(idDoObjeto(x)), x));
         out[k] = [...porId.values()];

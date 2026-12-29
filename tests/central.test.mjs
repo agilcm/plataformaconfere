@@ -363,7 +363,7 @@ test('cobranças do órgão no pedido: a mesma conversa, o número da ordem no t
 
 test('avisos: ata parada, sem pedido e nota sem processo', () => {
   const p = proc('pm-vila|30|2026', { itens: [{ descricao: 'PAPEL A4', quantidade: 100, unitario: 30, subtotal: 3000 }] });
-  const fora = nota(40, [item('MICROFONE SEM FIO', 1, 400)], { cnpj: '99.999.999/0001-99', orgao: 'CAIXA ESCOLAR EXEMPLO', municipio: 'Outra Cidade-MG' });
+  const fora = nota(40, [item('MICROFONE SEM FIO', 1, 400)], { cnpj: '99.999.999/0001-99', orgao: 'MUNICIPIO DE OUTRA CIDADE', municipio: 'Outra Cidade-MG' });
   const c = montarCentral([p], [fora], [], HOJE);
   const tipos = avisosDaCentral([p], c, [fora], []).map((a) => a.tipo);
   assert.ok(tipos.includes('parado'));
@@ -921,7 +921,7 @@ test('empenho da nota conferido com o e-mail: confere, OC no lugar do empenho, a
   assert.equal(sit(621), 'confere', 'dois empenhos com o mesmo valor: não dá para saber qual');
   assert.equal(sit(622), 'confere', 'nenhum com o valor da nota: podem faltar documentos no e-mail');
   // sem prova, continua a corrigir
-  assert.equal(sit(613), 'outro-campo', 'a solicitação veio sem o empenho');
+  assert.deepEqual([sit(613), c.get(613).itens[0].documento], ['so-ordem', 'SE 650/2026'], 'a solicitação veio sem o empenho: vale o número dela');
   assert.ok(!c.get(613).itens[0].certo);
   assert.deepEqual([sit(615), c.get(615).itens[0].sugestao], ['processo', '5131/2026'], 'cita o processo: o empenho provável pelo valor');
   assert.equal(sit(617), 'nao-achado', 'basta um número sem explicação para a nota não conferir');
@@ -972,7 +972,7 @@ test('empenho da nota pelo pedido que a central ligou: número solto e nota sem 
   ];
   const c = conferirEmpenhos(notas, [doc], [], null, new Map(notas.map((n) => [n.numero, pd])));
   assert.deepEqual([c.get(86).situacao, c.get(86).itens[0].certo], ['confere-certo', '729/2026']);
-  assert.deepEqual([c.get(87).situacao, c.get(87).itens[0].sugestao, c.get(87).itens[0].doPedido], ['sem-empenho', '729/2026', true]);
+  assert.deepEqual([c.get(87).situacao, c.get(87).itens[0].certo], ['pelo-pedido', '729/2026'], 'a nota não diz o empenho: vale o do pedido');
   assert.equal(c.get(88).itens[0].certo, undefined, 'a nota já cita o empenho do pedido');
   assert.equal(conferirEmpenhos(notas, [doc], [], null).get(86).situacao, 'nao-achado');
 });
@@ -987,4 +987,152 @@ test('hora com fuso sai no horário de Brasília; a que vem sem fuso (data do pr
   assert.equal(dataBR('2026-06-15', true), '15/06/2026');
   assert.equal(dataBR('2026-12-21T16:45:11Z'), '21/12/2026');
   assert.equal(dataBR('', true), '');
+});
+
+// ---------------------------------------------------------------- nota sem empenho: sequência, OF e pedido avulso
+
+const pedidoOF = (id, numeroDoc, empenho, itens, extra = {}) => ({
+  id,
+  orgao: 'Prefeitura Municipal de Vila Exemplo',
+  cnpj: '11.111.111/0001-11',
+  cidade: 'Vila Exemplo',
+  documento: { tipo: 'OF', nome: 'Ordem de fornecimento', numero: numeroDoc },
+  data: '2026-07-01',
+  processo: '',
+  modalidade: '',
+  ata: '',
+  empenho,
+  solicitacao: '',
+  refs: [],
+  prazo: null,
+  itens,
+  total: Math.round(itens.reduce((t, i) => t + i.total, 0) * 100) / 100,
+  exigencias: [],
+  email: { data: '2026-07-08T10:00:00Z', conversa: 'c1', assunto: '', arquivo: '' },
+  ...extra,
+});
+const citando = (empenho) => ({ processo: [], empenho, ordem: [], solicitacao: [], pregao: [], parcial: false });
+
+test('notas seguidas do mesmo órgão são do mesmo e-mail: a que ficou sem pedido é a do pedido que falta na sequência', () => {
+  const margarina = (q) => [item('MARGARINA CREMOSA COM SAL 500G', q, 6)];
+  const pedidos = [
+    pedidoOF('a', '4001', ['501/2026'], margarina(20)),
+    pedidoOF('b', '4002', ['502/2026'], margarina(8)),
+    pedidoOF('c', '4003', ['503/2026'], margarina(20)),
+    // o mesmo valor, mas de outro e-mail
+    pedidoOF('d', '3900', ['480/2026'], margarina(20), { data: '2026-06-01', email: { data: '2026-06-02T10:00:00Z', conversa: 'c0' } }),
+  ];
+  const notas = [
+    nota(70, margarina(20), { ref: citando(['501/2026']) }),
+    nota(71, margarina(20)),
+    nota(72, margarina(8), { ref: citando(['502/2026']) }),
+    // a que já saiu antes para o pedido "c", e foi refeita na 71
+    nota(60, margarina(20), { emissao: '2026-07-09', ref: citando(['503/2026']) }),
+    nota(50, margarina(20), { emissao: '2026-06-10', ref: citando(['480/2026']) }),
+  ];
+  const c = montarCentral([], notas, pedidos, HOJE);
+  assert.equal(c.notas.get(71).pedido, 'c', 'dos três de R$ 120, é o do mesmo e-mail que falta entre a 70 e a 72');
+  assert.deepEqual(c.pedidos.get('c').notas, [60, 71]);
+  assert.equal(c.pedidos.get('c').pelaSequencia, true);
+  // longe na numeração, ou com dois candidatos, não dá para saber
+  const longe = notas.map((n) => (n.numero === 71 ? { ...n, numero: 90 } : n));
+  assert.equal(montarCentral([], longe, pedidos, HOJE).notas.get(90).pedido, '');
+  const dois = [...pedidos, pedidoOF('e', '4004', ['504/2026'], margarina(20))];
+  const comDois = montarCentral([], [...notas, nota(61, margarina(20), { emissao: '2026-07-09', ref: citando(['504/2026']) })], dois, HOJE);
+  assert.equal(comDois.notas.get(71).pedido, '');
+  // dois pedidos iguais ainda sem nota: fica com o do e-mail das vizinhas, e não com o mais novo
+  const novo = pedidoOF('n', '4090', ['590/2026'], margarina(20), { data: '2026-07-09', email: { data: '2026-07-09T18:00:00Z', conversa: 'c9' } });
+  const semNotas = notas.filter((n) => n.numero >= 70);
+  assert.equal(montarCentral([], semNotas, [...pedidos, novo], HOJE).notas.get(71).pedido, 'c');
+});
+
+test('nota sem empenho com as mesmas linhas de um pedido só; e a que repete parte de um pedido já todo faturado', () => {
+  const pedidos = [
+    pedidoOF('m', '4010', ['510/2026'], [item('MANTEIGA EXTRA COM SAL 500G', 20, 18), item('ADOCANTE LIQUIDO', 1, 7.46)], {
+      email: { data: '2026-07-02T10:00:00Z', conversa: 'c2' },
+      reenviadoEm: '2026-07-08T10:00:00Z',
+    }),
+    pedidoOF('l', '4011', ['511/2026'], [item('LEITE EM PO INTEGRAL', 50, 13.5), item('LEITE DE SOJA EM PO', 10, 21)]),
+  ];
+  const notas = [
+    nota(80, [item('MANTEIGA DA CASA 500G', 20, 18)]),
+    nota(81, [item('LEITE SOJA', 10, 21)]),
+    nota(95, [item('LEITE EM PO', 50, 13.5), item('LEITE SOJA', 10, 21)], { emissao: '2026-09-01', ref: citando(['511/2026']) }),
+    // outro produto com a mesma quantidade e o mesmo preço não é do pedido
+    nota(96, [item('ADOCANTE LIQUIDO', 2, 7.46)], { emissao: '2026-09-20' }),
+  ];
+  const c = montarCentral([], notas, pedidos, HOJE);
+  assert.equal(c.notas.get(80).pedido, 'm', 'as 20 manteigas são a linha inteira de um pedido só');
+  assert.deepEqual([c.pedidos.get('m').situacao, c.pedidos.get('m').falta], ['parcial', 7.46]);
+  assert.deepEqual([c.notas.get(81).pedido, c.notas.get(81).aMais], ['', 'l'], 'o pedido já está todo na 95: não conta nele, mas a tela diz de qual é');
+  assert.deepEqual(c.pedidos.get('l').notas, [95]);
+  assert.equal(c.notas.get(96).pedido, '');
+});
+
+test('documento sem empenho: vale o número da OF; associação e caixa escolar: pedido avulso', () => {
+  const sf = pedidoOF('s', '346/2026', [], [item('NOBREAK', 2, 200)], { documento: { tipo: 'SF', nome: 'Solicitação de fornecimento', numero: '346/2026' } });
+  const p = proc('pm-vila|60|2026', { itens: [{ descricao: 'COPO DESCARTAVEL', quantidade: 500, unitario: 5, subtotal: 2500 }] });
+  const associacao = { cnpj: '55.555.555/0001-55', orgao: 'ASSOCIACAO DE LUTAS DE VILA EXEMPLO' };
+  const notas = [
+    nota(101, [item('NOBREAK', 2, 200)], { ref: citando(['3346/2026']) }),
+    nota(102, [item('COPO DESCARTAVEL', 200, 5)], associacao),
+    nota(103, [item('NOTEBOOK', 1, 3000)], { cnpj: '66.666.666/0001-66', orgao: 'CAIXA ESCOLAR EXEMPLO' }),
+    nota(104, [item('PASTA', 3, 9)], { ref: { ...citando([]), ordem: ['43651'] } }),
+    nota(105, [item('PASTA', 4, 9)]),
+    nota(106, [item('PASTA', 5, 9)], { empenhoEscrito: '77/2026' }),
+    nota(107, [item('PASTA', 6, 9)], { cancelado: true }),
+  ];
+  const c = montarCentral([p], notas, [sf], HOJE);
+  assert.deepEqual([c.notas.get(102).avulso, c.notas.get(102).processos, c.notas.get(102).semProcesso], [true, [], false], 'não é da licitação da prefeitura da mesma cidade');
+  assert.equal(c.itens.has('pm-vila|60|2026#0'), false);
+  const porId = new Map([['s', sf]]);
+  const conf = conferirEmpenhos(notas, [], [], null, new Map(notas.map((n) => [n.numero, porId.get(c.notas.get(n.numero)?.pedido)])));
+  const resumo = (n) => [conf.get(n)?.situacao, conf.get(n)?.itens[0]?.certo || conf.get(n)?.itens[0]?.documento || ''];
+  assert.deepEqual(resumo(101), ['so-ordem', 'SF 346/2026'], 'a nota trocou o número, mas é deste pedido');
+  assert.deepEqual(resumo(102), ['avulso', '']);
+  assert.deepEqual(resumo(103), ['avulso', '']);
+  assert.deepEqual(resumo(104), ['so-ordem', 'OF 43651'], 'a ordem não veio por e-mail, mas a nota diz qual é');
+  assert.deepEqual(resumo(105), ['sem-empenho', '']);
+  assert.deepEqual(resumo(106), ['a-mao', '77/2026']);
+  assert.equal(conf.has(107), false, 'cancelada não se confere');
+});
+
+test('o empenho provável pelo valor não pode ser o de outra nota', () => {
+  const doc = { orgao: 'Prefeitura Municipal de Vila Exemplo', cnpj: '11.111.111/0001-11', cidade: 'Vila Exemplo', tipo: 'AF', numero: '8/2026', empenho: ['880/2026'], total: 380, data: '2026-07-01' };
+  const duas = [nota(110, [item('VENTILADOR', 2, 190)], { ref: citando(['880/2026']) }), nota(111, [item('VENTILADOR', 2, 190)])];
+  assert.equal(conferirEmpenhos(duas, [doc]).get(111).itens[0].sugestao, '');
+  assert.equal(conferirEmpenhos(duas.slice(1), [doc]).get(111).itens[0].sugestao, '880/2026');
+});
+
+test('nota que a planilha dá como autorizada e depois foi cancelada: não conta', () => {
+  const controle = { notas: [{ numero: 120, status: 'Autorizadas', processo: '' }], itensNota: [], itens: [], licitacoes: [] };
+  const n = nota(120, [item('PASTA', 3, 9)]);
+  assert.equal(montarCentral([], [n], [], HOJE, controle).notas.get(120).estado, 'valida');
+  const c = montarCentral([], [{ ...n, cancelado: true }], [], HOJE, controle).notas.get(120);
+  assert.deepEqual([c.estado, c.estadoTexto], ['cancelada', 'Cancelada']);
+});
+
+test('duas versões do mesmo pedido: vale a impressa por último, mesmo que o lembrete reenvie a velha', () => {
+  const velha = { id: 'p', total: 115.46, emitido: '2026-02-21 10:28:58', email: { data: '2026-03-13T11:52:21Z', conversa: 'b' } };
+  const nova = { id: 'p', total: 367.46, emitido: '2026-02-24 10:46:33', email: { data: '2026-02-24T13:47:30Z', conversa: 'a' } };
+  for (const j of [juntarPedido(velha, nova), juntarPedido(nova, velha)])
+    assert.deepEqual([j.total, j.email.conversa, j.reenviadoEm], [367.46, 'a', '2026-03-13T11:52:21Z'], 'o conteúdo da nova e a primeira chegada');
+  // sem o carimbo dos dois, vale o envio mais novo
+  assert.equal(juntarPedido({ ...nova, emitido: undefined }, velha).total, 115.46);
+  // o lote só com cancelamentos não apaga a lista, tenha ela a chave de acesso ou só o número
+  assert.deepEqual(juntarLotes([{ notas: [{ serie: 1, numero: 7 }, { serie: 1, numero: 8 }] }, { notas: [], cancelados: ['nf:1|7'] }]).notas, [
+    { serie: 1, numero: 7, cancelado: true },
+    { serie: 1, numero: 8 },
+  ]);
+  // uma lista vazia no lote do dia não derruba a publicação
+  assert.deepEqual(juntarLotes([{ faltando: [12, 15], notas: [{ chave: 'x', numero: 1 }] }, { faltando: [], notas: [], cancelados: ['x'] }]).notas, [{ chave: 'x', numero: 1, cancelado: true }]);
+});
+
+test('o extrato do Conta Azul diz até quando as notas são conhecidas: o pedido que venceu antes dele está atrasado', () => {
+  const pd = pedidoOF('v', '4500', ['550/2026'], [item('PASTA', 3, 9)], { data: '2026-12-01', prazo: { texto: '', ate: '2026-12-11' }, email: { data: '2026-12-01T10:00:00Z' } });
+  const notas = [nota(200, [item('CANETA', 1, 2)], { emissao: '2026-12-05' })];
+  const s = (ate) => montarCentral([], notas, [pd], HOJE, null, null, ate).pedidos.get('v');
+  assert.deepEqual([s('').situacao, s('').prazoPassou], ['aberto', true], 'pode ter saído nota depois da última lida');
+  assert.equal(s('2026-12-20T15:00:00Z').situacao, 'atrasado');
+  assert.equal(s('2027-01-20T15:00:00Z').situacao, 'aberto', 'data no futuro não vale');
 });
