@@ -1136,3 +1136,17 @@ test('o extrato do Conta Azul diz até quando as notas são conhecidas: o pedido
   assert.equal(s('2026-12-20T15:00:00Z').situacao, 'atrasado');
   assert.equal(s('2027-01-20T15:00:00Z').situacao, 'aberto', 'data no futuro não vale');
 });
+
+test('duas notas com o mesmo empenho: a que tem os itens de outro pedido copiou o número da outra', () => {
+  const cnpj = '11.222.333/0001-81';
+  const pedido = (id, empenho, total) => ({ id, cnpj, orgao: 'Prefeitura Municipal de Vila Teste', cidade: 'Vila Teste', data: '2026-02-01', documento: { tipo: 'AF', numero: empenho }, empenho: [empenho], total, itens: [] });
+  const [a, b] = [pedido('a', '701/2026', 90), pedido('b', '702/2026', 100)];
+  const docs = [a, b].map((p) => ({ ...p, tipo: 'AF', numero: p.documento.numero }));
+  const nota = (numero, total) => ({ numero, emissao: '2026-03-01', cnpj, orgao: 'MUNICIPIO DE VILA TESTE', municipio: 'Vila Teste-MG', total, itens: [], ref: { processo: [], empenho: ['702/2026'], ordem: [], solicitacao: [], pregao: [] } });
+  const notas = [nota(31, 100), nota(32, 90)];
+  const c = conferirEmpenhos(notas, docs, [], null, new Map([[31, b], [32, a]]));
+  assert.deepEqual([c.get(31).situacao, c.get(31).itens[0].certo], ['confere', undefined]);
+  assert.deepEqual([c.get(32).situacao, c.get(32).itens[0].certo, c.get(32).itens[0].erro], ['confere-certo', '701/2026', 'da nota 31']);
+  // sem outra nota para o empenho, quem cita está certo: vale o que a nota diz
+  assert.equal(conferirEmpenhos([notas[1]], docs, [], null, new Map([[32, a]])).get(32).situacao, 'confere');
+});

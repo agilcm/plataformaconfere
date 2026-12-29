@@ -4,8 +4,9 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../components/ui.tsx';
 import { deBase64, paraBase64 } from '../lib/cofre.js';
-import { guardarExtrato, marcarCobranca, marcarNotaPaga, usePagamentosDaEquipe, type PagamentosDaEquipe } from '../lib/meusEditais.ts';
+import { guardarExtrato, marcarCobranca, marcarNotaCobrada, marcarNotaPaga, usePagamentosDaEquipe, type PagamentosDaEquipe } from '../lib/meusEditais.ts';
 import { lerXlsxAbas } from '../lib/planilhaLeitura.js';
+import { cobrancasDoGrupo, cobrancasPorNota, comoCobrou, ultimaCobranca } from '../lib/privado/cobrancas.js';
 import { abrirJson, chaveDaSessao, fecharJson } from '../lib/privado/cofreDaSessao.ts';
 import { nomeDoPedido } from '../lib/privado/nomePedido.js';
 import {
@@ -83,6 +84,26 @@ export interface SituacaoPagamento {
   pagoEm: string;
   vencimento: string;
   aMao: boolean;
+  /** a cobrança mais nova (de um pedido, a mais nova entre as notas dele) */
+  cobranca?: CobrancaDaNota | null;
+}
+/** Uma cobrança feita: o e-mail que a Ágil mandou ou a marca da equipe no site */
+export interface CobrancaDaNota {
+  em: string;
+  dia: string;
+  email: boolean;
+  link: string;
+  /** o dia em que o órgão respondeu ao e-mail */
+  resposta: string;
+  por: string;
+  marca: '' | 'nota' | 'orgao';
+}
+export type CobrancasPorNota = Map<number, CobrancaDaNota[]>;
+/** Os e-mails de cobrança lidos do Gmail (prospeccao/cobrancas.bin, de scripts/cobrancas.mjs) */
+export interface CobrancasDados {
+  versao: number;
+  lidoAte: string;
+  cobrancas: { id: string; em: string; notas: number[]; conversa?: string; resposta?: string }[];
 }
 interface LinhaAReceber {
   numero: number;
@@ -127,8 +148,8 @@ const soma = <T,>(l: T[], f: (x: T) => number) => l.reduce((s, x) => s + (f(x) |
 
 // ---------------------------------------------------------------- os dados
 
-/** Junta o extrato publicado, o que a equipe importou no site e as notas marcadas à mão */
-export function usePagamentos<N extends NotaMinima>(base: { dados: PagamentosDados | null; estado: string }, lidas: N[]) {
+/** Junta o extrato publicado, o que a equipe importou no site, as notas marcadas à mão e quando cada uma foi cobrada */
+export function usePagamentos<N extends NotaMinima>(base: { dados: PagamentosDados | null; estado: string }, lidas: N[], emails: CobrancasDados | null) {
   const daEquipe = usePagamentosDaEquipe();
   const [importado, setImportado] = useState<PagamentosDados | null>(null);
   const cofre = daEquipe.extrato?.cofre || '';
@@ -150,31 +171,45 @@ export function usePagamentos<N extends NotaMinima>(base: { dados: PagamentosDad
     () => comOQueAEquipeDisse([...lidas, ...(notasDoExtrato(pagamentos, lidas) as unknown as N[])], daEquipe) as N[],
     [pagamentos, lidas, daEquipe],
   );
-  return { pagamentos, notas, cobrancas: daEquipe.cobrancas };
+  const cobradas = useMemo(() => cobrancasPorNota(emails?.cobrancas, daEquipe) as CobrancasPorNota, [emails, daEquipe]);
+  return { pagamentos, notas, cobradas, marcas: daEquipe.cobrancas };
 }
 
 interface Contexto {
   pagamentos: Pagamentos | null;
   notas: Map<number, NotaMinima>;
+  cobradas: CobrancasPorNota;
   hoje: string;
 }
-const PagamentosContexto = createContext<Contexto>({ pagamentos: null, notas: new Map(), hoje: '' });
+const PagamentosContexto = createContext<Contexto>({ pagamentos: null, notas: new Map(), cobradas: new Map(), hoje: '' });
 /** Deixa o pagamento de cada nota à mão em qualquer tela da central */
-export function ComPagamentos({ pagamentos, notas, children }: { pagamentos: Pagamentos; notas: NotaMinima[]; children: ReactNode }) {
-  const valor = useMemo(() => ({ pagamentos, notas: new Map(notas.map((n) => [n.numero, n])), hoje: hojeBrasilia() }), [pagamentos, notas]);
+export function ComPagamentos({
+  pagamentos,
+  notas,
+  cobradas,
+  children,
+}: {
+  pagamentos: Pagamentos;
+  notas: NotaMinima[];
+  cobradas: CobrancasPorNota;
+  children: ReactNode;
+}) {
+  const valor = useMemo(() => ({ pagamentos, notas: new Map(notas.map((n) => [n.numero, n])), cobradas, hoje: hojeBrasilia() }), [pagamentos, notas, cobradas]);
   return <PagamentosContexto.Provider value={valor}>{children}</PagamentosContexto.Provider>;
 }
-/** Funções para perguntar o pagamento de uma nota ou de um pedido (pelas notas dele); null enquanto não há extrato */
+/** Funções para perguntar o pagamento de uma nota ou de um pedido (pelas notas dele), com a última cobrança; null enquanto não há extrato */
 export function useSituacaoPagamento() {
   const c = useContext(PagamentosContexto);
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const comCobranca = (s: SituacaoPagamento | null, numeros: number[]) =>
+      s && { ...s, cobranca: ultimaCobranca(numeros, c.cobradas) as CobrancaDaNota | null };
+    return {
       temExtrato: !!c.pagamentos?.em,
-      daNota: (numero: number) => situacaoDaNota(c.notas.get(numero), c.pagamentos as never, c.hoje) as SituacaoPagamento | null,
-      doPedido: (numeros: number[] | undefined) => situacaoDoPedido(numeros || [], c.notas, c.pagamentos as never, c.hoje) as SituacaoPagamento | null,
-    }),
-    [c],
-  );
+      daNota: (numero: number) => comCobranca(situacaoDaNota(c.notas.get(numero), c.pagamentos as never, c.hoje) as SituacaoPagamento | null, [numero]),
+      doPedido: (numeros: number[] = []) => comCobranca(situacaoDoPedido(numeros, c.notas, c.pagamentos as never, c.hoje) as SituacaoPagamento | null, numeros),
+      cobrancasDe: (numero: number) => c.cobradas.get(numero) || [],
+    };
+  }, [c]);
 }
 
 // ---------------------------------------------------------------- selo e filtro
@@ -186,7 +221,28 @@ const COR: Record<SituacaoPagamento['id'], string> = {
   perda: 'bg-slate-200 text-slate-700',
   sem: 'bg-slate-100 text-slate-600',
 };
-/** Pago, Não pago, Parte paga, Perda ou Sem lançamento, com a data ou há quantos dias */
+/** "e-mail cobrando em 10/11/2026", que abre a conversa no Gmail, ou "cobrado em 10/11/2026", quando a equipe marcou no site */
+function QuandoCobrou({ c, className = '' }: { c: CobrancaDaNota; className?: string }) {
+  const texto = (
+    <>
+      {comoCobrou(c)} <span className="whitespace-nowrap">em {dataBR(c.dia)}</span>
+    </>
+  );
+  if (!c.link) return <span className={`text-slate-700 ${className}`}>{texto}</span>;
+  return (
+    <a
+      href={c.link}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`Abrir a conversa no Gmail${c.resposta ? ` (o órgão respondeu em ${dataBR(c.resposta)})` : ''}`}
+      className={`font-semibold text-[#0369B3] underline underline-offset-2 ${className}`}
+    >
+      {texto}
+    </a>
+  );
+}
+
+/** Pago, Não pago, Parte paga, Perda ou Sem lançamento, com a data ou há quantos dias; embaixo, quando foi cobrada */
 export function SeloPago({ s, vazio = '—' }: { s: SituacaoPagamento | null; vazio?: string }) {
   if (!s) return <span className="text-slate-400">{vazio}</span>;
   // até 30 dias da nota ainda é o prazo comum: amarelo
@@ -195,20 +251,67 @@ export function SeloPago({ s, vazio = '—' }: { s: SituacaoPagamento | null; va
     <span className="block whitespace-nowrap" title={s.id === 'sem' ? 'A nota não aparece no extrato do Conta Azul: cancelada, ou faltou lançar' : undefined}>
       <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${cor}`}>{s.texto}</span>
       {s.detalhe && s.id !== 'sem' && s.id !== 'perda' && <span className="block mt-0.5 text-xs text-slate-600 tabular-nums">{s.detalhe}</span>}
+      {s.cobranca && <QuandoCobrou c={s.cobranca} className="block mt-0.5 max-w-[7.5rem] whitespace-normal text-xs leading-snug" />}
     </span>
+  );
+}
+
+/** Na nota aberta: cada cobrança feita, com a resposta do órgão, e a marca de que cobrou hoje */
+export function CobrancasDaNota({ n }: { n: { numero: number; orgao: string; municipio?: string } }) {
+  const { daNota, cobrancasDe } = useSituacaoPagamento();
+  const s = daNota(n.numero);
+  const feitas = cobrancasDe(n.numero);
+  // em aberto ou fora do extrato; paga e perda não se cobram
+  const cobrar = !!s && (s.falta > 0 || s.id === 'sem') && !feitas.some((c) => c.dia === hojeBrasilia());
+  if (!feitas.length && !cobrar) return null;
+  return (
+    <div className="py-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px] text-slate-700">
+      {feitas.length > 0 && (
+        <ul>
+          {feitas.map((c) => (
+            <li key={`${c.dia}${c.link}`}>
+              <QuandoCobrou c={c} className="first-letter:uppercase inline-block" />
+              {c.por && ` por ${c.por}`}
+              {c.resposta && ` · o órgão respondeu em ${dataBR(c.resposta)}`}
+              {c.marca === 'nota' && (
+                <>
+                  {' · '}
+                  <button type="button" onClick={() => marcarNotaCobrada(n, false)} className={elo}>
+                    Desfazer
+                  </button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {cobrar && (
+        <button type="button" onClick={() => marcarNotaCobrada(n)} className={elo}>
+          Cobrei hoje
+        </button>
+      )}
+    </div>
   );
 }
 
 const FILTROS: [string, string][] = [
   ['aberto', 'Não pago'],
   ['atrasada', `Não pago há mais de ${DIAS_PARA_PAGAR} dias`],
+  ['cobrada', 'Não pago, já cobrado'],
+  ['sem-cobrar', 'Não pago, sem cobrança'],
   ['pago', 'Pago'],
   ['perda', 'Perda'],
   ['sem', 'Sem lançamento'],
 ];
 /** O pagamento passa no filtro? "Não pago" inclui a parte que falta de uma nota paga em parte */
-export const passaNoFiltro = (s: SituacaoPagamento | null, filtro: string) =>
-  !filtro || (!!s && (filtro === 'aberto' ? s.falta > 0 : filtro === 'atrasada' ? s.falta > 0 && s.atrasada : s.id === filtro));
+export function passaNoFiltro(s: SituacaoPagamento | null, filtro: string) {
+  if (!filtro || !s) return !filtro;
+  if (filtro === 'aberto') return s.falta > 0;
+  if (filtro === 'atrasada') return s.falta > 0 && s.atrasada;
+  if (filtro === 'cobrada') return s.falta > 0 && !!s.cobranca;
+  if (filtro === 'sem-cobrar') return s.falta > 0 && !s.cobranca;
+  return s.id === filtro;
+}
 
 export function FiltroPago({ valor, mudar, situacoes }: { valor: string; mudar: (v: string) => void; situacoes: (SituacaoPagamento | null)[] }) {
   return (
@@ -372,19 +475,30 @@ function Cobranca({ g }: { g: GrupoACobrar }) {
 
 function Grupo({
   g,
-  cobranca,
+  cobradas,
+  marcado,
   verPedido,
   pagar,
 }: {
   g: GrupoACobrar;
-  cobranca?: { em: string; por: string; notas: number[] };
+  cobradas: CobrancasPorNota;
+  /** a equipe marcou no site que cobrou este órgão */
+  marcado: boolean;
   verPedido: (id: string) => void;
   pagar: (l: LinhaAReceber) => void;
 }) {
   const [aberto, setAberto] = useState(false);
   const [escrever, setEscrever] = useState(false);
-  // a marca vale para as notas daquela cobrança: nota nova depois dela ainda não foi cobrada
-  const semCobrar = cobranca ? g.notas.filter((l) => !cobranca.notas.includes(l.numero)) : [];
+  // a cobrança vale para as notas dela: nota nova depois ainda não foi cobrada
+  const { feitas, faltam } = useMemo(
+    () =>
+      cobrancasDoGrupo(
+        g.notas.map((l) => l.numero),
+        cobradas,
+      ) as { feitas: (CobrancaDaNota & { notas: number[] })[]; faltam: number[] },
+    [g, cobradas],
+  );
+  const quais = (n: number[]) => `${n.length === 1 ? 'nota' : 'notas'} ${lista(n)}`;
   return (
     <li className="py-3">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -407,14 +521,22 @@ function Grupo({
             </strong>
             {g.costuma && <> · costuma pagar {g.costuma.dias ? `em ${plural(g.costuma.dias, 'dia', 'dias')}` : 'no mesmo dia'}</>}
           </span>
-          {cobranca && (
+          {feitas.length > 0 && (
             <span className="block pl-4 text-sm text-slate-700">
-              Cobrado em {dataBR(cobranca.em)}
-              {cobranca.por ? ` por ${cobranca.por}` : ''}
-              {semCobrar.length > 0 && `, sem ${semCobrar.length === 1 ? 'a nota' : 'as notas'} ${lista(semCobrar.map((l) => l.numero))}`}.{' '}
-              <button type="button" onClick={() => marcarCobranca(g, [])} className={elo}>
-                Desfazer
-              </button>
+              {feitas.map((c) => (
+                <span key={`${c.dia}${c.link}`} className="block">
+                  <QuandoCobrou c={c} className="first-letter:uppercase inline-block" />
+                  {c.por && ` por ${c.por}`}
+                  {g.notas.length > 1 && `: ${c.notas.length === g.notas.length ? 'todas as notas' : quais(c.notas)}`}
+                  {c.resposta && ` · respondeu em ${dataBR(c.resposta)}`}
+                </span>
+              ))}
+              {faltam.length > 0 && <span className="block">Ainda sem cobrança: {quais(faltam)}</span>}
+              {marcado && (
+                <button type="button" onClick={() => marcarCobranca(g, [])} className={elo}>
+                  Desfazer a marca
+                </button>
+              )}
             </span>
           )}
         </span>
@@ -448,6 +570,8 @@ function LinhaDaNota({
   pagar: (l: LinhaAReceber) => void;
   comOrgao?: boolean;
 }) {
+  const cobranca = useSituacaoPagamento().cobrancasDe(l.numero)[0];
+  const aNota = { numero: l.numero, orgao: l.orgao, municipio: l.nota.municipio };
   return (
     <li className="py-2 flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-[15px]">
       <span className="min-w-[14rem] flex-1">
@@ -463,6 +587,20 @@ function LinhaDaNota({
         {comOrgao && ` · ${l.orgao}`}
         <span className="block text-sm text-slate-600">
           emitida em {dataBR(l.emissao)}, há {plural(l.dias, 'dia', 'dias')}
+          {cobranca && (
+            <>
+              {' · '}
+              <QuandoCobrou c={cobranca} />
+              {cobranca.marca === 'nota' && (
+                <>
+                  {' · '}
+                  <button type="button" onClick={() => marcarNotaCobrada(aNota, false)} className={elo}>
+                    Desfazer
+                  </button>
+                </>
+              )}
+            </>
+          )}
         </span>
         {l.porque && (
           <span className="block text-sm text-slate-700">
@@ -472,8 +610,13 @@ function LinhaDaNota({
           </span>
         )}
       </span>
-      <span className="flex items-center gap-4">
+      <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="tabular-nums font-bold text-[#0F2053]">{moeda(l.valor)}</span>
+        {cobranca?.dia !== hojeBrasilia() && (
+          <button type="button" onClick={() => marcarNotaCobrada(aNota)} className={`text-sm whitespace-nowrap ${elo}`}>
+            Cobrei hoje
+          </button>
+        )}
         <button type="button" onClick={() => pagar(l)} className={`text-sm whitespace-nowrap ${elo}`}>
           Marcar como paga
         </button>
@@ -510,7 +653,9 @@ export function AReceber({
   pagamentos,
   base,
   semLancamento,
-  cobrancas,
+  cobradas,
+  marcas,
+  emailsAte,
   verPedido,
   verNotas,
 }: {
@@ -519,7 +664,11 @@ export function AReceber({
   base: PagamentosDados | null;
   /** notas que valem e não estão no extrato; porque vazio: a central não achou explicação */
   semLancamento: { nota: NotaMinima; porque: string }[];
-  cobrancas: PagamentosDaEquipe['cobrancas'];
+  cobradas: CobrancasPorNota;
+  /** o que a equipe marcou no site, por CNPJ */
+  marcas: PagamentosDaEquipe['cobrancas'];
+  /** até que dia os e-mails enviados já foram lidos, atrás de cobrança */
+  emailsAte: string;
   verPedido: (id: string) => void;
   verNotas: (filtro: string) => void;
 }) {
@@ -569,9 +718,15 @@ export function AReceber({
           <h3 className="mt-4 font-bold text-[#0F2053]">
             Para cobrar <span className="font-semibold text-slate-500">· {moeda(r.valorCobrar)}</span>
           </h3>
+          {emailsAte && (
+            <p className="text-sm text-slate-600">
+              E-mails de cobrança lidos até {dataBR(emailsAte)}. Cobrou depois, ou por telefone? Marque “Cobrei hoje” na nota: a data aparece para a equipe
+              toda.
+            </p>
+          )}
           <ul className="divide-y divide-slate-100">
             {r.cobrar.map((g) => (
-              <Grupo key={g.cnpj} g={g} cobranca={cobrancas.get(g.cnpj)} verPedido={verPedido} pagar={pagar} />
+              <Grupo key={g.cnpj} g={g} cobradas={cobradas} marcado={marcas.has(g.cnpj)} verPedido={verPedido} pagar={pagar} />
             ))}
           </ul>
         </>

@@ -7,6 +7,7 @@ import {
   ID_EXTRATO,
   pagamentosDaEquipe,
   PREFIXO_CANCELADA,
+  PREFIXO_COBRADA,
   PREFIXO_COBRANCA,
   PREFIXO_EMPENHO,
   PREFIXO_NOTA,
@@ -140,6 +141,7 @@ export type PagamentosDaEquipe = {
   cobrancas: Map<string, { em: string; por: string; notas: number[] }>;
   extrato: { em: string; cofre: string } | null;
   canceladas: Map<number, { em: string; por: string }>;
+  cobradas: Map<number, { em: string; por: string }>;
   empenhos: Map<number, { empenho: string; em: string; por: string }>;
 };
 const SEM_PAGAMENTOS = pagamentosDaEquipe({}) as PagamentosDaEquipe;
@@ -273,6 +275,13 @@ export function marcarCobranca(g: { cnpj: string; orgao: string }, notas: number
   const id = PREFIXO_COBRANCA + g.cnpj;
   if (!notas.length) return removerMeuEdital(id);
   registrarDaCentral(id, 'cobrado', { titulo: 'Cobrança', objeto: `NF ${notas.join(', ')}`, orgao: g.orgao });
+}
+
+/** Marca que esta nota foi cobrada hoje (por e-mail, telefone ou WhatsApp) ou, com false, desfaz */
+export function marcarNotaCobrada(n: NotaMarcada, sim = true) {
+  const id = PREFIXO_COBRADA + n.numero;
+  if (!sim) return removerMeuEdital(id);
+  registrarDaCentral(id, 'cobrado', { titulo: `NF ${n.numero}`, objeto: 'Nota cobrada', orgao: n.orgao, municipio: n.municipio || '' });
 }
 
 /** Guarda o extrato importado no site, já cifrado (vale para a equipe toda até o próximo) */

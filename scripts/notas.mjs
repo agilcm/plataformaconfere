@@ -9,7 +9,8 @@
 //       grava o lote (JSON, fica só na máquina de quem roda) e mostra só contagens e números de nota
 //   node scripts/notas.mjs selar <lote.json> [equipe.json|URL]
 //       sela o lote com a chave pública da equipe (a do site, se não disser outra) e anota os e-mails em
-//       dados/privado/notas-lidas.json
+//       dados/privado/notas-lidas.json. "correcoes" no lote ([{ numero, itens, ref, obs }]) acerta, pelo número, uma nota do
+//       relatório que a primeira leitura pegou pela metade (a de duas páginas, por exemplo)
 //   node scripts/notas.mjs lida <id-do-email>
 //       diz se o e-mail já foi lido ("sim" ou "não")
 //   node scripts/notas.mjs marcar <id-do-email> [...]
@@ -86,10 +87,12 @@ async function main() {
     const hoje = new Date().toISOString().slice(0, 10);
     let nome = `notas--${hoje}`;
     for (let k = 2; existsSync(`${PASTA_SELOS}/${nome}.equipe`); k++) nome = `notas--${hoje}-${k}`;
-    if (dados.notas?.length || dados.cancelados?.length) {
+    if (dados.notas?.length || dados.cancelados?.length || dados.correcoes?.length) {
       const selo = selar(gzipSync(Buffer.from(JSON.stringify(dados)), { level: 9 }), await chavePublicaDe(origem));
       writeFileSync(`${PASTA_SELOS}/${nome}.equipe`, selo);
-      console.log(`${PASTA_SELOS}/${nome}.equipe: ${dados.notas.length} notas e ${dados.cancelados.length} cancelamentos, ${selo.length} bytes.`);
+      console.log(
+        `${PASTA_SELOS}/${nome}.equipe: ${dados.notas?.length || 0} notas e ${dados.cancelados?.length || 0} cancelamentos${dados.correcoes?.length ? `, ${dados.correcoes.length} correções` : ''}, ${selo.length} bytes.`,
+      );
     } else console.log('Nenhuma nota nova: nada selado.');
     const l = lidas();
     l.emails = [...new Set([...l.emails, ...(emails || [])])].sort();

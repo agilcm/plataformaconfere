@@ -188,6 +188,11 @@ test('pagamentos marcados no site: nota paga, cobrança e extrato ficam na lista
     m.marcarNotaPaga({ numero: 40, orgao: 'Prefeitura Municipal de Vila Inventada', municipio: 'Vila Inventada', total: 136.5 }, '2026-12-29');
     m.marcarCobranca({ cnpj: '11222333000181', orgao: 'Prefeitura Municipal de Vila Inventada' }, [40, 51]);
     m.guardarExtrato('2026-12-29T12:00:00.000Z', 'AAAA', '350 notas');
+    // cobrar uma nota só não mexe na cobrança do órgão
+    m.marcarNotaCobrada({ numero: 52, orgao: 'Prefeitura Municipal de Vila Inventada' });
+    assert.deepEqual([[...pagamentosDaEquipe(lista()).cobradas.keys()], pagamentosDaEquipe(lista()).cobrancas.size], [[52], 1]);
+    m.marcarNotaCobrada({ numero: 52, orgao: '' }, false);
+    assert.equal(pagamentosDaEquipe(lista()).cobradas.size, 0);
     const p = pagamentosDaEquipe(lista());
     assert.deepEqual([p.notas.get(40).pago, p.cobrancas.get('11222333000181').notas, p.extrato], ['2026-12-29', [40, 51], { em: '2026-12-29T12:00:00.000Z', cofre: 'AAAA' }]);
     assert.doesNotMatch(JSON.stringify(lista()), /136\.5/, 'o valor não vai para a planilha da equipe');

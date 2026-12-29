@@ -5,15 +5,18 @@
 //   funil:extrato           o último extrato do Conta Azul importado no site, cifrado com a chave das listas (edital.cofre)
 //   funil:nf-cancelada:<nº> nota que foi cancelada: não conta como faturada nem a receber
 //   funil:nf-empenho:<nº>   empenho escrito à mão numa nota (edital.objeto), quando o e-mail não diz qual é
+//   funil:nf-cobrada:<nº>   quando esta nota foi cobrada, sem ser junto com as outras do órgão
 // Puro, para rodar igual no navegador, no GitHub e nos testes.
 export const PREFIXO_NOTA = 'funil:nota:';
 export const PREFIXO_COBRANCA = 'funil:cobranca:';
 export const ID_EXTRATO = 'funil:extrato';
 export const PREFIXO_CANCELADA = 'funil:nf-cancelada:';
 export const PREFIXO_EMPENHO = 'funil:nf-empenho:';
+export const PREFIXO_COBRADA = 'funil:nf-cobrada:';
 
 /** O registro é da central (nota ou pagamento), e não uma empresa do funil nem um edital? */
-export const ehPagamento = (id) => id === ID_EXTRATO || [PREFIXO_NOTA, PREFIXO_COBRANCA, PREFIXO_CANCELADA, PREFIXO_EMPENHO].some((p) => id.startsWith(p));
+export const ehPagamento = (id) =>
+  id === ID_EXTRATO || [PREFIXO_NOTA, PREFIXO_COBRANCA, PREFIXO_CANCELADA, PREFIXO_EMPENHO, PREFIXO_COBRADA].some((p) => id.startsWith(p));
 
 /** O empenho que a pessoa digitou: "0123 / 25" → "123/2025"; só o número ganha o ano da nota; "OF 123/2025" fica com a sigla */
 export function lerEmpenhoEscrito(texto, emissao = '') {
@@ -29,10 +32,10 @@ export function lerEmpenhoEscrito(texto, emissao = '') {
 
 /**
  * @param {Record<string, any>} editais  a lista da equipe ({ id: registro }, com `removido`)
- * @returns {{ notas: Map<number, { pago: string, em: string, por: string }>, cobrancas: Map<string, { em: string, por: string, notas: number[] }>, extrato: { em: string, cofre: string } | null, canceladas: Map<number, { em: string, por: string }>, empenhos: Map<number, { empenho: string, em: string, por: string }> }}
+ * @returns {{ notas: Map<number, { pago: string, em: string, por: string }>, cobrancas: Map<string, { em: string, por: string, notas: number[] }>, extrato: { em: string, cofre: string } | null, canceladas: Map<number, { em: string, por: string }>, cobradas: Map<number, { em: string, por: string }>, empenhos: Map<number, { empenho: string, em: string, por: string }> }}
  */
 export function pagamentosDaEquipe(editais) {
-  const out = { notas: new Map(), cobrancas: new Map(), extrato: null, canceladas: new Map(), empenhos: new Map() };
+  const out = { notas: new Map(), cobrancas: new Map(), extrato: null, canceladas: new Map(), cobradas: new Map(), empenhos: new Map() };
   const quem = (m) => ({ em: m.atualizadoEm || '', por: m.por || '' });
   for (const [id, m] of Object.entries(editais || {})) {
     if (!ehPagamento(id) || !m?.edital || m.removido) continue;
@@ -44,6 +47,9 @@ export function pagamentosDaEquipe(editais) {
     } else if (id.startsWith(PREFIXO_CANCELADA)) {
       const numero = Number(id.slice(PREFIXO_CANCELADA.length));
       if (numero > 0) out.canceladas.set(numero, quem(m));
+    } else if (id.startsWith(PREFIXO_COBRADA)) {
+      const numero = Number(id.slice(PREFIXO_COBRADA.length));
+      if (numero > 0) out.cobradas.set(numero, quem(m));
     } else if (id.startsWith(PREFIXO_EMPENHO)) {
       const numero = Number(id.slice(PREFIXO_EMPENHO.length));
       const empenho = lerEmpenhoEscrito(m.edital.objeto);

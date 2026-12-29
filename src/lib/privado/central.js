@@ -1356,6 +1356,12 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
             certo: outro,
             erro: `de outro pedido, de R$ ${valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
           });
+        // duas notas com o mesmo número: a que tem os itens de outro pedido copiou o empenho da outra
+        const dona =
+          !outro && citados.length === 1 && doPedido.length && !citaOPedido
+            ? citam(k).find((m) => m.numero !== n.numero && (pedidoDaNota.get(m.numero)?.empenho || []).map(refChave).includes(achado))
+            : null;
+        if (dona) Object.assign(item, { situacao: 'outro-pedido', sugestao: doPedido.join(', '), certo: doPedido.join(', '), erro: `da nota ${dona.numero}` });
       } else {
         const perto = (d) => d.data && Math.abs(dias(d.data, n.emissao)) <= 150;
         const outroAno = [...emails].filter((x) => x.split('/')[0] === numero && x !== k);

@@ -79,6 +79,7 @@ import RelatoriosLicitacoes from './RelatoriosLicitacoes.tsx';
 import { ComprasDoPedido, FonteDasPesquisas, JaPesquisei, LinkSalvo, usePesquisas, type LinhaCompra, type PesquisasDaAgil } from './OndeComprar.tsx';
 import {
   AReceber,
+  CobrancasDaNota,
   ComPagamentos,
   FiltroPago,
   passaNoFiltro,
@@ -87,6 +88,7 @@ import {
   usePagamentos,
   useSituacaoPagamento,
   type AReceberDados,
+  type CobrancasDados,
   type Pagamentos,
   type PagamentosDados,
 } from './Pagamentos.tsx';
@@ -759,6 +761,7 @@ export default function LicitacoesAgil() {
   const cofrePrecos = useClientesCifrados<PrecosDados>('precos');
   const cofreCustos = useClientesCifrados<CustosDados>('custos');
   const cofrePagamentos = useClientesCifrados<PagamentosDados>('pagamentos');
+  const cofreCobrancas = useClientesCifrados<CobrancasDados>('cobrancas');
   const digitados: MapaCustos = useMemo(() => new Map((cofreCustos.dados?.itens || []).map((c) => [c.chave, c])), [cofreCustos.dados]);
   const pesquisas = usePesquisas();
   const listas: Listas = {
@@ -807,7 +810,7 @@ export default function LicitacoesAgil() {
   );
   const notasLidas = useMemo(() => (cofreNotas.dados?.notas || []).map((n) => completarRef(n) as Nota), [cofreNotas.dados]);
   // pago ou não pago: o extrato do Conta Azul, que também traz as notas que a central ainda não leu
-  const { pagamentos, notas, cobrancas } = usePagamentos<Nota>(cofrePagamentos, notasLidas);
+  const { pagamentos, notas, cobradas, marcas } = usePagamentos<Nota>(cofrePagamentos, notasLidas, cofreCobrancas.dados);
   const pedidos = useMemo(() => cofrePedidos.dados?.pedidos || [], [cofrePedidos.dados]);
   const resolvidos = usePedidosResolvidos();
   const central = useMemo(
@@ -1097,7 +1100,7 @@ export default function LicitacoesAgil() {
             </div>
           )}
 
-          <ComPagamentos pagamentos={pagamentos} notas={notas}>
+          <ComPagamentos pagamentos={pagamentos} notas={notas} cobradas={cobradas}>
             <div role="tabpanel" id={`painel-${aba}`} aria-labelledby={`aba-${aba}`} className="mt-4">
               {aba === 'painel' && (
                 <Painel
@@ -1125,7 +1128,9 @@ export default function LicitacoesAgil() {
                         pagamentos={pagamentos}
                         base={cofrePagamentos.dados}
                         semLancamento={foraDoExtrato}
-                        cobrancas={cobrancas}
+                        cobradas={cobradas}
+                        marcas={marcas}
+                        emailsAte={cofreCobrancas.dados?.lidoAte || ''}
                         verPedido={verPedido}
                         verNotas={verNotas}
                       />
@@ -2562,6 +2567,7 @@ function NotasEmitidas({
                         {/* no celular a tabela rola para o lado; a nota aberta fica na largura da tela */}
                         <div className="sticky left-4 w-[min(100%,calc(100vw-4rem))]">
                           <PagamentoDaNota n={n} pedido={info?.pedido || info?.aMais || ''} verPedido={verPedido} />
+                          <CobrancasDaNota n={n} />
                           <AcertosDaNota n={n} c={conferencia?.get(n.numero)} />
                           {n.doExtrato && (
                             <p className="py-2 text-slate-700">
@@ -4722,6 +4728,7 @@ const COLUNAS_PEDIDOS = [
   { titulo: 'Pago?', largura: 14 },
   { titulo: 'Pago em', largura: 12, tipo: 'data' as const },
   { titulo: 'Falta receber', largura: 14, tipo: 'moeda' as const },
+  { titulo: 'Cobrado em', largura: 12, tipo: 'data' as const },
   { titulo: 'Prazo', largura: 12, tipo: 'data' as const },
   { titulo: 'Itens', largura: 70 },
   { titulo: 'O órgão escreveu', largura: 60 },
@@ -4906,6 +4913,7 @@ function Pedidos({
         pagamentoDe(pd)?.texto || '',
         pagamentoDe(pd)?.pagoEm || '',
         pagamentoDe(pd)?.falta || '',
+        pagamentoDe(pd)?.cobranca?.dia || '',
         s?.prazo || '',
         pd.itens.map((i) => `${qtd(i.quantidade)} ${i.un} ${i.descricao.slice(0, 60)}`).join('; '),
         (recados.get(pd.id) || []).map((r) => `${dataBR(r.data)}: ${r.texto}`).join(' | '),

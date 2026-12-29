@@ -72,6 +72,8 @@ test('XML que não é nota de venda da AGIL fica de fora; cancelamento volta a c
 
 test('observações e referências', () => {
   assert.equal(obsDaNfe('PROCESSO 45/2026 # PREGÃO 12/2026#Conta: 123-4#Favorecido: X'), 'PROCESSO 45/2026 · PREGÃO 12/2026');
+  // o número colado no aviso dos tributos não some com ele
+  assert.equal(obsDaNfe('Total aproximado de tributos: R$ 1,00 Fonte IBPT.EMPENHO 45/2026#Valor Aproximado dos Tributos: R$ 1.00'), 'EMPENHO 45/2026');
   assert.deepEqual(referencias('Empenho n° 0123/2026; Ordem de Compra nº 77/2026; Solicitação 9/2026. NOTA PARCIAL'), {
     processo: [],
     empenho: ['123/2026'],
@@ -128,6 +130,17 @@ test('lotes de notas: a base do relatório soma com os do e-mail pela chave de a
     ]).pedidos.length,
     2,
   );
+});
+
+test('lotes de notas: a correção acerta, pelo número, a nota que a primeira leitura do relatório pegou pela metade', () => {
+  const certa = { numero: 23, itens: [{ descricao: 'Cola' }, { descricao: 'Tesoura' }], ref: { empenho: ['77/2026'] }, obs: 'Empenho: 77/2026' };
+  const base = { fonte: 'Relatório', notas: [{ numero: 23, chave: 'A'.repeat(44), total: 30, itens: [{ descricao: 'Cola' }], ref: { empenho: [] }, obs: '' }, { numero: 24, serie: 1, total: 5 }] };
+  const j = juntarLotes([base, { notas: [], cancelados: ['A'.repeat(44)], correcoes: [certa, { numero: 99, obs: 'nota que não existe' }] }]);
+  assert.deepEqual(j.notas, [{ ...base.notas[0], ...certa, cancelado: true }, { numero: 24, serie: 1, total: 5 }]);
+  assert.equal(j.correcoes, undefined, 'a lista de correções não vai para o site');
+  // a nota que veio inteira pelo XML do e-mail não é mexida
+  const doXml = { numero: 23, chave: 'A'.repeat(44), total: 30, itens: [], ref: { empenho: ['1/2026'] }, obs: 'x', origem: 'e-mail' };
+  assert.deepEqual(juntarLotes([base, { correcoes: [certa] }, { notas: [doXml] }]).notas[0], doXml);
 });
 
 test('notas.mjs: lê o XML, sela o lote e o publicar junta com a base em notas.bin', async () => {

@@ -170,14 +170,17 @@ const idDoObjeto = (x) => ('id' in x ? x.id : x.chave || `nf:${x.serie ?? ''}|${
 
 /**
  * Junta lotes em ordem: as listas de objetos com "id" (ou com "chave", as notas) somam (o mesmo id do lote mais novo
- * vale), "cancelados" marca esses ids como cancelados e o resto fica com o valor do último lote.
+ * vale), "cancelados" marca esses ids como cancelados, "correcoes" acerta o que a primeira leitura do relatório pegou pela
+ * metade numa nota ({ numero, itens, ref, obs }; a lida do XML já veio inteira) e o resto fica com o valor do último lote.
  */
 export function juntarLotes(partes) {
   const out = {};
   const cancelados = new Set();
+  const correcoes = new Map();
   for (const p of partes) {
     for (const [k, v] of Object.entries(p)) {
       if (k === 'cancelados' && Array.isArray(v)) v.forEach((id) => cancelados.add(id));
+      else if (k === 'correcoes' && Array.isArray(v)) v.forEach((c) => correcoes.set(c.numero, { ...correcoes.get(c.numero), ...c }));
       // lote sem nada novo nesta lista (só cancelamentos): a que já existe continua inteira
       else if (Array.isArray(v) && !v.length && (out[k] || []).some((x) => x && typeof x === 'object')) continue;
       else if (Array.isArray(v) && [...(out[k] || []), ...v].every((x) => x && typeof x === 'object' && ('id' in x || 'chave' in x))) {
@@ -189,6 +192,7 @@ export function juntarLotes(partes) {
   }
   for (const v of Object.values(out))
     if (Array.isArray(v)) for (const x of v) if (x && typeof x === 'object' && cancelados.has(idDoObjeto(x))) x.cancelado = true;
+  for (const n of out.notas || []) if (n.origem !== 'e-mail' && correcoes.has(n.numero)) Object.assign(n, correcoes.get(n.numero));
   out.lotes = partes.length;
   return out;
 }

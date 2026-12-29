@@ -19,6 +19,7 @@ import { daVespera, deHoje, montarAgenda } from '../src/lib/privado/agenda.js';
 import { montarCentral, pedidosCobrados, pedidosParaEntregar, recadosDosPedidos } from '../src/lib/privado/central.js';
 import { montarConcorrer } from '../src/lib/privado/concorrer.js';
 import { nomeDoPedido } from '../src/lib/privado/nomePedido.js';
+import { cobrancasDoGrupo, cobrancasPorNota, comoCobrou } from '../src/lib/privado/cobrancas.js';
 import { aReceber, montarPagamentos, notasDoExtrato } from '../src/lib/privado/pagamentos.js';
 import { comOQueAEquipeDisse, pagamentosDaEquipe } from '../src/lib/privado/pagamentosDaEquipe.js';
 import { completarRef } from '../src/lib/privado/notas.js';
@@ -90,9 +91,9 @@ export function textoVespera(eventos, atrasadas, hoje) {
 /**
  * Resumo da semana: o que está esperando alguém da equipe, ou '' se não houver nada. O mesmo recado do órgão para várias ordens é
  * uma linha só, como no Painel.
- * @param {{ cobrados?: any[], recados?: Map<string, any[]>, entregar?: ReturnType<typeof pedidosParaEntregar>, concorrer?: ReturnType<typeof montarConcorrer>, receber?: ReturnType<typeof aReceber> }} d
+ * @param {{ cobrados?: any[], recados?: Map<string, any[]>, entregar?: ReturnType<typeof pedidosParaEntregar>, concorrer?: ReturnType<typeof montarConcorrer>, receber?: ReturnType<typeof aReceber>, cobradas?: ReturnType<typeof cobrancasPorNota> }} d
  */
-export function textoSemana({ cobrados = [], recados = new Map(), entregar, concorrer, receber } = {}) {
+export function textoSemana({ cobrados = [], recados = new Map(), entregar, concorrer, receber, cobradas = new Map() } = {}) {
   const linhas = [];
   const porRecado = new Map();
   for (const pd of cobrados) {
@@ -110,10 +111,17 @@ export function textoSemana({ cobrados = [], recados = new Map(), entregar, conc
   }
   if (receber?.cobrar.length) {
     linhas.push('', `<b>Para cobrar: ${moeda(receber.valorCobrar)}</b>`);
-    for (const g of receber.cobrar.slice(0, 6))
+    for (const g of receber.cobrar.slice(0, 6)) {
+      // a última cobrança: por e-mail ou marcada no site; se não foi de todas as notas, diz de quais
+      const c = cobrancasDoGrupo(
+        g.notas.map((l) => l.numero),
+        cobradas,
+      ).feitas[0];
+      const de = c && c.notas.length < g.notas.length ? ` (só ${c.notas.length === 1 ? 'a nota' : 'as notas'} ${c.notas.join(', ')})` : '';
       linhas.push(
-        `• ${esc(g.orgao)}: <b>${moeda(g.valor)}</b> em ${g.notas.length} ${g.notas.length === 1 ? 'nota' : 'notas'}, a mais antiga há ${g.dias} ${g.dias === 1 ? 'dia' : 'dias'}`,
+        `• ${esc(g.orgao)}: <b>${moeda(g.valor)}</b> em ${g.notas.length} ${g.notas.length === 1 ? 'nota' : 'notas'}, a mais antiga há ${g.dias} ${g.dias === 1 ? 'dia' : 'dias'}${c ? `; ${comoCobrou(c)} em ${dataBr(c.dia)}${de}` : ''}`,
       );
+    }
     if (receber.cobrar.length > 6) linhas.push(`• e mais ${receber.cobrar.length - 6} no Painel`);
   }
   const conta = [];
@@ -172,8 +180,8 @@ async function main() {
   const chave = await chaveDaSenha(process.env.PRIVADO_SENHA);
   const leitura = JSON.parse(new TextDecoder().decode(await baixar('privado/leitura.json')));
   const processos = leitura.resultado?.processos || [];
-  const [listaNotas, pedidos, controle, alertas, extrato] = await Promise.all(
-    ['notas', 'pedidos', 'controle', 'alertas', 'pagamentos'].map((n) => lista(n, chave)),
+  const [listaNotas, pedidos, controle, alertas, extrato, emailsDeCobranca] = await Promise.all(
+    ['notas', 'pedidos', 'controle', 'alertas', 'pagamentos', 'cobrancas'].map((n) => lista(n, chave)),
   );
   // sem a planilha da equipe, o resto da agenda sai assim mesmo
   const editais = await meusEditais().catch((e) => console.log(`::warning::Avisos: ${e.message}`));
@@ -195,8 +203,10 @@ async function main() {
   const atrasadas = agenda.filter((e) => e.tipo === 'entrega' && e.atrasado);
   const atas = atasVencendo(processos, central);
   const recados = recadosDosPedidos(pedidos?.pedidos || [], alertas?.alertas || [], central, notas);
+  const cobradas = cobrancasPorNota(emailsDeCobranca?.cobrancas, daEquipe);
   const semana = {
     recados,
+    cobradas,
     cobrados: pedidosCobrados(pedidos?.pedidos || [], recados, central, agora),
     entregar: pedidosParaEntregar(pedidos?.pedidos || [], central),
     concorrer: montarConcorrer(editais, disputas, agora),
@@ -206,7 +216,7 @@ async function main() {
   console.log(
     `Avisos: ${processos.length} licitações, ${vaiEntrar.length} em que a Ágil vai entrar, ${agenda.length} compromissos na agenda, ` +
       `${vespera.length} para avisar (hoje e véspera), ` +
-      `${atrasadas.length} entregas atrasadas, ${semana.entregar.abertos.length} pedidos para entregar, ${semana.cobrados.length} cobrados pelo órgão, ${semana.receber.notas} notas a receber (${notas.filter((n) => n.cancelado).length} canceladas fora), ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
+      `${atrasadas.length} entregas atrasadas, ${semana.entregar.abertos.length} pedidos para entregar, ${semana.cobrados.length} cobrados pelo órgão, ${semana.receber.notas} notas a receber (${notas.filter((n) => n.cancelado).length} canceladas fora), ${lidas.length} notas lidas (${lidas.filter((n) => n.ref?.empenho?.length).length} citam o empenho), ${cobradas.size} já cobradas, ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
   );
   if (soVer) return;
   if (args.includes('--teste')) return enviar(`✅ Teste dos avisos da Licitações Ágil: ${agenda.length} compromissos na agenda.`);
