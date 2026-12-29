@@ -253,6 +253,27 @@ test('pedido sem nota: depois da última nota lida não é atraso; nota sem refe
   assert.deepEqual(montarCentral([p], [daOc], [oc], HOJE).pedidos.get('oc').notas, [52]);
 });
 
+test('nota de dispensa: pela planilha, pelo processo ou pelo pedido; sem empenho, não há o que procurar', () => {
+  const itens = [{ descricao: 'NOTEBOOK 15 POLEGADAS', quantidade: 2, unitario: 3000, subtotal: 6000 }];
+  const dispensa = proc('camara-vila|5|2026', { modalidade: 'Dispensa', itens });
+  const pregao = proc('pm-vila|22|2026', { modalidade: 'Pregão', itens: [{ descricao: 'LIXEIRA COM PEDAL 20 LITROS', quantidade: 10, unitario: 40, subtotal: 400 }] });
+  const ref = { processo: [], empenho: [], ordem: [], solicitacao: [], pregao: [], parcial: false };
+  const nota = (numero, p, i, total) => ({ numero, serie: 1, emissao: '2026-08-15', orgao: p.orgao, cnpj: p.cnpjOrgao, municipio: 'Vila Exemplo-MG', total, itens: [i], ref, obs: '' });
+  const notas = [
+    nota(71, dispensa, { descricao: 'NOTEBOOK 15 POLEGADAS', un: 'UN', quantidade: 2, unitario: 3000, total: 6000 }, 6000),
+    nota(72, pregao, { descricao: 'LIXEIRA COM PEDAL 20 LITROS', un: 'UN', quantidade: 1, unitario: 40, total: 40 }, 40),
+    nota(73, pregao, { descricao: 'CAFE EM PO', un: 'UN', quantidade: 1, unitario: 9, total: 9 }, 9),
+  ];
+  const controle = { licitacoes: [], itens: [], itensNota: [], notas: [{ numero: 73, status: 'Autorizadas', processo: 'DISPENSA' }] };
+  const c = montarCentral([dispensa, pregao], notas, [], HOJE, controle);
+  assert.deepEqual([71, 72, 73].map((k) => !!c.notas.get(k).dispensa), [true, false, true]);
+  const dispensas = new Set([71, 73]);
+  assert.deepEqual([71, 72].map((k) => conferirEmpenhos(notas, [], [dispensa, pregao], null, null, dispensas).get(k).situacao), ['dispensa', 'sem-empenho']);
+  // a dispensa que cita o empenho é conferida como as outras
+  const cita = [{ ...notas[0], ref: { ...ref, empenho: ['9/2026'] } }];
+  assert.notEqual(conferirEmpenhos(cita, [], [dispensa], null, null, dispensas).get(71).situacao, 'dispensa');
+});
+
 test('pedido e nota: número trocado, entrega em partes, empenho com várias ordens, nota a mais, nota refeita e pedido antigo', () => {
   const p = proc('pm-vila|22|2026', {
     itens: [

@@ -17,13 +17,8 @@ test('status da nota: concluída com tudo, pendente dizendo o que falta', () => 
   assert.deepEqual(faltam({ pagamento: { id: 'aberto', falta: 100 } }), ['pagamento']);
   assert.equal(statusDaNota({ nota: nota(), info: info(), empenho: certo, pagamento: { id: 'aberto', falta: 100 } }).aReceber, true, 'enquanto deve, não dá para concluir à mão');
   assert.match(statusDaNota({ nota: nota(), info: info(), empenho: certo, pagamento: { id: 'parte', falta: 25.5 } }).faltam[0].texto, /falta receber R\$\s25,50/);
-  for (const [id, texto] of [
-    ['sem', /extrato do Conta Azul/],
-    ['perda', /perda/],
-  ])
-    assert.match(statusDaNota({ nota: nota(), info: info(), empenho: certo, pagamento: { id, falta: 0 } }).faltam[0].texto, texto);
+  assert.match(statusDaNota({ nota: nota(), info: info(), empenho: certo, pagamento: { id: 'sem', falta: 0 } }).faltam[0].texto, /extrato do Conta Azul/);
   assert.deepEqual(faltam({ info: info({ processos: [] }) }), ['processo']);
-  assert.deepEqual(faltam({ info: info({ processos: [], estado: 'dispensa', estadoTexto: 'Dispensa' }) }), [], 'a dispensa não tem processo na pasta');
   assert.match(statusDaNota({ nota: nota(), info: info({ repetidaDe: 39 }), empenho: certo, pagamento: pago }).faltam[0].texto, /igual à nota 39/);
   // o empenho: confere, veio do pedido, é o nº da OF, ou a equipe escreveu; o que não se achou fica pendente
   for (const s of ['confere', 'confere-certo', 'pelo-pedido', 'so-ordem', 'a-mao', 'sem-email']) assert.deepEqual(faltam({ empenho: { situacao: s, itens: [] } }), [], s);
@@ -38,8 +33,25 @@ test('status da nota: concluída com tudo, pendente dizendo o que falta', () => 
   assert.equal(faltam({ info: info({ estado: 'duplicada', estadoTexto: 'Duplicada' }) }), undefined);
 });
 
+test('status da nota: perda e dispensa contam como concluídas, porque não têm pagamento ou empenho a esperar', () => {
+  const semNada = { nota: nota({ ref: ref() }), empenho: { situacao: 'sem-empenho', itens: [] } };
+  const st = (o) => statusDaNota({ ...semNada, info: info(), pagamento: pago, ...o });
+  const resumo = (o) => [st(o).id, st(o).isenta, st(o).faltam.length, st(o).aReceber];
+  // perda no Conta Azul ou na planilha de controle, mesmo sem empenho e sem referência
+  assert.deepEqual(resumo({ pagamento: { id: 'perda', falta: 0 } }), ['concluida', 'perda', 0, false]);
+  assert.deepEqual(resumo({ info: info({ processos: [], estado: 'perda', estadoTexto: 'Perda' }), pagamento: { id: 'sem', falta: 0 } }), ['concluida', 'perda', 0, false]);
+  // dispensa, com ou sem processo na pasta, paga ou fora do extrato
+  assert.deepEqual(resumo({ info: info({ processos: [], estado: 'dispensa', estadoTexto: 'Dispensa', dispensa: true }), empenho: undefined }), ['concluida', 'dispensa', 0, false]);
+  assert.deepEqual(resumo({ info: info({ dispensa: true }), pagamento: { id: 'sem', falta: 0 } }), ['concluida', 'dispensa', 0, false]);
+  // a que o órgão ainda deve só espera o pagamento: não some do que falta receber
+  assert.deepEqual([st({ info: info({ dispensa: true }), pagamento: { id: 'aberto', falta: 80 } }).id, st({ info: info({ dispensa: true }), pagamento: { id: 'aberto', falta: 80 } }).faltam.map((f) => f.id)], ['pendente', ['pagamento']]);
+  // cancelada continua fora da conta, mesmo que o extrato diga perda
+  assert.equal(st({ nota: nota({ cancelado: true }), pagamento: { id: 'perda', falta: 0 } }), null);
+  assert.equal(st({ info: info({ estado: 'anulada', estadoTexto: 'Anulada' }), pagamento: { id: 'perda', falta: 0 } }), null);
+});
+
 test('status da nota: a equipe dá por concluída, e o que faltava continua à vista', () => {
-  const s = statusDaNota({ nota: nota({ concluidaPelaEquipe: { em: '2026-12-29T10:00:00Z', por: 'Allan' } }), info: info(), empenho: certo, pagamento: { id: 'perda', falta: 0 } });
+  const s = statusDaNota({ nota: nota({ concluidaPelaEquipe: { em: '2026-12-29T10:00:00Z', por: 'Allan' } }), info: info(), empenho: certo, pagamento: { id: 'sem', falta: 0 } });
   assert.deepEqual([s.id, s.aMao.por, s.faltam.map((f) => f.id)], ['concluida', 'Allan', ['pagamento']]);
   // depois que nada mais falta, é uma nota concluída como as outras
   assert.equal(statusDaNota({ nota: nota({ concluidaPelaEquipe: { em: '', por: '' } }), info: info(), empenho: certo, pagamento: pago }).aMao, null);

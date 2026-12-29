@@ -335,6 +335,8 @@ interface Central {
       aMais?: string;
       /** associação, caixa escolar: pediu direto, sem empenho nem licitação */
       avulso?: boolean;
+      /** venda por dispensa: a planilha diz, ou o processo (ou o pedido) dela é uma */
+      dispensa?: boolean;
     }
   >;
   pedidos: Map<
@@ -865,6 +867,7 @@ export default function LicitacoesAgil() {
       processos,
       cofreControle.dados,
       pedidoDaNota,
+      new Set([...(central?.notas || [])].filter(([, i]) => i.dispensa).map(([k]) => k)),
     ) as Conferencia;
   }, [cofreNotas.dados, notas, pedidos, processos, central, cofreEmpenhos.dados, cofreControle.dados]);
   const alertas = useMemo(() => cofreAlertas.dados?.alertas || [], [cofreAlertas.dados]);
@@ -905,8 +908,15 @@ export default function LicitacoesAgil() {
     [processos, pedidos],
   );
   const [filtroPagoNotas, setFiltroPagoNotas] = useState('');
+  const [notaParaAbrir, setNotaParaAbrir] = useState<number | null>(null);
   const verNotas = (filtro: string) => {
+    setNotaParaAbrir(null);
     setFiltroPagoNotas(filtro);
+    setAba('notas');
+  };
+  const verNota = (numero: number) => {
+    setFiltroPagoNotas('');
+    setNotaParaAbrir(numero);
     setAba('notas');
   };
   const disputas = useMemo(() => montarDisputas(alertas, processos) as Disputa[], [alertas, processos]);
@@ -1156,6 +1166,7 @@ export default function LicitacoesAgil() {
                         emails={cofreCobrancas.dados}
                         soltas={soltas}
                         verPedido={verPedido}
+                        verNota={verNota}
                         verNotas={verNotas}
                       />
                     )
@@ -1222,6 +1233,7 @@ export default function LicitacoesAgil() {
                   aberto={pedidoAberto}
                   abrir={setPedidoAberto}
                   verItens={verItens}
+                  verNota={verNota}
                   comprar={comprasPorPedido}
                   pesquisas={pesquisas}
                 />
@@ -1238,6 +1250,8 @@ export default function LicitacoesAgil() {
                   pago={filtroPagoNotas}
                   setPago={setFiltroPagoNotas}
                   verPedido={verPedido}
+                  abrirNota={notaParaAbrir}
+                  aberta={() => setNotaParaAbrir(null)}
                 />
               )}
               {aba === 'relatorios' && (
@@ -2098,10 +2112,19 @@ const EMPENHO_A_CORRIGIR = new Set(['cancelado', 'outro-campo', 'processo', 'out
 /** As que só se resolvem com o documento do órgão na mão */
 const EMPENHO_A_CONFERIR = new Set([...EMPENHO_A_CORRIGIR, 'sem-empenho', 'nao-achado']);
 /** O empenho da nota: o número que vale (clicar baixa o PDF) e, embaixo, de onde ele veio. Sem empenho no documento, o número da OF */
-function EmpenhoDaNota({ c, arquivo }: { c?: ConferenciaDaNota; /** o pedido com o PDF daquele número */ arquivo: (numero: string) => Pedido | undefined }) {
+function EmpenhoDaNota({
+  c,
+  dispensa,
+  arquivo,
+}: {
+  c?: ConferenciaDaNota;
+  dispensa: boolean;
+  /** o pedido com o PDF daquele número */
+  arquivo: (numero: string) => Pedido | undefined;
+}) {
+  const semEmpenho = c?.situacao === 'avulso' ? 'Pedido avulso' : c?.situacao === 'dispensa' || (!c && dispensa) ? 'Dispensa' : '';
+  if (semEmpenho) return <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">{semEmpenho}</span>;
   if (!c) return <span className="text-slate-400">—</span>;
-  if (c.situacao === 'avulso')
-    return <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">Pedido avulso</span>;
   // de outro órgão: em branco, até alguém conferir com o documento
   if (c.situacao === 'outro-orgao') return <span className="text-xs text-slate-500">a conferir</span>;
   return (
@@ -2223,40 +2246,47 @@ function AcertosDaNota({ n, c }: { n: Nota; c?: ConferenciaDaNota }) {
   );
 }
 
-/** Na nota aberta: quando foi paga (e em quantos dias) ou há quanto tempo espera, com a marca à mão */
+/** Na nota aberta: quando foi paga (e em quantos dias) ou há quanto tempo espera, e os botões de quem recebeu */
 function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; verPedido: (id: string) => void }) {
   const { daNota } = useSituacaoPagamento();
   const s = daNota(n.numero);
   if (!s && !pedido) return null;
   const elo = 'font-bold text-[#0369B3] underline cursor-pointer';
+  const botaoPagou =
+    'px-3.5 py-1.5 rounded-full border-2 border-[#0478CA] bg-white text-[15px] font-bold text-[#0369B3] hover:bg-[#0478CA] hover:text-white cursor-pointer';
   const levou = s?.id === 'pago' && s.pagoEm && n.emissao ? Math.round((Date.parse(s.pagoEm) - Date.parse(n.emissao.slice(0, 10))) / 864e5) : null;
   return (
-    <div className="py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px] text-slate-700">
-      {s && (
-        <span>
-          <strong className={s.id === 'pago' ? 'text-emerald-800' : s.falta ? 'text-red-700' : 'text-[#0F2053]'}>{s.texto}</strong>
-          {s.id === 'parte' && !!s.recebido && `: entraram ${moeda(s.recebido)}${s.pagoEm ? ` em ${dataBR(s.pagoEm)}` : ''},`}
-          {s.detalhe && ` ${s.detalhe}`}
-          {levou != null && levou >= 0 && `, ${levou === 0 ? 'no dia da nota' : `${levou} ${levou === 1 ? 'dia' : 'dias'} depois da nota`}`}
-          {s.falta > 0 && s.vencimento && ` · vencimento no Conta Azul: ${dataBR(s.vencimento)}`}
-          {s.depoisDoExtrato && ' · emitida depois do último extrato do Conta Azul'}
-        </span>
-      )}
+    <div className="py-2 text-[15px] text-slate-700">
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {s && (
+          <span>
+            <strong className={s.id === 'pago' ? 'text-emerald-800' : s.falta ? 'text-red-700' : 'text-[#0F2053]'}>{s.texto}</strong>
+            {s.id === 'parte' && !!s.recebido && `: entraram ${moeda(s.recebido)}${s.pagoEm ? ` em ${dataBR(s.pagoEm)}` : ''},`}
+            {s.detalhe && ` ${s.detalhe}`}
+            {levou != null && levou >= 0 && `, ${levou === 0 ? 'no dia da nota' : `${levou} ${levou === 1 ? 'dia' : 'dias'} depois da nota`}`}
+            {s.falta > 0 && s.vencimento && ` · vencimento no Conta Azul: ${dataBR(s.vencimento)}`}
+            {s.depoisDoExtrato && ' · emitida depois do último extrato do Conta Azul'}
+          </span>
+        )}
+        {s?.aMao && (
+          <button type="button" onClick={() => marcarNotaPaga(n, '')} className={elo}>
+            Desfazer a marca
+          </button>
+        )}
+        {pedido && (
+          <button type="button" onClick={() => verPedido(pedido)} className={elo}>
+            Ver o pedido
+          </button>
+        )}
+      </p>
       {s && s.falta > 0 && (
-        <button type="button" onClick={() => marcarNotaPaga(n, hojeBrasilia())} className={elo}>
-          Marcar como paga hoje
-        </button>
-      )}
-      {s && s.falta > 0 && <PagouParte n={n} s={s} />}
-      {s?.aMao && (
-        <button type="button" onClick={() => marcarNotaPaga(n, '')} className={elo}>
-          Desfazer a marca
-        </button>
-      )}
-      {pedido && (
-        <button type="button" onClick={() => verPedido(pedido)} className={elo}>
-          Ver o pedido
-        </button>
+        <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="O órgão pagou?">
+          <span className="font-semibold text-[#0F2053]">O órgão pagou?</span>
+          <button type="button" onClick={() => marcarNotaPaga(n, hojeBrasilia())} className={botaoPagou}>
+            Marcar como paga hoje
+          </button>
+          <PagouParte n={n} s={s} className={botaoPagou} />
+        </div>
       )}
     </div>
   );
@@ -2302,6 +2332,8 @@ function NotasEmitidas({
   pago,
   setPago,
   verPedido,
+  abrirNota,
+  aberta: jaAbriu,
 }: {
   /** as lidas e as que só o extrato do Conta Azul conhece */
   notas: Nota[];
@@ -2315,6 +2347,9 @@ function NotasEmitidas({
   pago: string;
   setPago: (v: string) => void;
   verPedido: (id: string) => void;
+  /** a nota em que clicaram no Painel ou no pedido: abre já nela */
+  abrirNota: number | null;
+  aberta: () => void;
 }) {
   const { temExtrato, daNota } = useSituacaoPagamento();
   const explicacao = useMemo(() => new Map(foraDoExtrato.map((x) => [x.nota.numero, x.porque])), [foraDoExtrato]);
@@ -2327,7 +2362,14 @@ function NotasEmitidas({
   const [busca, setBusca] = useState('');
   const [orgao, setOrgao] = useState('');
   const [ano, setAno] = useState('');
-  const [aberta, setAberta] = useState<number | null>(null);
+  const [aberta, setAberta] = useState<number | null>(abrirNota);
+  const pronta = listas.notas.estado === 'ok';
+  useEffect(() => {
+    if (!abrirNota || !pronta) return;
+    setAberta(abrirNota);
+    document.getElementById(`nota-${abrirNota}`)?.scrollIntoView({ block: 'center' });
+    jaAbriu();
+  }, [abrirNota, pronta, jaAbriu]);
   const [status, setStatus] = useState<'' | 'pendente' | 'concluida' | 'fora'>('');
   const [falta, setFalta] = useState('');
   const { ordem, ordenar } = useOrdem('emissao');
@@ -2545,8 +2587,9 @@ function NotasEmitidas({
       </div>
       {temExtrato && central && (
         <p className="mt-3 text-[15px] text-slate-700">
-          <strong className="text-[#0F2053]">Concluído</strong> é a nota paga, com situação, processo, empenho e referência. Se faltar algum, ela fica{' '}
-          <strong className="text-[#0F2053]">Pendente</strong>. Clique no status para ver o que falta, e no número do empenho para baixar o PDF.
+          <strong className="text-[#0F2053]">Concluído</strong> é a nota paga, com situação, processo, empenho e referência. Perda e dispensa também. Se faltar
+          algum, ela fica <strong className="text-[#0F2053]">Pendente</strong>. Clique no status para ver o que falta, em “marcar pagamento” quando entrar
+          dinheiro (tudo ou só uma parte), e no número do empenho para baixar o PDF.
         </p>
       )}
       <p className="mt-2 text-sm text-slate-600">
@@ -2585,7 +2628,11 @@ function NotasEmitidas({
                 Nº da nota
               </Cabecalho>
               {temExtrato && (
-                <th scope="col" className="px-2 py-3 font-semibold align-bottom" title="Concluído: paga, com situação, processo, empenho e referência">
+                <th
+                  scope="col"
+                  className="px-2 py-3 font-semibold align-bottom"
+                  title="Concluído: paga, com situação, processo, empenho e referência; ou perda, ou dispensa"
+                >
                   Status
                 </th>
               )}
@@ -2644,7 +2691,10 @@ function NotasEmitidas({
               const alternar = () => setAberta(abrir ? null : n.numero);
               return (
                 <Fragment key={`${n.serie}-${n.numero}`}>
-                  <tr className={`border-b border-slate-100 align-top ${abrir ? 'bg-[#0478CA]/5' : 'hover:bg-slate-50'} ${fora ? 'text-slate-500' : ''}`}>
+                  <tr
+                    id={`nota-${n.numero}`}
+                    className={`border-b border-slate-100 align-top ${abrir ? 'bg-[#0478CA]/5' : 'hover:bg-slate-50'} ${fora ? 'text-slate-500' : ''}`}
+                  >
                     <td className="px-2 py-3 whitespace-nowrap">
                       <button
                         type="button"
@@ -2677,7 +2727,7 @@ function NotasEmitidas({
                                 falta {st.faltam.map((f) => FALTAS.find(([id]) => id === f.id)?.[1]).join(', ')}
                               </span>
                             )}
-                            {st.aMao && <span className="block mt-0.5 text-xs text-slate-600">manualmente</span>}
+                            {(st.aMao || st.isenta) && <span className="block mt-0.5 text-xs text-slate-600">{st.isenta || 'manualmente'}</span>}
                           </>
                         ) : (
                           <span className="text-slate-400">—</span>
@@ -2700,6 +2750,16 @@ function NotasEmitidas({
                         ) : (
                           <>
                             <SeloPago s={daNota(n.numero)} abrir={alternar} />
+                            {!!daNota(n.numero)?.falta && (
+                              <button
+                                type="button"
+                                onClick={() => setAberta(n.numero)}
+                                title="Abrir a nota para dizer se foi paga inteira ou parcialmente"
+                                className="mt-0.5 block text-left text-xs font-bold text-[#0369B3] underline underline-offset-2 cursor-pointer"
+                              >
+                                marcar pagamento
+                              </button>
+                            )}
                             {explicacao.has(n.numero) && (
                               <span className={`block mt-0.5 text-xs max-w-[7.5rem] ${explicacao.get(n.numero) ? 'text-slate-600' : 'font-bold text-red-700'}`}>
                                 {explicacao.get(n.numero) || 'confira: pode ter ficado sem cobrar'}
@@ -2732,7 +2792,7 @@ function NotasEmitidas({
                       <ProcessoDaNota info={info} porChave={porChave} />
                     </td>
                     <td className="px-2 py-3 min-w-[9.25rem]">
-                      <EmpenhoDaNota c={conferencia?.get(n.numero)} arquivo={arquivoDe(n)} />
+                      <EmpenhoDaNota c={conferencia?.get(n.numero)} dispensa={!!info?.dispensa} arquivo={arquivoDe(n)} />
                     </td>
                     <td className="px-2 py-3 text-slate-600 min-w-[8rem]">
                       {ref.texto || <span className="text-slate-400">—</span>}
@@ -5005,6 +5065,7 @@ function Pedidos({
   aberto,
   abrir,
   verItens,
+  verNota,
   comprar,
   pesquisas,
 }: {
@@ -5019,6 +5080,7 @@ function Pedidos({
   aberto: string;
   abrir: (id: string) => void;
   verItens: (chave: string) => void;
+  verNota: (numero: number) => void;
   comprar: ComprasPorPedido;
   pesquisas: PesquisasDaAgil;
 }) {
@@ -5026,8 +5088,10 @@ function Pedidos({
   const [orgao, setOrgao] = useState('');
   const [ano, setAno] = useState('');
   const [pago, setPago] = useState('');
-  const { temExtrato, doPedido } = useSituacaoPagamento();
+  const { temExtrato, daNota, doPedido } = useSituacaoPagamento();
   const pagamentoDe = useCallback((pd: Pedido) => doPedido(central?.pedidos.get(pd.id)?.notas), [doPedido, central]);
+  // clicar no pagamento abre a nota do pedido: a que ainda se espera receber, se houver mais de uma
+  const notaDe = (numeros: number[]) => numeros.find((k) => !!daNota(k)?.falta) ?? numeros[0];
   const { ordem, ordenar } = useOrdem('data');
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
   const porId = useMemo(() => new Map(pedidos.map((pd) => [pd.id, pd])), [pedidos]);
@@ -5311,7 +5375,20 @@ function Pedidos({
                               : undefined
                           }
                         >
-                          nota {s.notas.join(', ')}
+                          nota{' '}
+                          {s.notas.map((k, i) => (
+                            <Fragment key={k}>
+                              {i > 0 && ', '}
+                              <button
+                                type="button"
+                                onClick={() => verNota(k)}
+                                title="Abrir a nota"
+                                className="font-semibold text-[#0369B3] underline cursor-pointer"
+                              >
+                                {k}
+                              </button>
+                            </Fragment>
+                          ))}
                           {s.pelaSoma ? (s.pelosItens ? ' (pelo valor e itens)' : ' (pelo valor)') : ''}
                         </span>
                       ) : null}
@@ -5321,7 +5398,11 @@ function Pedidos({
                     </td>
                     {temExtrato && (
                       <td className="p-3">
-                        <SeloPago s={pagamentoDe(pd)} vazio={s?.notas.length ? '—' : 'sem nota'} />
+                        <SeloPago
+                          s={pagamentoDe(pd)}
+                          vazio={s?.notas.length ? '—' : 'sem nota'}
+                          abrir={s?.notas.length ? () => verNota(notaDe(s.notas)) : undefined}
+                        />
                       </td>
                     )}
                   </tr>

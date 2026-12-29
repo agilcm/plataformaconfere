@@ -1,6 +1,7 @@
 // O status de cada nota na aba Notas da Licitações Ágil: "Concluído" quando ela foi paga e tem situação, processo, empenho e
 // referência; "Pendente" quando falta algum desses, dizendo qual. Cancelada, anulada e duplicada não contam. O que não tem como
-// ter (a compra avulsa não tem licitação nem empenho) não é pendência. Puro, para a tela e os testes.
+// ter (a compra avulsa não tem licitação nem empenho) não é pendência. Perda e dispensa também contam como concluídas: uma não
+// vai ser paga, a outra não tem empenho. Puro, para a tela e os testes.
 import { comoOF, nomeDoPedido } from './nomePedido.js';
 
 /** Situações da nota que não contam em nada (a planilha de controle diz) */
@@ -46,13 +47,7 @@ const referenciaDoPedido = (pd) =>
 
 const moeda = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const porqueDoPagamento = (s) =>
-  s?.id === 'parte'
-    ? `falta receber ${moeda(s.falta)}`
-    : s?.id === 'perda'
-      ? 'está como perda no Conta Azul'
-      : s?.id === 'sem'
-        ? 'não está no extrato do Conta Azul'
-        : 'o órgão ainda não pagou';
+  s?.id === 'parte' ? `falta receber ${moeda(s.falta)}` : s?.id === 'sem' ? 'não está no extrato do Conta Azul' : 'o órgão ainda não pagou';
 function porqueDoEmpenho(n, c) {
   const i = c?.itens?.find((x) => !x.certo) || c?.itens?.[0];
   if (!c) return n.doExtrato ? 'a central ainda não leu esta nota' : 'não está na nota';
@@ -68,24 +63,30 @@ function porqueDoEmpenho(n, c) {
  * @param {{ nota: any, info?: any, empenho?: any, pagamento?: any, pedido?: any }} d
  *   info: o que a central sabe da nota (montarCentral); empenho: a conferência dele (conferirEmpenhos); pagamento: situacaoDaNota;
  *   pedido: o que está ligado à nota
- * @returns {{ id: 'concluida' | 'pendente', faltam: { id: string, texto: string }[], aReceber: boolean, aMao: { em: string, por: string } | null } | null}
+ * @returns {{ id: 'concluida' | 'pendente', faltam: { id: string, texto: string }[], aReceber: boolean, aMao: { em: string, por: string } | null, isenta?: 'perda' | 'dispensa' } | null}
  *   null: a nota não conta (cancelada, anulada, duplicada); aReceber: o órgão ainda deve; aMao: a equipe deu por concluída mesmo
- *   faltando algo
+ *   faltando algo; isenta: concluída porque é perda ou dispensa
  */
 export function statusDaNota({ nota, info, empenho, pagamento, pedido }) {
-  if (!info || nota.cancelado || NOTA_FORA.has(info.estado || '')) return null;
+  if (!info || nota.cancelado) return null;
+  const aReceber = pagamento?.falta > 0;
+  const perda = info.estado === 'perda' || (pagamento?.id === 'perda' && !NOTA_FORA.has(info.estado || ''));
+  if (!perda && NOTA_FORA.has(info.estado || '')) return null;
+  // a dispensa que o órgão ainda deve só espera o pagamento
+  const isenta = perda ? 'perda' : info.dispensa && !aReceber ? 'dispensa' : '';
+  if (isenta) return { id: 'concluida', faltam: [], aReceber: false, aMao: null, isenta };
   const faltam = [];
   const falta = (id, texto) => faltam.push({ id, texto });
   if (pagamento?.id !== 'pago') falta('pagamento', porqueDoPagamento(pagamento));
   if (!info.estadoTexto) falta('situacao', 'não sei se foi autorizada');
   // associação, caixa escolar: pediu direto, sem licitação nem empenho
-  if (!info.avulso && empenho?.situacao !== 'avulso') {
+  if (!info.avulso && empenho?.situacao !== 'avulso' && !info.dispensa) {
     if (info.repetidaDe) falta('processo', `igual à nota ${info.repetidaDe}: veja se foi cancelada`);
-    else if (!info.processos?.length && info.estado !== 'dispensa') falta('processo', 'não achei na pasta de licitações');
+    else if (!info.processos?.length) falta('processo', 'não achei na pasta de licitações');
     if (!EMPENHO_RESOLVIDO.has(empenho?.situacao)) falta('empenho', porqueDoEmpenho(nota, empenho));
     if (!referenciaDaNota(nota, pedido).tem)
       falta('referencia', nota.doExtrato ? 'a central ainda não leu esta nota' : 'a nota não diz, e não achei o pedido dela');
   }
   const aMao = nota.concluidaPelaEquipe || null;
-  return { id: faltam.length && !aMao ? 'pendente' : 'concluida', faltam, aReceber: pagamento?.falta > 0, aMao: faltam.length ? aMao : null };
+  return { id: faltam.length && !aMao ? 'pendente' : 'concluida', faltam, aReceber, aMao: faltam.length ? aMao : null };
 }

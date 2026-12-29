@@ -340,7 +340,16 @@ export function CobrancasDaNota({ n }: { n: { numero: number; orgao: string; mun
 }
 
 /** Na nota em aberto: o órgão pagou só uma parte. Quanto entrou vai cifrado para a planilha da equipe */
-export function PagouParte({ n, s }: { n: { numero: number; orgao: string; municipio?: string; total: number }; s: SituacaoPagamento }) {
+export function PagouParte({
+  n,
+  s,
+  className = elo,
+}: {
+  n: { numero: number; orgao: string; municipio?: string; total: number };
+  s: SituacaoPagamento;
+  /** a aparência do botão */
+  className?: string;
+}) {
   const [aberto, setAberto] = useState(false);
   const [valor, setValor] = useState('');
   const [dia, setDia] = useState(hojeBrasilia());
@@ -349,7 +358,7 @@ export function PagouParte({ n, s }: { n: { numero: number; orgao: string; munic
   const total = s.id === 'parte' ? s.falta + (s.recebido || 0) : s.falta || n.total;
   if (!aberto)
     return (
-      <button type="button" onClick={() => setAberto(true)} className={elo}>
+      <button type="button" onClick={() => setAberto(true)} className={className}>
         {s.id === 'parte' ? 'Mudar quanto entrou' : 'Pago parcialmente'}
       </button>
     );
@@ -596,6 +605,7 @@ function Grupo({
   cobradas,
   marcado,
   verPedido,
+  verNota,
   pagar,
 }: {
   g: GrupoACobrar;
@@ -603,6 +613,7 @@ function Grupo({
   /** a equipe marcou no site que cobrou este órgão */
   marcado: boolean;
   verPedido: (id: string) => void;
+  verNota: (numero: number) => void;
   pagar: (l: LinhaAReceber) => void;
 }) {
   const [aberto, setAberto] = useState(false);
@@ -668,7 +679,7 @@ function Grupo({
       {aberto && (
         <ul className="mt-2 ml-4 divide-y divide-slate-100 border-t border-slate-100">
           {g.notas.map((l) => (
-            <LinhaDaNota key={l.numero} l={l} verPedido={verPedido} pagar={pagar} />
+            <LinhaDaNota key={l.numero} l={l} verPedido={verPedido} verNota={verNota} pagar={pagar} />
           ))}
         </ul>
       )}
@@ -679,20 +690,26 @@ function Grupo({
 function LinhaDaNota({
   l,
   verPedido,
+  verNota,
   pagar,
   comOrgao,
 }: {
   l: LinhaAReceber;
   verPedido: (id: string) => void;
+  verNota: (numero: number) => void;
   pagar: (l: LinhaAReceber) => void;
   comOrgao?: boolean;
 }) {
-  const cobranca = useSituacaoPagamento().cobrancasDe(l.numero)[0];
+  const { cobrancasDe, daNota } = useSituacaoPagamento();
+  const cobranca = cobrancasDe(l.numero)[0];
+  const s = daNota(l.numero);
   const aNota = { numero: l.numero, orgao: l.orgao, municipio: l.nota.municipio };
   return (
     <li className="py-2 flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-[15px]">
       <span className="min-w-[14rem] flex-1">
-        <strong className="text-[#0F2053]">Nota {l.numero}</strong>
+        <button type="button" onClick={() => verNota(l.numero)} title="Abrir a nota" className={elo}>
+          Nota {l.numero}
+        </button>
         {l.pedido && (
           <>
             {' · '}
@@ -703,7 +720,16 @@ function LinhaDaNota({
         )}
         {comOrgao && ` · ${l.orgao}`}
         <span className="block text-sm text-slate-600">
-          emitida em {dataBR(l.emissao)}, há {plural(l.dias, 'dia', 'dias')}
+          emitida em {dataBR(l.emissao)}, {l.dias ? `há ${plural(l.dias, 'dia', 'dias')}` : 'hoje'}
+          {s?.id === 'parte' && !!s.recebido && (
+            <>
+              {' · '}
+              <strong className="text-amber-900">
+                pago parcialmente: entraram {moeda(s.recebido)}
+                {s.pagoEm ? ` em ${dataBR(s.pagoEm)}` : ''}
+              </strong>
+            </>
+          )}
           {cobranca && (
             <>
               {' · '}
@@ -727,7 +753,7 @@ function LinhaDaNota({
           </span>
         )}
       </span>
-      <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="tabular-nums font-bold text-[#0F2053]">{moeda(l.valor)}</span>
         {cobranca?.dia !== hojeBrasilia() && (
           <button type="button" onClick={() => marcarNotaCobrada(aNota)} className={`text-sm whitespace-nowrap ${elo}`}>
@@ -737,7 +763,14 @@ function LinhaDaNota({
         <button type="button" onClick={() => pagar(l)} className={`text-sm whitespace-nowrap ${elo}`}>
           Marcar como paga
         </button>
-      </span>
+        {s && s.falta > 0 && (
+          <PagouParte
+            n={{ numero: l.numero, orgao: l.orgao, municipio: l.nota.municipio, total: l.nota.total }}
+            s={s}
+            className={`text-sm whitespace-nowrap ${elo}`}
+          />
+        )}
+      </div>
     </li>
   );
 }
@@ -775,6 +808,7 @@ export function AReceber({
   emails,
   soltas,
   verPedido,
+  verNota,
   verNotas,
 }: {
   r: AReceberDados;
@@ -789,6 +823,7 @@ export function AReceber({
   emails: CobrancasDados | null;
   soltas: CobrancaSolta[];
   verPedido: (id: string) => void;
+  verNota: (numero: number) => void;
   verNotas: (filtro: string) => void;
 }) {
   const [paga, setPaga] = useState<LinhaAReceber | null>(null);
@@ -811,7 +846,7 @@ export function AReceber({
           </h2>
           <p className="mt-1 text-[15px] text-slate-600">
             {pagamentos.em
-              ? `Pelo extrato do Conta Azul de ${dataBR(pagamentos.em)}. Entrou um pagamento? Marque a nota como paga ou traga o extrato novo (o recebido e o em aberto juntos).`
+              ? `Pelo extrato do Conta Azul de ${dataBR(pagamentos.em)}. Entrou um pagamento? Marque a nota como paga, ou como “Pago parcialmente” se veio só uma parte, ou traga o extrato novo (o recebido e o em aberto juntos).`
               : 'Exporte o extrato financeiro do Conta Azul em Excel e traga para cá: a central mostra o que foi pago e quem cobrar.'}
           </p>
         </div>
@@ -847,7 +882,7 @@ export function AReceber({
           )}
           <ul className="divide-y divide-slate-100">
             {r.cobrar.map((g) => (
-              <Grupo key={g.cnpj} g={g} cobradas={cobradas} marcado={marcas.has(g.cnpj)} verPedido={verPedido} pagar={pagar} />
+              <Grupo key={g.cnpj} g={g} cobradas={cobradas} marcado={marcas.has(g.cnpj)} verPedido={verPedido} verNota={verNota} pagar={pagar} />
             ))}
           </ul>
         </>
@@ -879,7 +914,7 @@ export function AReceber({
           texto="O órgão reclamou da entrega depois da nota: resolva com ele primeiro."
         >
           {r.entrega.map((l) => (
-            <LinhaDaNota key={l.numero} l={l} verPedido={verPedido} pagar={pagar} comOrgao />
+            <LinhaDaNota key={l.numero} l={l} verPedido={verPedido} verNota={verNota} pagar={pagar} comOrgao />
           ))}
         </Dobra>
       )}
@@ -890,7 +925,7 @@ export function AReceber({
           texto="O pedido foi cancelado ou já está em outra nota: talvez nem seja para receber."
         >
           {r.conferir.map((l) => (
-            <LinhaDaNota key={l.numero} l={l} verPedido={verPedido} pagar={pagar} comOrgao />
+            <LinhaDaNota key={l.numero} l={l} verPedido={verPedido} verNota={verNota} pagar={pagar} comOrgao />
           ))}
         </Dobra>
       )}

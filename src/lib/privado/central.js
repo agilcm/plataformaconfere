@@ -1152,6 +1152,16 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     });
   }
 
+  // venda por dispensa: a planilha diz, ou o processo (ou o pedido) da nota é uma
+  const ehDispensa = (modalidade) => /DISPENSA/.test(sem(modalidade || ''));
+  for (const i of notasOut.values())
+    if (
+      i.estado === 'dispensa' ||
+      (i.processos.length > 0 && i.processos.every((k) => ehDispensa(porChave.get(k)?.p.modalidade))) ||
+      ehDispensa(pedidoPorId.get(i.pedido)?.modalidade)
+    )
+      i.dispensa = true;
+
   // PEDIDO = o que os pedidos pediram + o que as notas entregaram sem um pedido lido (ou fora do pedido lido)
   for (const x of itens.values()) {
     x.pedido = arred(somar(x.ligacoes, (l) => (l.tipo === 'pedido' ? l.quantidade : l.coberta ? 0 : l.quantidade)));
@@ -1230,6 +1240,7 @@ export const SITUACOES_EMPENHO = [
   // o documento do órgão não traz o empenho: vale o número dele (OF, OC, solicitação)
   ['so-ordem', 'Documento sem empenho: vale o nº da OF'],
   ['avulso', 'Pedido avulso, sem empenho'],
+  ['dispensa', 'Dispensa, sem empenho'],
   ['a-mao', 'Empenho escrito pela equipe'],
   // a nota trocou o número, e o e-mail prova qual é o empenho certo
   ['confere-certo', 'Confere com o e-mail, com o empenho certo'],
@@ -1270,11 +1281,12 @@ function umDigito(a, b) {
  * @param {any} [controle]    planilha de controle (nota cancelada não entra; carta de correção avisa)
  * @param {Map<number, any>} [pedidoDaNota]  nota → o pedido que a central ligou a ela (montarCentral): quando a nota cita outro
  *   número ou nenhum, o empenho certo é o dele
+ * @param {Set<number>} [dispensas]  notas de venda por dispensa: sem empenho na nota, não há o que procurar
  * @returns {Map<number, { situacao: string, itens: { citado: string, situacao: string, sugestao: string, certo?: string, erro?: string, cancelado?: boolean, documento?: string, nomeDocumento?: string }[], carta: boolean }>}
  *   certo: o empenho que a nota devia citar; erro: o que é o número que ela cita ("nº da OC", "ano trocado"...); documento: o pedido
  *   de onde veio o empenho (pelo-pedido) ou o número que vale quando ele não traz empenho (so-ordem)
  */
-export function conferirEmpenhos(notas, documentos = [], processos = [], controle = null, pedidoDaNota = null) {
+export function conferirEmpenhos(notas, documentos = [], processos = [], controle = null, pedidoDaNota = null, dispensas = null) {
   const ctrl = indiceDoControle(controle);
   const docs = (documentos || []).map((d) => ({
     ...d,
@@ -1335,8 +1347,13 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
       out.set(n.numero, { situacao: 'a-mao', itens: [{ citado: citados.join(', '), situacao: 'a-mao', sugestao: '', certo: n.empenhoEscrito }], carta });
       continue;
     }
+    const semEmpenhoMesmo = !citados.length && !n.ref?.ordem?.length && !pedido;
     if (!citados.length && !pedido && ehAvulso(n.orgao)) {
       out.set(n.numero, { situacao: 'avulso', itens: [], carta });
+      continue;
+    }
+    if (semEmpenhoMesmo && dispensas?.has(n.numero)) {
+      out.set(n.numero, { situacao: 'dispensa', itens: [], carta });
       continue;
     }
     if (!citados.length) {
