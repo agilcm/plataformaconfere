@@ -512,13 +512,14 @@ export function AReceber({
   r: AReceberDados;
   pagamentos: Pagamentos;
   base: PagamentosDados | null;
-  /** notas que valem e não estão no extrato */
-  semLancamento: NotaMinima[];
+  /** notas que valem e não estão no extrato; porque vazio: a central não achou explicação */
+  semLancamento: { nota: NotaMinima; porque: string }[];
   cobrancas: PagamentosDaEquipe['cobrancas'];
   verPedido: (id: string) => void;
   verNotas: (filtro: string) => void;
 }) {
   const [paga, setPaga] = useState<LinhaAReceber | null>(null);
+  const semExplicacao = semLancamento.filter((x) => !x.porque);
   const pagar = (l: LinhaAReceber) => {
     marcarNotaPaga({ numero: l.numero, orgao: l.orgao, municipio: l.nota.municipio }, hojeBrasilia());
     setPaga(l);
@@ -615,12 +616,15 @@ export function AReceber({
           ))}
         </p>
       )}
-      {semLancamento.length > 0 && (
-        <p className="mt-3 text-[15px] text-slate-700">
-          {plural(semLancamento.length, 'nota emitida não aparece', 'notas emitidas não aparecem')} no extrato ({moeda(soma(semLancamento, (n) => n.total))}):
-          foram canceladas ou faltou lançar no Conta Azul.{' '}
+      {semExplicacao.length > 0 && (
+        <p className="mt-3 p-3 rounded-xl bg-red-50 border border-red-200 text-[15px] text-slate-800">
+          <strong className="text-red-800">
+            {plural(semExplicacao.length, 'nota não está', 'notas não estão')} no extrato, nem{' '}
+            {semExplicacao.length === 1 ? 'paga nem em aberto' : 'pagas nem em aberto'} ({moeda(soma(semExplicacao, (x) => x.nota.total))})
+          </strong>
+          : {lista(semExplicacao.map((x) => x.nota.numero))}. Pode ter faltado lançar no Conta Azul, e cobrar.{' '}
           <button type="button" onClick={() => verNotas('sem')} className={elo}>
-            Ver quais
+            Conferir
           </button>
         </p>
       )}

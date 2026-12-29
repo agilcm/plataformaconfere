@@ -224,7 +224,7 @@ test('a receber: para cobrar, resolver a entrega antes, conferir, e a venda sem 
   assert.match(r.conferir[0].porque, /cancelou este pedido/);
   assert.match(r.conferir[1].porque, /nota 43/);
   assert.deepEqual(r.semNota.map((v) => [v.venda, v.pedido?.id]), [[7, 'p4']], 'a venda sem nota é o pedido de mesmo valor que está sem nota');
-  assert.deepEqual(semLancamento(notas, central, pg).map((n) => n.numero), [46]);
+  assert.deepEqual(semLancamento(notas, central, pg, pedidos).map((x) => [x.nota.numero, x.porque]), [[46, '']]);
 
   const t = textoDaCobranca(r.cobrar[0], (pd) => `OC ${pd.documento.numero}`);
   assert.match(t, /Consta em aberto em nosso controle a nota fiscal abaixo, emitida para a Prefeitura Municipal de Vila Inventada:/);
@@ -284,4 +284,30 @@ test('o que a equipe marca: nota paga, cobrança e extrato ficam fora dos editai
   assert.deepEqual([...p.notas], [[51, { pago: '2026-12-28', em: '2026-12-29T10:00:00Z', por: 'Allan' }]]);
   assert.deepEqual(p.cobrancas.get('11222333000181').notas, [40, 51]);
   assert.deepEqual(p.extrato, { em: '2026-12-29T09:00:00Z', cofre: 'abc' });
+});
+
+test('nota fora do extrato: refeita em outra, pedido já faturado, pedido cancelado ou, sem explicação, para conferir', () => {
+  const itens = [item('APARADOR DE SOCO', 10, 100), item('BONECO DE TREINO', 1, 700)];
+  const notas = [
+    nota(70, '2026-09-14', itens),
+    nota(71, '2026-09-15', [{ ...itens[0], total: 1000.4 }, itens[1]]), // a 70 refeita, com centavos de diferença
+    nota(72, '2026-09-14', [item('DESINFETANTE', 10, 170.04)]), // o mesmo valor, outros itens: não é a 70
+    nota(73, '2026-10-01', [item('FLIP CHART', 1, 1099)]),
+    nota(74, '2026-10-02', [item('TONER', 1, 34)]),
+    nota(75, '2026-10-03', [item('CARTUCHO', 5, 50)]),
+  ];
+  const pg = montarPagamentos([em(HOJE, linha('NF 71', 'Conciliado', 1700.4), linha('NF 72', 'Conciliado', 1700.4))]);
+  const central = {
+    notas: new Map(notas.map((n) => [n.numero, { estado: 'valida', pedido: n.numero === 75 ? 'cancelado' : '' }])),
+    pedidos: new Map([['p', { notas: [71, 72], aMais: [74] }]]),
+  };
+  assert.deepEqual(
+    semLancamento(notas, central, pg, [{ id: 'cancelado', cancelado: true }]).map((x) => [x.nota.numero, x.porque]),
+    [
+      [70, 'refeita na nota 71'],
+      [73, ''],
+      [74, 'o pedido já está todo nas notas 71 e 72'],
+      [75, 'o órgão cancelou o pedido'],
+    ],
+  );
 });

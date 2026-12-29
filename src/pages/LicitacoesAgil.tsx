@@ -821,7 +821,10 @@ export default function LicitacoesAgil() {
     () => aReceber({ notas, pedidos, processos, central, pagamentos, recados } as never) as unknown as AReceberDados,
     [notas, pedidos, processos, central, pagamentos, recados],
   );
-  const foraDoExtrato = useMemo(() => semLancamento(notas, central, pagamentos as never) as Nota[], [notas, central, pagamentos]);
+  const foraDoExtrato = useMemo(
+    () => semLancamento(notas, central, pagamentos as never, pedidos) as { nota: Nota; porque: string }[],
+    [notas, central, pagamentos, pedidos],
+  );
   const recebidos = useMemo(() => pagamentosPorProcesso(notas, central, pagamentos as never) as Recebidos, [notas, central, pagamentos]);
   const notaVale = useCallback((n: { numero: number }) => !NOTA_FORA.has(central?.notas.get(n.numero)?.estado || ''), [central]);
   const nomesDosOrgaos = useMemo(
@@ -1117,6 +1120,7 @@ export default function LicitacoesAgil() {
                   central={central}
                   processos={processos}
                   conferencia={conferencia}
+                  foraDoExtrato={foraDoExtrato}
                   pago={filtroPagoNotas}
                   setPago={setFiltroPagoNotas}
                   verPedido={verPedido}
@@ -2071,6 +2075,7 @@ function NotasEmitidas({
   central,
   processos,
   conferencia,
+  foraDoExtrato,
   pago,
   setPago,
   verPedido,
@@ -2081,11 +2086,14 @@ function NotasEmitidas({
   central: Central | null;
   processos: Processo[];
   conferencia: Conferencia | null;
+  /** as que valem e não estão no extrato, com a explicação que a central achou */
+  foraDoExtrato: { nota: Nota; porque: string }[];
   pago: string;
   setPago: (v: string) => void;
   verPedido: (id: string) => void;
 }) {
   const { temExtrato, daNota } = useSituacaoPagamento();
+  const explicacao = useMemo(() => new Map(foraDoExtrato.map((x) => [x.nota.numero, x.porque])), [foraDoExtrato]);
   const { dados, estado } = listas.notas;
   const controle = listas.controle.dados;
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
@@ -2323,7 +2331,7 @@ function NotasEmitidas({
                     </td>
                     <td className="p-3 tabular-nums whitespace-nowrap">{dataBR(n.emissao || '')}</td>
                     <td className="p-3 tabular-nums whitespace-nowrap">{n.cnpj}</td>
-                    <td className="p-3 min-w-[14rem]">
+                    <td className="px-2 py-3 min-w-[11rem]">
                       {n.orgao}
                       <span className="block text-xs text-slate-500">{n.municipio}</span>
                     </td>
@@ -2332,7 +2340,18 @@ function NotasEmitidas({
                     </td>
                     {temExtrato && (
                       <td className="p-3">
-                        {fora && daNota(n.numero)?.id === 'sem' ? <span className="text-slate-400">—</span> : <SeloPago s={daNota(n.numero)} />}
+                        {fora && daNota(n.numero)?.id === 'sem' ? (
+                          <span className="text-slate-400">—</span>
+                        ) : (
+                          <>
+                            <SeloPago s={daNota(n.numero)} />
+                            {explicacao.has(n.numero) && (
+                              <span className={`block mt-0.5 text-xs max-w-[11rem] ${explicacao.get(n.numero) ? 'text-slate-600' : 'font-bold text-red-700'}`}>
+                                {explicacao.get(n.numero) || 'confira: pode ter ficado sem cobrar'}
+                              </span>
+                            )}
+                          </>
+                        )}
                       </td>
                     )}
                     <td className="p-3 whitespace-nowrap">
@@ -2354,13 +2373,13 @@ function NotasEmitidas({
                         <span className="text-slate-400">—</span>
                       )}
                     </td>
-                    <td className="p-3 min-w-[9rem]">
+                    <td className="px-2 py-3 min-w-[7rem]">
                       <ProcessoDaNota info={info} porChave={porChave} />
                     </td>
-                    <td className="p-3 min-w-[13rem]">
+                    <td className="px-2 py-3 min-w-[10rem]">
                       <EmpenhoDaNota c={conferencia?.get(n.numero)} />
                     </td>
-                    <td className="p-3 text-slate-600 min-w-[16rem]">
+                    <td className="px-2 py-3 text-slate-600 min-w-[9rem]">
                       {referencia(n, conferencia?.get(n.numero)) || <span className="text-slate-400">—</span>}
                     </td>
                   </tr>
