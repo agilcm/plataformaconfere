@@ -34,10 +34,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # os PDFs dos pedidos (scripts/arquivos-pedidos.mjs) pesam, e este robô, que roda toda hora, não usa
+          # os lotes selados levam os PDFs dos pedidos e das notas (scripts/arquivos-pedidos.mjs), e este robô, que roda toda hora, não usa
           sparse-checkout: |
             /*
-            !/dados/privado/pedidos--*
+            !/dados/privado/*--*.equipe
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v5
         with:

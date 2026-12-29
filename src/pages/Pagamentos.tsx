@@ -27,6 +27,7 @@ import {
 import { comOQueAEquipeDisse } from '../lib/privado/pagamentosDaEquipe.js';
 import { dataBR } from '../lib/privado/relatorios.js';
 import { baixarXlsx } from '../lib/xlsx.js';
+import { ArquivoDaNota } from './ArquivoDoPedido.tsx';
 
 interface Pagamento {
   numero: number;
@@ -69,6 +70,8 @@ interface NotaMinima {
   cnpj: string;
   municipio: string;
   total: number;
+  /** a DANFE, publicada cifrada (ArquivoDoPedido.tsx) */
+  pdf?: string;
 }
 interface PedidoMinimo {
   id: string;
@@ -246,6 +249,7 @@ export function useSituacaoPagamento() {
       daNota: (numero: number) => comCobranca(situacaoDaNota(c.notas.get(numero), c.pagamentos as never, c.hoje) as SituacaoPagamento | null, [numero]),
       doPedido: (numeros: number[] = []) => comCobranca(situacaoDoPedido(numeros, c.notas, c.pagamentos as never, c.hoje) as SituacaoPagamento | null, numeros),
       cobrancasDe: (numero: number) => c.cobradas.get(numero) || [],
+      nota: (numero: number) => c.notas.get(numero) || null,
     };
   }, [c]);
 }
@@ -709,7 +713,8 @@ function LinhaDaNota({
       <span className="min-w-[14rem] flex-1">
         <button type="button" onClick={() => verNota(l.numero)} title="Abrir a nota" className={elo}>
           Nota {l.numero}
-        </button>
+        </button>{' '}
+        <ArquivoDaNota n={l.nota} className="align-middle" />
         {l.pedido && (
           <>
             {' · '}

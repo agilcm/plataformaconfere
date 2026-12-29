@@ -1,7 +1,7 @@
 // Concluído ou pendente: a nota paga, com situação, processo, empenho e referência
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nomeDoArquivo } from '../src/lib/privado/nomePedido.js';
+import { nomeDaDanfe, nomeDoArquivo } from '../src/lib/privado/nomePedido.js';
 import { referenciaDaNota, statusDaNota } from '../src/lib/privado/statusNota.js';
 
 const ref = (o = {}) => ({ processo: [], empenho: [], ordem: [], solicitacao: [], pregao: [], parcial: false, ...o });
@@ -68,4 +68,5 @@ test('referência: a escrita na nota ou, se ela não diz, a do pedido ligado', (
   // o empenho já tem a coluna dele
   assert.equal(referenciaDaNota(nota({ ref: ref() }), { documento: { tipo: 'Empenho', numero: '101/2026' }, processo: '', modalidade: '' }).tem, false);
   assert.equal(nomeDoArquivo({ ...pedido, documento: { tipo: 'AF', numero: '101/2026', parte: 2 } }), 'AF 101-2026 (2ª) - Prefeitura Municipal de Vila Inventada.pdf');
+  assert.equal(nomeDaDanfe({ numero: 40, orgao: 'MUNICIPIO DE VILA/INVENTADA' }), 'Nota 40 - MUNICIPIO DE VILA-INVENTADA.pdf');
 });

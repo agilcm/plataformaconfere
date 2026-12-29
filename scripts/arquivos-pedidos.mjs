@@ -1,12 +1,12 @@
-// Os PDFs dos pedidos (empenho, AF, OF...) vão selados com os lotes de pedidos, para baixar com um clique no número do
-// empenho. Quase todo o peso deles é repetido: o brasão e as fontes que o sistema de cada prefeitura põe em todo documento.
+// Os PDFs dos pedidos (empenho, AF, OF...) e das notas (DANFE) vão selados com os lotes deles, para baixar com um clique no
+// número. Quase todo o peso é repetido: o brasão e as fontes que o sistema de cada prefeitura põe em todo documento.
 // Por isso o PDF vai em pedaços, cortado nos objetos grandes, e cada pedaço entra uma vez só. Na publicação
 // (scripts/equipe.mjs publicar) os pedaços voltam a ser o arquivo inteiro, conferido pelo SHA-256 e cifrado com a chave das
-// listas (public/prospeccao/arquivos/<id>.bin); o pedido leva o id em "pdf".
+// listas (public/prospeccao/arquivos/<id>.bin); o pedido ou a nota leva o id em "pdf".
 //
-// No lote: "arquivos": [{ id, pedidos: [ids], pedacos: [marcas, na ordem] }] e "pedacos": { marca: base64 }.
+// No lote: "arquivos": [{ id, pedidos: [ids] ou notas: [números], pedacos: [marcas, na ordem] }] e "pedacos": { marca: base64 }.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 /** Objeto menor que isto fica junto com o resto do arquivo */
@@ -43,17 +43,21 @@ export function cortarPdf(bytes) {
 }
 
 /**
- * @param {{ bytes: Buffer, pedidos: string[] }[]} lista
- * @returns {{ arquivos: { id: string, pedidos: string[], pedacos: string[] }[], pedacos: Record<string, string> }}
+ * @param {{ bytes: Buffer, pedidos?: string[], notas?: number[] }[]} lista
+ * @returns {{ arquivos: { id: string, pedidos?: string[], notas?: number[], pedacos: string[] }[], pedacos: Record<string, string> }}
  */
 export function empacotar(lista) {
   const arquivos = new Map();
   const pedacos = {};
-  for (const { bytes, pedidos } of lista) {
+  for (const { bytes, pedidos, notas } of lista) {
     const id = idDoArquivo(bytes);
     const antes = arquivos.get(id);
+    const de = {
+      ...(pedidos || antes?.pedidos ? { pedidos: [...new Set([...(antes?.pedidos || []), ...(pedidos || [])])] } : {}),
+      ...(notas || antes?.notas ? { notas: [...new Set([...(antes?.notas || []), ...(notas || [])])] } : {}),
+    };
     if (antes) {
-      antes.pedidos = [...new Set([...antes.pedidos, ...pedidos])];
+      Object.assign(antes, de);
       continue;
     }
     const marcas = cortarPdf(bytes).map((p) => {
@@ -61,7 +65,7 @@ export function empacotar(lista) {
       pedacos[k] ??= p.toString('base64');
       return k;
     });
-    arquivos.set(id, { id, pedidos: [...pedidos], pedacos: marcas });
+    arquivos.set(id, { id, ...de, pedacos: marcas });
   }
   return { arquivos: [...arquivos.values()], pedacos };
 }
@@ -114,20 +118,51 @@ export function arquivosDaPasta(pasta, pedidos, maximo = MAIOR_LOTE) {
 }
 
 /**
+ * As DANFEs de uma pasta: o arquivo com a chave de acesso no nome (o "NFe<chave>.pdf" do Conta Azul) ou com o número da nota
+ * ("325.pdf").
+ * @param {string} pasta
+ * @param {{ numero: number, chave?: string }[]} [notas]  só estas; sem a lista, todo "<número>.pdf"
+ */
+export function danfesDaPasta(pasta, notas = null, maximo = MAIOR_LOTE) {
+  const nomes = existsSync(pasta) ? readdirSync(pasta).filter((f) => /\.pdf$/i.test(f)) : [];
+  const doNumero = (n) => nomes.find((f) => f.toLowerCase() === `${n}.pdf`);
+  const daChave = (chave) => (/^\d{44}$/.test(String(chave || '')) ? nomes.find((f) => f.replace(/\D/g, '').includes(chave)) : undefined);
+  const pares = notas
+    ? notas.map((n) => [n.numero, daChave(n.chave) || doNumero(n.numero)])
+    : nomes.map((f) => [Number(f.match(/^(\d{1,9})\.pdf$/i)?.[1] || 0), f]).filter(([n]) => n > 0);
+  const lista = [];
+  const fora = [];
+  let peso = 0;
+  for (const [numero, nome] of pares.sort((a, b) => a[0] - b[0])) {
+    const tamanho = nome ? statSync(join(pasta, nome)).size : 0;
+    if (!tamanho || tamanho > MAIOR_PDF || peso + tamanho > maximo) {
+      fora.push(numero);
+      continue;
+    }
+    peso += tamanho;
+    lista.push({ bytes: readFileSync(join(pasta, nome)), notas: [numero] });
+  }
+  return { lista, fora };
+}
+
+/**
  * Na publicação: tira os PDFs dos lotes abertos (mexe neles) e devolve os arquivos inteiros. O que não conferir com o id fica
- * de fora, e o pedido aparece sem o PDF.
+ * de fora, e o pedido (ou a nota) aparece sem o PDF.
  * @param {any[]} lotes
- * @returns {{ inteiros: { id: string, bytes: Buffer }[], doPedido: Map<string, string> }}  doPedido: id do pedido → id do arquivo
+ * @returns {{ inteiros: { id: string, bytes: Buffer }[], doPedido: Map<string, string>, daNota: Map<number, string> }}
+ *   doPedido: id do pedido → id do arquivo; daNota: número da nota → id do arquivo
  */
 export function tirarArquivos(lotes) {
   const pedacos = new Map();
   const arquivos = new Map();
   const doPedido = new Map();
+  const daNota = new Map();
   for (const l of lotes) {
     for (const [k, v] of Object.entries(l.pedacos || {})) pedacos.set(k, v);
     for (const a of l.arquivos || []) {
       arquivos.set(a.id, a);
       for (const id of a.pedidos || []) doPedido.set(id, a.id);
+      for (const numero of a.notas || []) daNota.set(numero, a.id);
     }
     delete l.pedacos;
     delete l.arquivos;
@@ -139,5 +174,6 @@ export function tirarArquivos(lotes) {
     if (idDoArquivo(bytes) === a.id) inteiros.push({ id: a.id, bytes });
   }
   const bons = new Set(inteiros.map((x) => x.id));
-  return { inteiros, doPedido: new Map([...doPedido].filter(([, id]) => bons.has(id))) };
+  const soBons = (m) => new Map([...m].filter(([, id]) => bons.has(id)));
+  return { inteiros, doPedido: soBons(doPedido), daNota: soBons(daNota) };
 }

@@ -144,14 +144,15 @@ async function publicar() {
       }
     }
     if (!partes.length) continue;
-    // os PDFs dos pedidos saem da lista e viram um arquivo cada um, que só baixa quando alguém clica no empenho
-    const { inteiros, doPedido } = tirarArquivos(partes);
+    // os PDFs dos pedidos e das notas saem da lista e viram um arquivo cada um, que só baixa quando alguém clica no número
+    const { inteiros, doPedido, daNota } = tirarArquivos(partes);
     const junto = juntarLotes(partes);
     if (inteiros.length) {
       mkdirSync('public/prospeccao/arquivos', { recursive: true });
       for (const a of inteiros) writeFileSync(`public/prospeccao/arquivos/${a.id}.bin`, await cifrar(a.bytes, chaveDaLista));
       for (const pd of junto.pedidos || []) if (doPedido.has(pd.id)) pd.pdf = doPedido.get(pd.id);
-      console.log(`Chave da equipe: ${inteiros.length} PDFs de pedidos publicados (cifrados com a senha do Privado).`);
+      for (const n of junto.notas || []) if (daNota.has(n.numero)) n.pdf = daNota.get(n.numero);
+      console.log(`Chave da equipe: ${inteiros.length} PDFs de ${nome} publicados (cifrados com a senha do Privado).`);
     }
     writeFileSync(`public/prospeccao/${nome}.bin`, await cifrar(gzipSync(Buffer.from(JSON.stringify(junto)), { level: 9 }), chaveDaLista));
     console.log(`Chave da equipe: ${nome} publicado com ${partes.length} lotes (cifrado com a senha do Privado).`);

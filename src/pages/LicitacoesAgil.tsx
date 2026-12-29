@@ -78,7 +78,7 @@ import { ROUTES } from '../lib/routes.ts';
 import { baixarXlsx } from '../lib/xlsx.js';
 import { Cadeado, useClientesCifrados, useEquipeDoLogin, type EstadoCofre } from './prospeccaoUi.tsx';
 import { AConcorrer, gruposDe } from './AConcorrer.tsx';
-import { ArquivoDoPedido } from './ArquivoDoPedido.tsx';
+import { ArquivoDaNota, ArquivoDoPedido } from './ArquivoDoPedido.tsx';
 import RelatoriosLicitacoes from './RelatoriosLicitacoes.tsx';
 import { ComprasDoPedido, FonteDasPesquisas, JaPesquisei, LinkSalvo, usePesquisas, type LinhaCompra, type PesquisasDaAgil } from './OndeComprar.tsx';
 import {
@@ -211,6 +211,8 @@ interface Nota {
   canceladaPelaEquipe?: { em: string; por: string };
   /** a equipe deu por concluída mesmo faltando alguma coisa */
   concluidaPelaEquipe?: { em: string; por: string };
+  /** a DANFE, publicada cifrada (ArquivoDoPedido.tsx) */
+  pdf?: string;
   /** o empenho que a equipe escreveu à mão, quando o e-mail não diz qual é */
   empenhoEscrito?: string;
   empenhoPor?: string;
@@ -2250,7 +2252,7 @@ function AcertosDaNota({ n, c }: { n: Nota; c?: ConferenciaDaNota }) {
 function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; verPedido: (id: string) => void }) {
   const { daNota } = useSituacaoPagamento();
   const s = daNota(n.numero);
-  if (!s && !pedido) return null;
+  if (!s && !pedido && !n.pdf) return null;
   const elo = 'font-bold text-[#0369B3] underline cursor-pointer';
   const botaoPagou =
     'px-3.5 py-1.5 rounded-full border-2 border-[#0478CA] bg-white text-[15px] font-bold text-[#0369B3] hover:bg-[#0478CA] hover:text-white cursor-pointer';
@@ -2278,6 +2280,9 @@ function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; ve
             Ver o pedido
           </button>
         )}
+        <ArquivoDaNota n={n} className="font-bold">
+          Baixar a nota em PDF
+        </ArquivoDaNota>
       </p>
       {s && s.falta > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="O órgão pagou?">
@@ -2589,7 +2594,7 @@ function NotasEmitidas({
         <p className="mt-3 text-[15px] text-slate-700">
           <strong className="text-[#0F2053]">Concluído</strong> é a nota paga, com situação, processo, empenho e referência. Perda e dispensa também. Se faltar
           algum, ela fica <strong className="text-[#0F2053]">Pendente</strong>. Clique no status para ver o que falta, em “marcar pagamento” quando entrar
-          dinheiro (tudo ou só uma parte), e no número do empenho para baixar o PDF.
+          dinheiro (tudo ou só uma parte), e no número do empenho, ou na setinha da nota, para baixar o PDF.
         </p>
       )}
       <p className="mt-2 text-sm text-slate-600">
@@ -2706,7 +2711,8 @@ function NotasEmitidas({
                           {abrir ? '▾' : '▸'}
                         </span>
                         {n.numero}
-                      </button>
+                      </button>{' '}
+                      <ArquivoDaNota n={n} className="align-middle" />
                     </td>
                     {temExtrato && (
                       <td className="px-2 py-3 min-w-[5.75rem]">
@@ -2928,7 +2934,7 @@ function BarraPct({ pct }: { pct: number }) {
 
 /** De onde veio o PEDIDO de um item: os pedidos lidos e as notas */
 function Ligacoes({ c, medida }: { c: LinhaCentral; medida?: string }) {
-  const { daNota } = useSituacaoPagamento();
+  const { daNota, nota } = useSituacaoPagamento();
   const pagamento = (numero?: number) => {
     const s = numero ? daNota(numero) : null;
     return s ? (
@@ -2962,7 +2968,9 @@ function Ligacoes({ c, medida }: { c: LinhaCentral; medida?: string }) {
               </>
             ) : (
               <>
-                <strong>Nota {l.numero}</strong>
+                <ArquivoDaNota n={nota(l.numero!)} className="font-bold" semPdf={<strong>Nota {l.numero}</strong>}>
+                  Nota {l.numero}
+                </ArquivoDaNota>
                 {l.coberta ? ' (do pedido acima: não soma de novo)' : l.pelaNota ? ' (ligada pelo valor total da nota)' : ''}
               </>
             )}{' '}
@@ -5088,7 +5096,7 @@ function Pedidos({
   const [orgao, setOrgao] = useState('');
   const [ano, setAno] = useState('');
   const [pago, setPago] = useState('');
-  const { temExtrato, daNota, doPedido } = useSituacaoPagamento();
+  const { temExtrato, daNota, doPedido, nota: dadosDaNota } = useSituacaoPagamento();
   const pagamentoDe = useCallback((pd: Pedido) => doPedido(central?.pedidos.get(pd.id)?.notas), [doPedido, central]);
   // clicar no pagamento abre a nota do pedido: a que ainda se espera receber, se houver mais de uma
   const notaDe = (numeros: number[]) => numeros.find((k) => !!daNota(k)?.falta) ?? numeros[0];
@@ -5232,7 +5240,9 @@ function Pedidos({
             As notas conhecidas vão até <strong>{dataBR(central.notasAte)}</strong>: pedido mais novo que isso ainda pode ter nota.
           </>
         )}{' '}
-        <strong className="text-[#0F2053]">Clique na data para abrir o pedido e ver onde comprar cada item, e no número do empenho para baixar o PDF.</strong>
+        <strong className="text-[#0F2053]">
+          Clique na data para abrir o pedido e ver onde comprar cada item, e no número do empenho ou da nota para baixar o PDF.
+        </strong>
       </p>
       <FonteDasPesquisas p={pesquisas} />
 
@@ -5378,15 +5388,23 @@ function Pedidos({
                           nota{' '}
                           {s.notas.map((k, i) => (
                             <Fragment key={k}>
-                              {i > 0 && ', '}
-                              <button
-                                type="button"
-                                onClick={() => verNota(k)}
-                                title="Abrir a nota"
-                                className="font-semibold text-[#0369B3] underline cursor-pointer"
+                              {i > 0 && ' '}
+                              <ArquivoDaNota
+                                n={dadosDaNota(k)}
+                                className="font-semibold"
+                                semPdf={
+                                  <button
+                                    type="button"
+                                    onClick={() => verNota(k)}
+                                    title="Abrir a nota"
+                                    className="font-semibold text-[#0369B3] underline cursor-pointer"
+                                  >
+                                    {k}
+                                  </button>
+                                }
                               >
                                 {k}
-                              </button>
+                              </ArquivoDaNota>
                             </Fragment>
                           ))}
                           {s.pelaSoma ? (s.pelosItens ? ' (pelo valor e itens)' : ' (pelo valor)') : ''}

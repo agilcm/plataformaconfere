@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { arquivosDaPasta, cortarPdf, dividirPacote, empacotar, idDoArquivo, MAIOR_PDF, tirarArquivos } from '../scripts/arquivos-pedidos.mjs';
+import { arquivosDaPasta, cortarPdf, danfesDaPasta, dividirPacote, empacotar, idDoArquivo, MAIOR_PDF, tirarArquivos } from '../scripts/arquivos-pedidos.mjs';
 
 /** Bytes que parecem um objeto compactado, sempre os mesmos para a mesma semente */
 const miolo = (semente, n) => Buffer.from(Array.from({ length: n }, (_, i) => (semente * 31 + i * (i % 7) + (i >> 3)) % 251));
@@ -108,4 +108,40 @@ test('selar o pedido leva o PDF junto, e a publicação solta um arquivo cifrado
   assert.ok(!publicado.includes('AF 101'), 'vai cifrado');
   assert.ok(Buffer.from(await decifrar(publicado, chave)).equals(a), 'e abre igual ao do e-mail');
   assert.ok(!existsSync(join(pasta, 'public/prospeccao/arquivos/undefined.bin')));
+});
+
+test('a DANFE vai junto com a nota, achada pela chave de acesso ou pelo número, e o clique na nota baixa ela', async () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'danfes-'));
+  const daqui = join(pasta, 'notas');
+  mkdirSync(daqui);
+  const chave = '3126'.padEnd(43, '7') + '1';
+  const [a, b, c] = ['Nota 40', 'Nota 41', 'Nota 42'].map((x) => pdf(x));
+  writeFileSync(join(daqui, `NFe${chave}.pdf`), a);
+  writeFileSync(join(daqui, '41.pdf'), b);
+  writeFileSync(join(daqui, 'extrato.pdf'), c);
+  const notas = [{ numero: 41, chave: '' }, { numero: 40, chave }, { numero: 42, chave: '9'.repeat(44) }];
+  const r = danfesDaPasta(daqui, notas);
+  assert.deepEqual([r.lista.map((x) => x.notas), r.fora], [[[40], [41]], [42]]);
+  assert.deepEqual(danfesDaPasta(daqui).lista.map((x) => x.notas), [[41]], 'sem a lista, só as que têm o número no nome');
+  assert.deepEqual(danfesDaPasta(join(pasta, 'nao-existe'), notas).fora.sort(), [40, 41, 42]);
+  // no mesmo pacote, pedidos e notas não se misturam
+  const t = tirarArquivos([empacotar([{ bytes: a, notas: [40] }, { bytes: b, pedidos: ['p1'] }, { bytes: a, notas: [40] }])]);
+  assert.deepEqual([[...t.daNota], [...t.doPedido]], [[[40, idDoArquivo(a)]], [['p1', idDoArquivo(b)]]]);
+
+  const rodar = (...args) => execFileSync('node', args, { cwd: pasta, env: { ...process.env, PRIVADO_SENHA: 'senha das listas de teste' } }).toString();
+  rodar(resolve('scripts/equipe.mjs'), 'publicar');
+  const nota = (numero, k) => ({ numero, serie: 1, chave: k, emissao: '2026-12-29', orgao: 'MUNICIPIO DE VILA INVENTADA', itens: [], total: 1 });
+  writeFileSync(join(pasta, 'lote.json'), JSON.stringify({ versao: 1, notas: [nota(40, chave), nota(42, '9'.repeat(44))], cancelados: [], emails: [], fora: [], pasta: daqui }));
+  const saida = rodar(resolve('scripts/notas.mjs'), 'selar', join(pasta, 'lote.json'), 'public/privado/equipe.json');
+  assert.match(saida, /2 notas e 0 cancelamentos, 1 PDFs/);
+  assert.match(saida, /Sem o PDF na pasta: 42/);
+  // as notas já publicadas ganham o PDF depois, só pelo número
+  writeFileSync(join(daqui, '42.pdf'), c);
+  assert.match(rodar(resolve('scripts/notas.mjs'), 'arquivos', daqui, 'public/privado/equipe.json'), /2 PDFs de notas selados/);
+  assert.match(rodar(resolve('scripts/equipe.mjs'), 'publicar'), /3 PDFs de notas publicados/);
+  const { chaveDaSenha, decifrar } = await import('../src/lib/cofre.js');
+  const k = await chaveDaSenha('senha das listas de teste');
+  const lista = JSON.parse(gunzipSync(await decifrar(readFileSync(join(pasta, 'public/prospeccao/notas.bin')), k)).toString('utf8'));
+  assert.deepEqual([lista.pasta, lista.arquivos, lista.pedacos, lista.notas.map((n) => [n.numero, n.pdf])], [undefined, undefined, undefined, [[40, idDoArquivo(a)], [42, idDoArquivo(c)]]]);
+  assert.ok(Buffer.from(await decifrar(readFileSync(join(pasta, `public/prospeccao/arquivos/${lista.notas[1].pdf}.bin`)), k)).equals(c));
 });

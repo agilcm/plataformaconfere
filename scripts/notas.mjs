@@ -10,7 +10,10 @@
 //   node scripts/notas.mjs selar <lote.json> [equipe.json|URL]
 //       sela o lote com a chave pública da equipe (a do site, se não disser outra) e anota os e-mails em
 //       dados/privado/notas-lidas.json. "correcoes" no lote ([{ numero, itens, ref, obs }]) acerta, pelo número, uma nota do
-//       relatório que a primeira leitura pegou pela metade (a de duas páginas, por exemplo)
+//       relatório que a primeira leitura pegou pela metade (a de duas páginas, por exemplo). A DANFE que estiver na mesma pasta,
+//       com a chave de acesso no nome (NFe<chave>.pdf), vai junto: no site, o clique no número da nota baixa o PDF
+//   node scripts/notas.mjs arquivos <pasta> [equipe.json|URL]
+//       sela só as DANFEs da pasta, uma por nota, com o número no nome ("325.pdf")
 //   node scripts/notas.mjs lida <id-do-email>
 //       diz se o e-mail já foi lido ("sim" ou "não")
 //   node scripts/notas.mjs marcar <id-do-email> [...]
@@ -19,9 +22,10 @@
 // Os e-mails lidos ficam anotados só pelo SHA-256 do id. Dados de pagamento das informações complementares não entram.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { lerNfeXml } from '../src/lib/privado/notas.js';
+import { danfesDaPasta, dividirPacote, empacotar } from './arquivos-pedidos.mjs';
 import { chavePublicaDe, PASTA_SELOS, selar } from './equipe.mjs';
 
 export const LIDAS = `${PASTA_SELOS}/notas-lidas.json`;
@@ -68,12 +72,23 @@ export function lerLote(pasta, manifesto) {
   };
 }
 
+/** Grava o próximo lote de notas do dia: notas--2026-12-29, notas--2026-12-29-2... */
+function gravarLote(dados, publica) {
+  mkdirSync(PASTA_SELOS, { recursive: true });
+  const hoje = new Date().toISOString().slice(0, 10);
+  let nome = `notas--${hoje}`;
+  for (let k = 2; existsSync(`${PASTA_SELOS}/${nome}.equipe`); k++) nome = `notas--${hoje}-${k}`;
+  const selo = selar(gzipSync(Buffer.from(JSON.stringify(dados)), { level: 9 }), publica);
+  writeFileSync(`${PASTA_SELOS}/${nome}.equipe`, selo);
+  return { arquivo: `${PASTA_SELOS}/${nome}.equipe`, bytes: selo.length };
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (cmd === 'ler') {
     const [pasta, manifestoArq, saida = 'notas-lote.json'] = args;
     if (!pasta || !manifestoArq) throw new Error('uso: node scripts/notas.mjs ler <pasta> <manifesto.json> [lote.json]');
-    const lote = lerLote(pasta, JSON.parse(readFileSync(manifestoArq, 'utf8')));
+    const lote = { ...lerLote(pasta, JSON.parse(readFileSync(manifestoArq, 'utf8'))), pasta: resolve(pasta) };
     writeFileSync(saida, JSON.stringify(lote, null, 1));
     for (const n of lote.notas) console.log(`NF ${n.numero} · ${n.emissao} · ${n.itens.length} itens · empenho ${n.ref.empenho.join(', ') || '—'}`);
     for (const c of lote.cancelados) console.log(`cancelamento da nota de chave terminada em ${c.slice(-6)}`);
@@ -82,23 +97,32 @@ async function main() {
   } else if (cmd === 'selar') {
     const [arquivo, origem] = args;
     if (!arquivo) throw new Error('uso: node scripts/notas.mjs selar <lote.json> [equipe.json|URL]');
-    const { fora: _fora, emails, ...dados } = JSON.parse(readFileSync(arquivo, 'utf8'));
+    const { fora: _fora, emails, pasta, ...dados } = JSON.parse(readFileSync(arquivo, 'utf8'));
     mkdirSync(PASTA_SELOS, { recursive: true });
     const hoje = new Date().toISOString().slice(0, 10);
-    let nome = `notas--${hoje}`;
-    for (let k = 2; existsSync(`${PASTA_SELOS}/${nome}.equipe`); k++) nome = `notas--${hoje}-${k}`;
     if (dados.notas?.length || dados.cancelados?.length || dados.correcoes?.length) {
-      const selo = selar(gzipSync(Buffer.from(JSON.stringify(dados)), { level: 9 }), await chavePublicaDe(origem));
-      writeFileSync(`${PASTA_SELOS}/${nome}.equipe`, selo);
+      const { lista, fora } = danfesDaPasta(pasta || dirname(arquivo), dados.notas || []);
+      const g = gravarLote({ ...dados, ...(lista.length ? empacotar(lista) : {}) }, await chavePublicaDe(origem));
       console.log(
-        `${PASTA_SELOS}/${nome}.equipe: ${dados.notas?.length || 0} notas e ${dados.cancelados?.length || 0} cancelamentos${dados.correcoes?.length ? `, ${dados.correcoes.length} correções` : ''}, ${selo.length} bytes.`,
+        `${g.arquivo}: ${dados.notas?.length || 0} notas e ${dados.cancelados?.length || 0} cancelamentos${dados.correcoes?.length ? `, ${dados.correcoes.length} correções` : ''}, ${lista.length} PDFs, ${g.bytes} bytes.`,
       );
+      if (fora.length) console.log(`Sem o PDF na pasta: ${fora.join(', ')}.`);
     } else console.log('Nenhuma nota nova: nada selado.');
     const l = lidas();
     l.emails = [...new Set([...l.emails, ...(emails || [])])].sort();
     l.lidosAte = hoje;
     writeFileSync(LIDAS, `${JSON.stringify(l, null, 1)}\n`);
     console.log(`${LIDAS}: ${l.emails.length} e-mails lidos.`);
+  } else if (cmd === 'arquivos') {
+    const [pasta, origem] = args;
+    if (!pasta) throw new Error('uso: node scripts/notas.mjs arquivos <pasta> [equipe.json|URL]');
+    const { lista, fora } = danfesDaPasta(pasta, null, Infinity);
+    const publica = await chavePublicaDe(origem);
+    for (const lote of dividirPacote(empacotar(lista))) {
+      const g = gravarLote(lote, publica);
+      console.log(`${g.arquivo}: ${lote.arquivos.length} PDFs, ${g.bytes} bytes.`);
+    }
+    console.log(`${lista.length} PDFs de notas selados${fora.length ? `; de fora: ${fora.join(', ')}` : ''}.`);
   } else if (cmd === 'lida') {
     if (!args[0]) throw new Error('uso: node scripts/notas.mjs lida <id-do-email>');
     console.log(lidas().emails.includes(marcaDoEmail(args[0])) ? 'sim' : 'não');
@@ -110,7 +134,7 @@ async function main() {
     mkdirSync(PASTA_SELOS, { recursive: true });
     writeFileSync(LIDAS, `${JSON.stringify(l, null, 1)}\n`);
     console.log(`${LIDAS}: ${l.emails.length - antes} marcados, ${l.emails.length} e-mails lidos.`);
-  } else throw new Error('use "ler", "selar", "lida" ou "marcar"');
+  } else throw new Error('use "ler", "selar", "arquivos", "lida" ou "marcar"');
 }
 
 if (import.meta.url === `file://${process.argv[1]}`)
