@@ -22,6 +22,7 @@ import { createCipheriv, createDecipheriv, createPrivateKey, createPublicKey, di
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { chaveDaSenha, chaveDoTexto, chaveParaTexto, cifrar } from '../src/lib/cofre.js';
+import { tirarArquivos } from './arquivos-pedidos.mjs';
 
 const PKCS8 = Buffer.from('302e020100300506032b656e04220420', 'hex');
 const SPKI = Buffer.from('302a300506032b656e032100', 'hex');
@@ -143,7 +144,15 @@ async function publicar() {
       }
     }
     if (!partes.length) continue;
+    // os PDFs dos pedidos saem da lista e viram um arquivo cada um, que só baixa quando alguém clica no empenho
+    const { inteiros, doPedido } = tirarArquivos(partes);
     const junto = juntarLotes(partes);
+    if (inteiros.length) {
+      mkdirSync('public/prospeccao/arquivos', { recursive: true });
+      for (const a of inteiros) writeFileSync(`public/prospeccao/arquivos/${a.id}.bin`, await cifrar(a.bytes, chaveDaLista));
+      for (const pd of junto.pedidos || []) if (doPedido.has(pd.id)) pd.pdf = doPedido.get(pd.id);
+      console.log(`Chave da equipe: ${inteiros.length} PDFs de pedidos publicados (cifrados com a senha do Privado).`);
+    }
     writeFileSync(`public/prospeccao/${nome}.bin`, await cifrar(gzipSync(Buffer.from(JSON.stringify(junto)), { level: 9 }), chaveDaLista));
     console.log(`Chave da equipe: ${nome} publicado com ${partes.length} lotes (cifrado com a senha do Privado).`);
   }

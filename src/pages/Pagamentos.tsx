@@ -10,9 +10,11 @@ import { cobrancasDoGrupo, comoCobrou, ultimaCobranca } from '../lib/privado/cob
 import { abrirJson, chaveDaSessao, fecharJson } from '../lib/privado/cofreDaSessao.ts';
 import { nomeDoPedido } from '../lib/privado/nomePedido.js';
 import {
+  abrirParciais,
   DIAS_PARA_PAGAR,
   juntarArquivos,
   lerExtrato,
+  lerValor,
   montarPagamentos,
   notasDoExtrato,
   novidades,
@@ -81,6 +83,8 @@ export interface SituacaoPagamento {
   atrasada: boolean;
   dias: number | null;
   falta: number;
+  /** pago parcialmente: quanto já entrou */
+  recebido?: number;
   pagoEm: string;
   vencimento: string;
   aMao: boolean;
@@ -157,6 +161,9 @@ const soma = <T,>(l: T[], f: (x: T) => number) => l.reduce((s, x) => s + (f(x) |
 
 // ---------------------------------------------------------------- os dados
 
+/** Quanto entrou em cada "pago parcialmente" que esta página já abriu ou guardou: o texto cifrado → o valor */
+const ENTROU = new Map<string, number>();
+
 /** Junta o extrato publicado, o que a equipe importou no site e as notas marcadas à mão */
 export function usePagamentos<N extends NotaMinima>(base: { dados: PagamentosDados | null; estado: string }, lidas: N[]) {
   const daEquipe = usePagamentosDaEquipe();
@@ -174,7 +181,28 @@ export function usePagamentos<N extends NotaMinima>(base: { dados: PagamentosDad
       vivo = false;
     };
   }, [cofre, base.estado]);
-  const pagamentos = useMemo(() => montarPagamentos([base.dados, importado], daEquipe.notas) as unknown as Pagamentos, [base.dados, importado, daEquipe.notas]);
+  // quanto entrou das notas pagas em parte, que a planilha da equipe guarda cifrado
+  const [abertas, setAbertas] = useState(0);
+  useEffect(() => {
+    const fechadas = new Map([...daEquipe.notas].filter(([, m]) => m.cofre && !ENTROU.has(m.cofre)));
+    if (!fechadas.size) return;
+    let vivo = true;
+    (async () => {
+      const chave = await chaveDaSessao();
+      if (!chave) return;
+      const lidas = await abrirParciais(fechadas, (c: string) => abrirJson<{ recebido: number }>(deBase64(c), chave));
+      for (const m of lidas.values() as Iterable<{ cofre: string; recebido?: number }>) if (m.recebido) ENTROU.set(m.cofre, m.recebido);
+      if (vivo) setAbertas((n) => n + 1);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [daEquipe.notas, base.estado]);
+  const marcas = useMemo(
+    () => new Map([...daEquipe.notas].map(([k, m]) => [k, m.cofre && ENTROU.has(m.cofre) ? { ...m, recebido: ENTROU.get(m.cofre) } : m])),
+    [daEquipe.notas, abertas],
+  );
+  const pagamentos = useMemo(() => montarPagamentos([base.dados, importado], marcas) as unknown as Pagamentos, [base.dados, importado, marcas]);
   // com o que a equipe disse de cada nota: cancelada, ou o empenho escrito à mão
   const notas = useMemo(
     () => comOQueAEquipeDisse([...lidas, ...(notasDoExtrato(pagamentos, lidas) as unknown as N[])], daEquipe) as N[],
@@ -250,14 +278,21 @@ function QuandoCobrou({ c, className = '' }: { c: CobrancaDaNota; className?: st
   );
 }
 
-/** Pago, Não pago, Parte paga, Perda ou Sem lançamento, com a data ou há quantos dias; embaixo, quando foi cobrada */
-export function SeloPago({ s, vazio = '—' }: { s: SituacaoPagamento | null; vazio?: string }) {
+/** Pago, Não pago, Pago parcialmente, Perda ou Sem lançamento, com a data ou há quantos dias; embaixo, quando foi cobrada */
+export function SeloPago({ s, vazio = '—', abrir }: { s: SituacaoPagamento | null; vazio?: string; /** clicar no selo abre a nota */ abrir?: () => void }) {
   if (!s) return <span className="text-slate-400">{vazio}</span>;
   // até 30 dias da nota ainda é o prazo comum: amarelo
   const cor = s.id === 'aberto' && !s.atrasada ? COR.parte : COR[s.id];
+  const selo = `inline-block rounded-full px-2 py-0.5 text-xs font-bold ${cor}`;
   return (
     <span className="block whitespace-nowrap" title={s.id === 'sem' ? 'A nota não aparece no extrato do Conta Azul: cancelada, ou faltou lançar' : undefined}>
-      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${cor}`}>{s.texto}</span>
+      {abrir ? (
+        <button type="button" onClick={abrir} title="Abrir a nota" className={`${selo} cursor-pointer hover:underline underline-offset-2`}>
+          {s.texto}
+        </button>
+      ) : (
+        <span className={selo}>{s.texto}</span>
+      )}
       {s.detalhe && s.id !== 'sem' && s.id !== 'perda' && <span className="block mt-0.5 text-xs text-slate-600 tabular-nums">{s.detalhe}</span>}
       {s.cobranca && <QuandoCobrou c={s.cobranca} className="block mt-0.5 max-w-[7.5rem] whitespace-normal text-xs leading-snug" />}
     </span>
@@ -302,11 +337,82 @@ export function CobrancasDaNota({ n }: { n: { numero: number; orgao: string; mun
   );
 }
 
+/** Na nota em aberto: o órgão pagou só uma parte. Quanto entrou vai cifrado para a planilha da equipe */
+export function PagouParte({ n, s }: { n: { numero: number; orgao: string; municipio?: string; total: number }; s: SituacaoPagamento }) {
+  const [aberto, setAberto] = useState(false);
+  const [valor, setValor] = useState('');
+  const [dia, setDia] = useState(hojeBrasilia());
+  const [erro, setErro] = useState('');
+  const id = useId();
+  const total = s.id === 'parte' ? s.falta + (s.recebido || 0) : s.falta || n.total;
+  if (!aberto)
+    return (
+      <button type="button" onClick={() => setAberto(true)} className={elo}>
+        {s.id === 'parte' ? 'Mudar quanto entrou' : 'Pago parcialmente'}
+      </button>
+    );
+  const salvar = async () => {
+    const recebido = lerValor(valor);
+    if (!recebido) return setErro('Escreva quanto entrou, como 500,00.');
+    if (!dia) return setErro('Escolha o dia em que entrou.');
+    // entrou tudo: está paga
+    if (recebido >= total - 0.005) return marcarNotaPaga(n, dia);
+    const chave = await chaveDaSessao();
+    if (!chave) return setErro('Entre no Privado de novo para guardar.');
+    const cofre = paraBase64(await fecharJson({ recebido }, chave));
+    ENTROU.set(cofre, recebido);
+    marcarNotaPaga(n, dia, cofre);
+    setAberto(false);
+    setErro('');
+  };
+  const campo = 'px-3 py-1.5 rounded-lg border border-slate-300 bg-white tabular-nums focus:outline-none focus:border-[#0478CA]';
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        salvar();
+      }}
+      className="basis-full flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white p-3"
+    >
+      <label htmlFor={`${id}v`} className="font-semibold text-[#0F2053]">
+        Quanto já entrou dos {moeda(total)}?
+      </label>
+      <input
+        id={`${id}v`}
+        value={valor}
+        onChange={(e) => {
+          setValor(e.target.value);
+          setErro('');
+        }}
+        inputMode="decimal"
+        placeholder="500,00"
+        autoComplete="off"
+        autoFocus
+        className={`${campo} w-32`}
+      />
+      <label htmlFor={`${id}d`}>em</label>
+      <input id={`${id}d`} type="date" value={dia} max={hojeBrasilia()} onChange={(e) => setDia(e.target.value)} className={campo} />
+      <button type="submit" className="px-3.5 py-1.5 rounded-lg bg-[#0478CA] hover:bg-[#03609F] text-white font-bold cursor-pointer">
+        Salvar
+      </button>
+      <button type="button" onClick={() => setAberto(false)} className={elo}>
+        Fechar
+      </button>
+      {erro && (
+        <span role="alert" className="basis-full text-sm font-semibold text-red-700">
+          {erro}
+        </span>
+      )}
+    </form>
+  );
+}
+
 const FILTROS: [string, string][] = [
   ['aberto', 'Não pago'],
   ['atrasada', `Não pago há mais de ${DIAS_PARA_PAGAR} dias`],
   ['cobrada', 'Não pago, já cobrado'],
   ['sem-cobrar', 'Não pago, sem cobrança'],
+  ['parte', 'Pago parcialmente'],
   ['pago', 'Pago'],
   ['perda', 'Perda'],
   ['sem', 'Sem lançamento'],

@@ -3,3 +3,12 @@ export const nomeDoPedido = (pd) => {
   const d = pd?.documento || {};
   return `${d.tipo || 'Pedido'} ${d.numero || ''}`.trim() + (d.parte ? ` (${d.parte}ª)` : '');
 };
+/** "SF 123/2025" (solicitação de fornecimento) é a OF desse órgão: aparece como "OF 123/2025" */
+export const comoOF = (documento) => documento.replace(/^SF /, 'OF ');
+/** O nome do PDF que a pessoa baixa: "AF 123-2026 - Prefeitura Municipal de Vila Inventada.pdf" */
+export const nomeDoArquivo = (pd) =>
+  `${[nomeDoPedido(pd), pd?.orgao]
+    .filter(Boolean)
+    .join(' - ')
+    .replace(/[\\/:*?"<>|\s]+/g, (x) => (x.trim() ? '-' : ' '))
+    .slice(0, 120)}.pdf`;

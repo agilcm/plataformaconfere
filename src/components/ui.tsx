@@ -37,6 +37,7 @@ const PATHS: Record<string, string> = {
   chart: 'M4 19h16M7 15l3-3 3 3 5-6',
   doc: 'M9 12h6m-6 4h6M7 3h7l5 5v11a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z',
   arrow: 'M5 12h14m-6-6l6 6-6 6',
+  baixar: 'M12 4v11m0 0l-4-4m4 4l4-4M5 20h14',
   calc: 'M8 7h8M8 11h2m4 0h2m-8 4h2m4 0h2M6 3h12a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2z',
   filter: 'M3 5h18l-7 8v5l-4 2v-7L3 5z',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5z',

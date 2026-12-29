@@ -160,6 +160,14 @@ test('pedido resolvido à mão: fica na lista da equipe, fora dos editais e do f
     v.editais['funil:pedido:abc123'].atualizadoEm = '2999-01-01T00:00:00.000Z';
     m.importarMeusEditais(JSON.stringify(v));
     assert.equal(pedidosResolvidos(lista()).size, 1);
+    // a marca que o Allan pediu por fora do site vem no lote selado; vale a mais nova, e "Desfazer" no site apaga a do lote
+    const { juntarResolvidos, DESFEITO } = await import('../src/lib/privado/pedidosResolvidos.js');
+    const doLote = [{ id: 'abc123', como: 'cancelado', em: '2000-01-01T00:00:00Z' }, { id: 'def456', como: 'aberto', em: '2026-12-29T00:00:00Z' }, { id: 'x', como: 'inventado' }];
+    assert.deepEqual([...juntarResolvidos(doLote, pedidosResolvidos(lista()))].map(([id, r]) => [id, r.como, !!r.doLote]), [['abc123', 'nao-vai', true], ['def456', 'aberto', true]]);
+    m.resolverPedido(pd, DESFEITO);
+    assert.deepEqual([...juntarResolvidos(doLote, pedidosResolvidos(lista())).keys()], ['def456']);
+    assert.equal(juntarResolvidos([{ id: 'abc123', como: 'entregue', em: '2999-01-01T00:00:00Z' }], pedidosResolvidos(lista())).get('abc123').como, 'entregue');
+    assert.deepEqual([juntarResolvidos().size, juntarResolvidos(undefined, pedidosResolvidos(lista())).size], [0, 0]);
 
     // a data da disputa corrigida na tela A concorrer
     m.guardarParticipacao({ id: 'planilha:x|pregão|1/2027', provisorio: 'planilha:x|pregão|1/2027', titulo: 'Pregão 1/2027', orgao: 'X', propostasAte: null });
@@ -180,7 +188,7 @@ test('pagamentos marcados no site: nota paga, cobrança e extrato ficam na lista
   globalThis.window = { dispatchEvent: () => true };
   try {
     const m = await import('../src/lib/meusEditais.ts?pagamentos');
-    const { pagamentosDaEquipe } = await import('../src/lib/privado/pagamentosDaEquipe.js');
+    const { comOQueAEquipeDisse, pagamentosDaEquipe } = await import('../src/lib/privado/pagamentosDaEquipe.js');
     const { retornosDoFunil } = await import('../src/lib/funilAviso.js');
     const { participacoes } = await import('../src/lib/privado/participacoes.js');
     const { montarConcorrer } = await import('../src/lib/privado/concorrer.js');
@@ -199,6 +207,16 @@ test('pagamentos marcados no site: nota paga, cobrança e extrato ficam na lista
     assert.deepEqual([retornosDoFunil(lista(), '2026-12-30').noFunil.size, participacoes(lista()).length, montarConcorrer(lista()).concorrer.length], [0, 0, 0]);
     // a cópia de segurança leva as marcas; desfazer tira
     const copia = m.exportarMeusEditais();
+    // paga em parte: o valor só vai cifrado; e a nota dada por concluída
+    m.marcarNotaPaga({ numero: 60, orgao: 'X', total: 9876.54 }, '2026-12-28', 'cifrado==');
+    m.marcarNotaConcluida({ numero: 61, orgao: 'X' });
+    const dela = pagamentosDaEquipe(lista());
+    assert.deepEqual([dela.notas.get(60).cofre, dela.notas.get(60).pago, dela.notas.get(40).cofre, dela.concluidas.has(61)], ['cifrado==', '2026-12-28', undefined, true]);
+    assert.doesNotMatch(JSON.stringify(lista()), /9876/);
+    assert.ok(comOQueAEquipeDisse([{ numero: 61 }], dela)[0].concluidaPelaEquipe);
+    m.marcarNotaPaga({ numero: 60, orgao: '' }, '');
+    m.marcarNotaConcluida({ numero: 61, orgao: '' }, false);
+    assert.equal(pagamentosDaEquipe(lista()).concluidas.size, 0);
     m.marcarNotaPaga({ numero: 40, orgao: '' }, '');
     m.marcarCobranca({ cnpj: '11222333000181', orgao: '' }, []);
     assert.deepEqual([pagamentosDaEquipe(lista()).notas.size, pagamentosDaEquipe(lista()).cobrancas.size], [0, 0]);

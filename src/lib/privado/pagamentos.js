@@ -176,7 +176,8 @@ export function juntarArquivos(lidos, em) {
 /**
  * A situação de cada nota: o extrato publicado, o que a equipe importou no site e as notas marcadas à mão; vale o mais novo.
  * @param {({ em: string, notas: any[], semNota?: any[] } | null | undefined)[]} extratos
- * @param {Map<number, { pago: string, em: string, por: string }>} [marcas]  notas marcadas como pagas à mão
+ * @param {Map<number, { pago: string, em: string, por: string, cofre?: string, recebido?: number }>} [marcas]  notas marcadas como
+ *   pagas à mão; com "cofre", pagas em parte: "recebido" é quanto entrou (abrirParciais)
  * @returns {{ em: string, notas: Map<number, any>, semNota: any[] }}  em: o extrato mais novo ('' se não há nenhum)
  */
 export function montarPagamentos(extratos, marcas = new Map()) {
@@ -185,10 +186,17 @@ export function montarPagamentos(extratos, marcas = new Map()) {
   for (const e of lista) for (const n of e.notas) notas.set(n.numero, { ...n, em: e.em });
   for (const [k, m] of marcas) {
     const antes = notas.get(k);
-    if (antes && antes.em > m.em) continue;
+    const parte = m.cofre != null;
+    // o extrato mais novo manda, a não ser que ele ainda mostre inteira em aberto a nota que a equipe disse que foi paga em parte
+    if (antes && antes.em > m.em && !(parte && antes.situacao === 'aberto')) continue;
     const valor = antes?.valor ?? null;
+    const base = antes || { numero: k, valor, vencimento: '', emitida: '', cnpj: '', cliente: '' };
+    if (parte) {
+      notas.set(k, { ...base, situacao: 'parte', recebido: m.recebido ?? 0, falta: undefined, pagoEm: m.pago, em: m.em, aMao: true, por: m.por });
+      continue;
+    }
     notas.set(k, {
-      ...(antes || { numero: k, valor, vencimento: '', emitida: '', cnpj: '', cliente: '' }),
+      ...base,
       situacao: 'pago',
       recebido: valor ?? 0,
       pagoEm: m.pago,
@@ -199,6 +207,26 @@ export function montarPagamentos(extratos, marcas = new Map()) {
   }
   // a venda que ganhou nota depois sai da lista: vale a do extrato mais novo
   return { em: lista.at(-1)?.em || '', notas, semNota: lista.at(-1)?.semNota || [] };
+}
+
+/** As marcas de "pago parcialmente" guardam quanto entrou cifrado: abre cada uma (abrir devolve { recebido }, ou null) */
+export async function abrirParciais(marcas, abrir) {
+  const out = new Map(marcas);
+  for (const [k, m] of marcas) {
+    if (!m.cofre) continue;
+    const d = await Promise.resolve(abrir(m.cofre)).catch(() => null);
+    if (d?.recebido > 0) out.set(k, { ...m, recebido: Number(d.recebido) });
+  }
+  return out;
+}
+
+/** "1.234,56", "1234,56", "1234.56" ou "R$ 500" → o valor; 0 se não for um valor */
+export function lerValor(texto) {
+  const t = String(texto || '').replace(/[R$\s]/gi, '');
+  if (!/^\d[\d.,]*$/.test(t)) return 0;
+  // com vírgula, ela é a dos centavos; só com ponto, é a dos centavos quando sobram um ou dois dígitos
+  const n = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : /\.\d{1,2}$/.test(t) && t.split('.').length === 2 ? t : t.replace(/\./g, '');
+  return arred(Number(n) || 0);
 }
 
 /** A nota que só o extrato conhece (a central ainda não leu o XML nem o relatório): sem os itens, com o órgão, a data e o valor */
@@ -257,13 +285,15 @@ export function situacaoDaNota(n, pagamentos, hoje = diaBrasilia(new Date())) {
       detalhe: `${p.pagoEm ? `em ${dataBr(p.pagoEm)}` : ''}${p.aMao ? `${p.pagoEm ? ' · ' : ''}marcado à mão` : ''}`,
     };
   if (p.situacao === 'perda') return { ...base, id: 'perda', texto: 'Perda', detalhe: 'não vai receber' };
-  const falta = p.situacao === 'parte' ? (p.falta ?? 0) : (p.valor ?? n.total ?? 0);
+  const total = p.valor ?? n.total ?? 0;
+  const falta = p.situacao === 'parte' ? (p.falta ?? arred(Math.max(0, total - (p.recebido || 0)))) : total;
   const atrasada = dias != null && dias > DIAS_PARA_PAGAR;
-  if (p.situacao === 'parte') return { ...base, id: 'parte', texto: 'Parte paga', detalhe: `faltam ${moeda(falta)}`, falta, atrasada };
+  if (p.situacao === 'parte')
+    return { ...base, id: 'parte', texto: 'Pago parcialmente', detalhe: `faltam ${moeda(falta)}`, falta, atrasada, recebido: p.recebido || 0 };
   return { ...base, id: 'aberto', texto: 'Não pago', detalhe: ha, falta, atrasada };
 }
 
-/** O pagamento de um pedido, pelas notas dele: pago, parte paga, não pago, perda; null sem nota (ou sem extrato) */
+/** O pagamento de um pedido, pelas notas dele: pago, pago parcialmente, não pago, perda; null sem nota (ou sem extrato) */
 export function situacaoDoPedido(numeros, notasPorNumero, pagamentos, hoje) {
   const l = (numeros || []).map((k) => situacaoDaNota(notasPorNumero.get(k), pagamentos, hoje)).filter(Boolean);
   if (!l.length) return null;
@@ -284,7 +314,7 @@ export function situacaoDoPedido(numeros, notasPorNumero, pagamentos, hoje) {
   if (l.length === 1) return { ...l[0] };
   if (l.every((x) => x.id === 'pago')) return { ...junto, id: 'pago', texto: 'Pago', detalhe: `em ${dataBr(junto.pagoEm)}` };
   if (l.every((x) => x.id === 'aberto')) return { ...junto, id: 'aberto', texto: 'Não pago', detalhe: `há ${dias} ${dias === 1 ? 'dia' : 'dias'}` };
-  if (falta) return { ...junto, id: 'parte', texto: 'Parte paga', detalhe: `faltam ${moeda(falta)}` };
+  if (falta) return { ...junto, id: 'parte', texto: 'Pago parcialmente', detalhe: `faltam ${moeda(falta)}` };
   if (l.some((x) => x.id === 'pago')) return { ...junto, id: 'pago', texto: 'Pago', detalhe: `em ${dataBr(junto.pagoEm)}` };
   return { ...junto, ...l[0] };
 }

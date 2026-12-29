@@ -329,6 +329,22 @@ test('pedido e nota: número trocado, entrega em partes, empenho com várias ord
   assert.equal(daEquipe.pedidos.get('af').situacao, 'resolvido');
   assert.equal(daEquipe.processos.get(p.chave).itens[0].pedido, 0, 'o que não vai ser entregue não conta como pedido');
   assert.equal(montarCentral([p], [], [af], HOJE).processos.get(p.chave).itens[0].pedido, 2);
+  // parado há meses, mas a equipe diz que continua em aberto: volta para o que entregar; com o prazo vencido, em destaque
+  const comPrazo = { ...velho, id: 'prazo', documento: { tipo: 'OF', numero: '43002' }, prazo: { texto: '', ate: '2026-02-10' } };
+  const abertos = montarCentral([p], [], [velho, comPrazo], HOJE, null, new Map([['velho', { como: 'aberto' }], ['prazo', { como: 'aberto' }]]), '2026-12-01');
+  assert.deepEqual([abertos.pedidos.get('velho').situacao, abertos.pedidos.get('velho').antigo, abertos.pedidos.get('prazo').situacao], ['aberto', false, 'atrasado']);
+  assert.deepEqual(pedidosParaEntregar([velho, comPrazo], abertos).abertos.map((x) => x.id).sort(), ['prazo', 'velho']);
+  assert.equal(pedidosParaEntregar([velho, comPrazo], abertos).antigos.length, 0);
+  // faturado em parte e cancelado à mão: o que saiu em nota fica, o resto deixa de faltar e volta para o saldo da ata
+  const parte = nota(69, [dois[0]], cita(['12/2026']));
+  const emParte = pedido('ep', 'SF', '12/2026', dois, { empenho: ['12/2026'], data: '2026-08-25' });
+  const antes = montarCentral([p], [parte], [emParte], HOJE);
+  const depois = montarCentral([p], [parte], [emParte], HOJE, null, new Map([['ep', { como: 'cancelado' }]]));
+  assert.deepEqual([antes.pedidos.get('ep').situacao, antes.pedidos.get('ep').falta > 0], ['parcial', true]);
+  assert.deepEqual([depois.pedidos.get('ep').situacao, depois.pedidos.get('ep').falta, depois.pedidos.get('ep').notas], ['cancelado', undefined, [69]]);
+  const pedida = (c) => c.processos.get(p.chave).itens.reduce((x, l) => x + l.pedido, 0);
+  const faturada = (c) => c.processos.get(p.chave).itens.reduce((x, l) => x + l.faturado, 0);
+  assert.ok(pedida(depois) < pedida(antes) && pedida(depois) === faturada(depois) && faturada(depois) === faturada(antes));
 });
 
 test('cobranças do órgão no pedido: a mesma conversa, o número da ordem no texto e o recado do lote', () => {

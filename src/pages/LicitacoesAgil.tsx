@@ -44,7 +44,7 @@ import {
   SITUACOES_ITEM,
 } from '../lib/privado/central.js';
 import { cobrancasPorNota, ligarCobrancas } from '../lib/privado/cobrancas.js';
-import { nomeDoPedido } from '../lib/privado/nomePedido.js';
+import { comoOF, nomeDoPedido } from '../lib/privado/nomePedido.js';
 import { completarRef } from '../lib/privado/notas.js';
 import { aReceber, pagamentosPorProcesso, prazoDePagamento, semLancamento } from '../lib/privado/pagamentos.js';
 import { lerEmpenhoEscrito } from '../lib/privado/pagamentosDaEquipe.js';
@@ -55,18 +55,20 @@ import { participacoes } from '../lib/privado/participacoes.js';
 import {
   atualizarMeuEdital,
   equipe,
+  escreverEmpenho,
+  type Etapa,
   ETAPAS,
+  marcarNotaCancelada,
+  marcarNotaConcluida,
+  marcarNotaPaga,
+  type PedidoResolvido,
   resolverPedido,
   useMeusEditais,
   usePedidosResolvidos,
   useSincronizacao,
-  type Etapa,
-  type PedidoResolvido,
-  escreverEmpenho,
-  marcarNotaCancelada,
-  marcarNotaPaga,
 } from '../lib/meusEditais.ts';
-import { RESOLVIDO_COMO } from '../lib/privado/pedidosResolvidos.js';
+import { comoFoiResolvido, DESFEITO, juntarResolvidos, RESOLVIDO_COMO } from '../lib/privado/pedidosResolvidos.js';
+import { FALTAS, NOTA_FORA, referenciaDaNota, statusDaNota } from '../lib/privado/statusNota.js';
 import { distanciaKm } from '../lib/filtrosEditais.js';
 import { consertarAcentos } from '../lib/privado/texto.js';
 import { COMPANY_PROFILE } from '../data/servicesData.ts';
@@ -76,24 +78,26 @@ import { ROUTES } from '../lib/routes.ts';
 import { baixarXlsx } from '../lib/xlsx.js';
 import { Cadeado, useClientesCifrados, useEquipeDoLogin, type EstadoCofre } from './prospeccaoUi.tsx';
 import { AConcorrer, gruposDe } from './AConcorrer.tsx';
+import { ArquivoDoPedido } from './ArquivoDoPedido.tsx';
 import RelatoriosLicitacoes from './RelatoriosLicitacoes.tsx';
 import { ComprasDoPedido, FonteDasPesquisas, JaPesquisei, LinkSalvo, usePesquisas, type LinhaCompra, type PesquisasDaAgil } from './OndeComprar.tsx';
 import {
   AReceber,
+  type AReceberDados,
+  type CobrancasDados,
   CobrancasDaNota,
+  type CobrancaSolta,
+  type CobrancasPorNota,
   ComPagamentos,
   FiltroPago,
+  type Pagamentos,
+  type PagamentosDados,
+  PagouParte,
   passaNoFiltro,
   QuemPaga,
   SeloPago,
   usePagamentos,
   useSituacaoPagamento,
-  type AReceberDados,
-  type CobrancasDados,
-  type CobrancasPorNota,
-  type CobrancaSolta,
-  type Pagamentos,
-  type PagamentosDados,
 } from './Pagamentos.tsx';
 import type { Pesquisa } from '../lib/privado/cotacao.ts';
 import { comprasDoPedido, contaDaCompra, lojaDoLink, ondeComprar, quandoPesquisou } from '../lib/privado/ondeComprar.js';
@@ -205,6 +209,8 @@ interface Nota {
   /** cancelada pelo evento de cancelamento da NF-e que chegou por e-mail, ou marcada pela equipe */
   cancelado?: boolean;
   canceladaPelaEquipe?: { em: string; por: string };
+  /** a equipe deu por concluída mesmo faltando alguma coisa */
+  concluidaPelaEquipe?: { em: string; por: string };
   /** o empenho que a equipe escreveu à mão, quando o e-mail não diz qual é */
   empenhoEscrito?: string;
   empenhoPor?: string;
@@ -244,11 +250,15 @@ interface Pedido {
   conferir?: boolean;
   cancelado?: boolean;
   email?: { conversa: string; data: string; assunto: string; arquivo: string };
+  /** o PDF, publicado cifrado (ArquivoDoPedido.tsx) */
+  pdf?: string;
 }
 interface PedidosDados {
   versao: number;
   atualizadoEm: string;
   pedidos: Pedido[];
+  /** situação que o Allan pediu por fora do site (pedidosResolvidos.js) */
+  resolvidos?: { id: string; como: string; em?: string; por?: string }[];
   lotes?: number;
 }
 type SituacaoItemId = 'a-pedir' | 'parcial' | 'esgotado' | 'vencida' | 'acima' | 'aguardando';
@@ -815,7 +825,8 @@ export default function LicitacoesAgil() {
   // pago ou não pago: o extrato do Conta Azul, que também traz as notas que a central ainda não leu
   const { pagamentos, notas, daEquipe } = usePagamentos<Nota>(cofrePagamentos, notasLidas);
   const pedidos = useMemo(() => cofrePedidos.dados?.pedidos || [], [cofrePedidos.dados]);
-  const resolvidos = usePedidosResolvidos();
+  const marcados = usePedidosResolvidos();
+  const resolvidos = useMemo(() => juntarResolvidos(cofrePedidos.dados?.resolvidos, marcados), [cofrePedidos.dados, marcados]);
   const central = useMemo(
     () =>
       cofreNotas.dados ? (montarCentral(processos, notas, pedidos, undefined, cofreControle.dados, resolvidos, pagamentos.em) as unknown as Central) : null,
@@ -1218,6 +1229,7 @@ export default function LicitacoesAgil() {
               {aba === 'notas' && (
                 <NotasEmitidas
                   notas={notas}
+                  pedidos={pedidos}
                   listas={listas}
                   central={central}
                   processos={processos}
@@ -2076,34 +2088,17 @@ function ItensGanhos({
 
 // ---------------------------------------------------------------- Notas emitidas
 
-/** O que a nota cita, tirando o empenho, que tem a coluna dele */
-const referencia = (n: Nota) =>
-  [
-    n.ref?.processo?.length ? `Processo ${n.ref.processo.join(', ')}` : '',
-    n.ref?.pregao?.length ? `Pregão ${n.ref.pregao.join(', ')}` : '',
-    n.ref?.ordem?.length ? `OF/AF ${n.ref.ordem.join(', ')}` : '',
-    n.ref?.solicitacao?.length ? `Solicitação ${n.ref.solicitacao.join(', ')}` : '',
-    n.ref?.parcial ? 'nota parcial' : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
 /** Tudo o que a nota diz, com o empenho como está escrito nela, e o que o e-mail mostrou: para a busca e para a nota aberta */
-const citadoNaNota = (n: Nota) => [referencia(n), n.ref?.empenho?.length ? `Empenho ${n.ref.empenho.join(', ')}` : ''].filter(Boolean).join(' · ');
+const citadoNaNota = (n: Nota) => [referenciaDaNota(n).texto, n.ref?.empenho?.length ? `Empenho ${n.ref.empenho.join(', ')}` : ''].filter(Boolean).join(' · ');
 const empenhosDaNota = (c?: ConferenciaDaNota) =>
   (c?.itens || []).map((i) => `${i.certo || ''} ${i.documento ? `${i.documento} ${comoOF(i.documento)}` : ''}`).join(' ');
-
-/** Situações da nota que não contam em nada (a planilha de controle diz) */
-const NOTA_FORA = new Set(['cancelada', 'inutilizada', 'anulada', 'duplicada', 'perda']);
 
 /** Conferência do empenho: as que pedem correção na nota */
 const EMPENHO_A_CORRIGIR = new Set(['cancelado', 'outro-campo', 'processo', 'outro-orgao', 'ano', 'perto']);
 /** As que só se resolvem com o documento do órgão na mão */
 const EMPENHO_A_CONFERIR = new Set([...EMPENHO_A_CORRIGIR, 'sem-empenho', 'nao-achado']);
-/** "SF 123/2025" (solicitação de fornecimento) é a OF desse órgão: aparece como "OF 123/2025" */
-const comoOF = (documento: string) => documento.replace(/^SF /, 'OF ');
-
-/** O empenho da nota: o número que vale e, embaixo, de onde ele veio. Sem empenho no documento, o número da OF */
-function EmpenhoDaNota({ c }: { c?: ConferenciaDaNota }) {
+/** O empenho da nota: o número que vale (clicar baixa o PDF) e, embaixo, de onde ele veio. Sem empenho no documento, o número da OF */
+function EmpenhoDaNota({ c, arquivo }: { c?: ConferenciaDaNota; /** o pedido com o PDF daquele número */ arquivo: (numero: string) => Pedido | undefined }) {
   if (!c) return <span className="text-slate-400">—</span>;
   if (c.situacao === 'avulso')
     return <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">Pedido avulso</span>;
@@ -2117,7 +2112,11 @@ function EmpenhoDaNota({ c }: { c?: ConferenciaDaNota }) {
         const doDocumento = i.situacao === 'so-ordem' && i.citado && !(i.documento || '').endsWith(i.citado) ? `a nota diz ${i.citado}` : '';
         return (
           <span key={k} className="block [&+&]:mt-1.5">
-            {numero && <strong className="block text-[15px] text-[#0F2053] tabular-nums whitespace-nowrap">{numero}</strong>}
+            {numero && (
+              <strong className="block text-[15px] text-[#0F2053] tabular-nums whitespace-nowrap">
+                <ArquivoDoPedido pd={arquivo(numero)}>{numero}</ArquivoDoPedido>
+              </strong>
+            )}
             {i.cancelado ? (
               <span className="inline-block rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-900">cancelado pelo órgão</span>
             ) : i.situacao === 'a-mao' ? (
@@ -2232,10 +2231,11 @@ function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; ve
   const elo = 'font-bold text-[#0369B3] underline cursor-pointer';
   const levou = s?.id === 'pago' && s.pagoEm && n.emissao ? Math.round((Date.parse(s.pagoEm) - Date.parse(n.emissao.slice(0, 10))) / 864e5) : null;
   return (
-    <p className="py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px] text-slate-700">
+    <div className="py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px] text-slate-700">
       {s && (
         <span>
           <strong className={s.id === 'pago' ? 'text-emerald-800' : s.falta ? 'text-red-700' : 'text-[#0F2053]'}>{s.texto}</strong>
+          {s.id === 'parte' && !!s.recebido && `: entraram ${moeda(s.recebido)}${s.pagoEm ? ` em ${dataBR(s.pagoEm)}` : ''},`}
           {s.detalhe && ` ${s.detalhe}`}
           {levou != null && levou >= 0 && `, ${levou === 0 ? 'no dia da nota' : `${levou} ${levou === 1 ? 'dia' : 'dias'} depois da nota`}`}
           {s.falta > 0 && s.vencimento && ` · vencimento no Conta Azul: ${dataBR(s.vencimento)}`}
@@ -2246,6 +2246,7 @@ function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; ve
           Marcar como paga hoje
         </button>
       )}
+      {s && s.falta > 0 && <PagouParte n={n} s={s} />}
       {s?.aMao && (
         <button type="button" onClick={() => marcarNotaPaga(n, '')} className={elo}>
           Desfazer a marca
@@ -2256,12 +2257,42 @@ function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; ve
           Ver o pedido
         </button>
       )}
-    </p>
+    </div>
+  );
+}
+
+type StatusDaNota = NonNullable<ReturnType<typeof statusDaNota>>;
+/** Na nota aberta: o que falta para ela ficar concluída, e a marca de quem já conferiu */
+function PendenciasDaNota({ n, st }: { n: Nota; st: StatusDaNota | null }) {
+  if (!st?.faltam.length) return null;
+  const elo = 'font-bold text-[#0369B3] underline cursor-pointer';
+  return (
+    <div
+      className={`my-2 max-w-3xl rounded-xl border p-3 text-[15px] ${st.aMao ? 'border-slate-200 bg-white text-slate-700' : 'border-amber-200 bg-amber-50 text-amber-950'}`}
+    >
+      <strong>
+        {st.aMao ? `Concluído manualmente em ${dataBR(st.aMao.em)}${st.aMao.por ? ` por ${st.aMao.por}` : ''}. Faltava:` : 'Pendente. O que falta:'}
+      </strong>
+      <ul className="mt-1 list-disc pl-5">
+        {st.faltam.map((f) => (
+          <li key={f.id}>
+            <span className="font-semibold">{FALTAS.find(([id]) => id === f.id)?.[1]}</span>: {f.texto}
+          </li>
+        ))}
+      </ul>
+      {/* enquanto o órgão deve, ela não está concluída: o que fazer está logo abaixo (paga hoje, pago parcialmente) */}
+      {(st.aMao || !st.aReceber) && (
+        <button type="button" onClick={() => marcarNotaConcluida(n, !st.aMao)} className={`mt-1.5 ${elo}`}>
+          {st.aMao ? 'Desfazer' : 'Marcar como concluído mesmo assim'}
+        </button>
+      )}
+    </div>
   );
 }
 
 function NotasEmitidas({
   notas,
+  pedidos,
   listas,
   central,
   processos,
@@ -2273,6 +2304,7 @@ function NotasEmitidas({
 }: {
   /** as lidas e as que só o extrato do Conta Azul conhece */
   notas: Nota[];
+  pedidos: Pedido[];
   listas: Listas;
   central: Central | null;
   processos: Processo[];
@@ -2295,7 +2327,47 @@ function NotasEmitidas({
   const [orgao, setOrgao] = useState('');
   const [ano, setAno] = useState('');
   const [aberta, setAberta] = useState<number | null>(null);
+  const [status, setStatus] = useState<'' | 'pendente' | 'concluida' | 'fora'>('');
+  const [falta, setFalta] = useState('');
   const { ordem, ordenar } = useOrdem('emissao');
+  // o pedido de cada nota, e o pedido com o PDF de cada empenho do órgão
+  const { pedidoDaNota, arquivoDe } = useMemo(() => {
+    const porId = new Map(pedidos.map((pd) => [pd.id, pd]));
+    const cnpj = (x: string) => String(x || '').replace(/\D/g, '');
+    const doEmpenho = new Map(pedidos.filter((pd) => pd.pdf).flatMap((pd) => pd.empenho.map((e) => [`${cnpj(pd.cnpj)}|${semZeros(e)}`, pd] as const)));
+    const pedidoDaNota = (n: Nota) => {
+      const info = central?.notas.get(n.numero);
+      return porId.get(info?.pedido || info?.aMais || '');
+    };
+    const arquivoDe = (n: Nota) => (numero: string) => {
+      const ligado = pedidoDaNota(n);
+      const numeros = numero.split(', ').map(semZeros);
+      if (ligado?.pdf && (ligado.empenho.some((e) => numeros.includes(semZeros(e))) || comoOF(nomeDoPedido(ligado)) === numero)) return ligado;
+      return doEmpenho.get(`${cnpj(n.cnpj)}|${numeros[0]}`);
+    };
+    return { pedidoDaNota, arquivoDe };
+  }, [pedidos, central]);
+  // concluída: paga, com situação, processo, empenho e referência; senão, pendente (só dá para dizer com o extrato)
+  const statusDe = useMemo(
+    () =>
+      new Map(
+        notas.map((n) => [
+          n.numero,
+          temExtrato
+            ? statusDaNota({
+                nota: n,
+                info: central?.notas.get(n.numero),
+                empenho: conferencia?.get(n.numero),
+                pagamento: daNota(n.numero),
+                pedido: pedidoDaNota(n),
+              })
+            : null,
+        ]),
+      ),
+    [notas, temExtrato, central, conferencia, daNota, pedidoDaNota],
+  );
+  const doStatus = (n: Nota) => statusDe.get(n.numero)?.id || 'fora';
+  const contaStatus = (id: string) => notas.filter((n) => doStatus(n) === id).length;
   const orgaos = useMemo(() => [...new Set(notas.map((n) => n.orgao))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [notas]);
   const anos = useMemo(() => [...new Set(notas.map((n) => (n.emissao || '').slice(0, 4)).filter(Boolean))].sort().reverse(), [notas]);
   const lista = useMemo(() => {
@@ -2318,6 +2390,8 @@ function NotasEmitidas({
           (!orgao || n.orgao === orgao) &&
           (!ano || (n.emissao || '').startsWith(ano)) &&
           (!pago || (passaNoFiltro(daNota(n.numero), pago) && (pago !== 'sem' || central?.notas.get(n.numero)?.estado === 'valida'))) &&
+          (!status || doStatus(n) === status) &&
+          (!falta || status !== 'pendente' || !!statusDe.get(n.numero)?.faltam.some((f) => f.id === falta)) &&
           (!ligacao ||
             (ligacao === 'com' && !!central?.notas.get(n.numero)?.processos.length) ||
             (ligacao === 'sem' && !!central?.notas.get(n.numero)?.semProcesso) ||
@@ -2332,12 +2406,12 @@ function NotasEmitidas({
             (empenho === 'conferir' && EMPENHO_A_CONFERIR.has(conferencia?.get(n.numero)?.situacao || '')) ||
             conferencia?.get(n.numero)?.situacao === empenho) &&
           contem(
-            `${n.numero} ${n.orgao} ${n.cnpj} ${n.municipio} ${citadoNaNota(n)} ${empenhosDaNota(conferencia?.get(n.numero))} ${n.itens.map((i) => i.descricao).join(' ')}`,
+            `${n.numero} ${n.orgao} ${n.cnpj} ${n.municipio} ${citadoNaNota(n)} ${referenciaDaNota(n, pedidoDaNota(n)).texto} ${empenhosDaNota(conferencia?.get(n.numero))} ${n.itens.map((i) => i.descricao).join(' ')}`,
             busca,
           ),
       )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir));
-  }, [notas, orgao, ano, busca, ordem, ligacao, situacaoNota, empenho, central, conferencia, pago, daNota]);
+  }, [notas, orgao, ano, busca, ordem, status, falta, statusDe, pedidoDaNota, ligacao, situacaoNota, empenho, central, conferencia, pago, daNota]);
   const pagamentosDaTela = useMemo(
     () => notas.map((n) => daNota(n.numero)).filter((s, i) => s && (s.id !== 'sem' || central?.notas.get(notas[i].numero)?.estado === 'valida')),
     [notas, daNota, central],
@@ -2382,6 +2456,48 @@ function NotasEmitidas({
 
   return (
     <section aria-label="Notas emitidas">
+      {temExtrato && central && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Status da nota" className="flex flex-wrap gap-2">
+            {(
+              [
+                ['', 'Todas'],
+                ['pendente', 'Pendentes'],
+                ['concluida', 'Concluídas'],
+                ['fora', 'Canceladas e anuladas'],
+              ] as const
+            ).map(([v, nome]) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={status === v}
+                onClick={() => setStatus(v)}
+                className={`px-3.5 py-2 rounded-full text-sm font-semibold border cursor-pointer ${
+                  status === v ? 'bg-[#0F2053] border-[#0F2053] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-[#0478CA]'
+                }`}
+              >
+                {nome} <span className={status === v ? 'text-white/75' : 'text-slate-500'}>· {v ? contaStatus(v) : notas.length}</span>
+              </button>
+            ))}
+          </div>
+          {status === 'pendente' && (
+            <label>
+              <span className="sr-only">O que falta na nota</span>
+              <select value={falta} onChange={(e) => setFalta(e.target.value)} className={seletor}>
+                <option value="">Falta qualquer coisa</option>
+                {FALTAS.map(([id, nome]) => {
+                  const n = [...statusDe.values()].filter((x) => x?.id === 'pendente' && x.faltam.some((f) => f.id === id)).length;
+                  return n ? (
+                    <option key={id} value={id}>
+                      Falta {nome} · {n}
+                    </option>
+                  ) : null;
+                })}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <Opcoes valor={orgao} mudar={setOrgao} rotulo="Órgão" todos="Todos os órgãos" opcoes={orgaos} />
         <Opcoes valor={ano} mudar={setAno} rotulo="Ano de emissão" todos="Todos os anos" opcoes={anos} />
@@ -2426,7 +2542,13 @@ function NotasEmitidas({
         {temExtrato && <FiltroPago valor={pago} mudar={setPago} situacoes={pagamentosDaTela} />}
         <Busca valor={busca} mudar={setBusca} rotulo="Filtrar por número, órgão, CNPJ, empenho, processo ou produto" />
       </div>
-      <p className="mt-3 text-sm text-slate-600">
+      {temExtrato && central && (
+        <p className="mt-3 text-[15px] text-slate-700">
+          <strong className="text-[#0F2053]">Concluído</strong> é a nota paga, com situação, processo, empenho e referência. Se faltar algum, ela fica{' '}
+          <strong className="text-[#0F2053]">Pendente</strong>. Clique no status para ver o que falta, e no número do empenho para baixar o PDF.
+        </p>
+      )}
+      <p className="mt-2 text-sm text-slate-600">
         {notas.length} notas · {dados.fonte}
         {notasDoEmail(notas) > 0 && <> e {notasDoEmail(notas)} pelo e-mail (XML da NF-e)</>} · atualizado em {dataBR(dados.atualizadoEm)}
         {notas.some((n) => n.doExtrato) && <> · {notas.filter((n) => n.doExtrato).length} só pelo extrato do Conta Azul, sem os itens</>}
@@ -2458,23 +2580,29 @@ function NotasEmitidas({
         <table className="w-full min-w-[70rem] text-sm">
           <thead>
             <tr className="text-left text-slate-500 border-b border-slate-200 bg-slate-50/70">
-              <Cabecalho id="numero" ordem={ordem} ordenar={ordenar}>
+              <Cabecalho justo largura="min-w-[4.75rem]" id="numero" ordem={ordem} ordenar={ordenar}>
                 Nº da nota
               </Cabecalho>
-              <Cabecalho id="emissao" ordem={ordem} ordenar={ordenar}>
+              {temExtrato && (
+                <th scope="col" className="px-2 py-3 font-semibold align-bottom" title="Concluído: paga, com situação, processo, empenho e referência">
+                  Status
+                </th>
+              )}
+              <Cabecalho justo id="emissao" ordem={ordem} ordenar={ordenar}>
                 Data de emissão
               </Cabecalho>
-              <Cabecalho id="cnpj" ordem={ordem} ordenar={ordenar}>
+              <Cabecalho justo id="cnpj" ordem={ordem} ordenar={ordenar}>
                 CNPJ
               </Cabecalho>
-              <Cabecalho id="orgao" ordem={ordem} ordenar={ordenar}>
+              <Cabecalho justo id="orgao" ordem={ordem} ordenar={ordenar}>
                 Órgão
               </Cabecalho>
-              <Cabecalho id="total" ordem={ordem} ordenar={ordenar} direita>
+              <Cabecalho justo id="total" ordem={ordem} ordenar={ordenar} direita>
                 Valor total
               </Cabecalho>
               {temExtrato && (
                 <Cabecalho
+                  justo
                   id="pago"
                   ordem={ordem}
                   ordenar={ordenar}
@@ -2483,20 +2611,24 @@ function NotasEmitidas({
                   Pago?
                 </Cabecalho>
               )}
-              <th scope="col" className="p-3 font-semibold">
+              <th scope="col" className="px-2 py-3 font-semibold align-bottom">
                 Situação
               </th>
-              <th scope="col" className="p-3 font-semibold">
+              <th scope="col" className="px-2 py-3 font-semibold align-bottom">
                 Processo
               </th>
               <th
                 scope="col"
-                className="p-3 font-semibold"
+                className="px-2 py-3 font-semibold align-bottom"
                 title="O empenho de cada nota, conferido com os pedidos que chegaram por e-mail. Quando o documento do órgão não traz empenho, vale o número da OF"
               >
                 Empenho
               </th>
-              <th scope="col" className="p-3 font-semibold" title="O processo, o pregão e a ordem escritos na nota">
+              <th
+                scope="col"
+                className="px-2 py-3 font-semibold align-bottom"
+                title="O processo, o pregão e a ordem escritos na nota ou, quando ela não diz, os do pedido ligado a ela"
+              >
                 Referência
               </th>
             </tr>
@@ -2506,13 +2638,16 @@ function NotasEmitidas({
               const abrir = aberta === n.numero;
               const info = central?.notas.get(n.numero);
               const fora = NOTA_FORA.has(info?.estado || '');
+              const st = statusDe.get(n.numero) || null;
+              const ref = referenciaDaNota(n, pedidoDaNota(n));
+              const alternar = () => setAberta(abrir ? null : n.numero);
               return (
                 <Fragment key={`${n.serie}-${n.numero}`}>
                   <tr className={`border-b border-slate-100 align-top ${abrir ? 'bg-[#0478CA]/5' : 'hover:bg-slate-50'} ${fora ? 'text-slate-500' : ''}`}>
-                    <td className="p-3 whitespace-nowrap">
+                    <td className="px-2 py-3 whitespace-nowrap">
                       <button
                         type="button"
-                        onClick={() => setAberta(abrir ? null : n.numero)}
+                        onClick={alternar}
                         aria-expanded={abrir}
                         className="font-bold text-[#0F2053] tabular-nums cursor-pointer hover:text-[#0369B3]"
                       >
@@ -2522,24 +2657,50 @@ function NotasEmitidas({
                         {n.numero}
                       </button>
                     </td>
-                    <td className="p-3 tabular-nums whitespace-nowrap">{dataBR(n.emissao || '')}</td>
-                    <td className="p-3 tabular-nums whitespace-nowrap">{n.cnpj}</td>
-                    <td className="px-2 py-3 min-w-[11rem]">
+                    {temExtrato && (
+                      <td className="px-2 py-3 min-w-[5.75rem]">
+                        {st ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={alternar}
+                              title="Abrir a nota"
+                              className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold cursor-pointer hover:underline underline-offset-2 ${
+                                st.id === 'concluida' ? 'bg-emerald-600 text-white' : 'bg-amber-200 text-amber-950'
+                              }`}
+                            >
+                              {st.id === 'concluida' ? 'Concluído' : 'Pendente'}
+                            </button>
+                            {st.id === 'pendente' && (
+                              <span className="block mt-0.5 text-xs text-slate-600">
+                                falta {st.faltam.map((f) => FALTAS.find(([id]) => id === f.id)?.[1]).join(', ')}
+                              </span>
+                            )}
+                            {st.aMao && <span className="block mt-0.5 text-xs text-slate-600">manualmente</span>}
+                          </>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                    )}
+                    <td className="px-2 py-3 tabular-nums whitespace-nowrap">{dataBR(n.emissao || '')}</td>
+                    <td className="px-2 py-3 text-xs leading-5 tabular-nums whitespace-nowrap">{n.cnpj}</td>
+                    <td className="px-2 py-3 min-w-[9.5rem]">
                       {n.orgao}
                       <span className="block text-xs text-slate-500">{n.municipio}</span>
                     </td>
-                    <td className={`p-3 text-right tabular-nums whitespace-nowrap font-bold ${fora ? 'line-through text-slate-400' : 'text-[#0F2053]'}`}>
+                    <td className={`px-2 py-3 text-right tabular-nums whitespace-nowrap font-bold ${fora ? 'line-through text-slate-400' : 'text-[#0F2053]'}`}>
                       {moeda(n.total)}
                     </td>
                     {temExtrato && (
-                      <td className="p-3">
+                      <td className="px-2 py-3">
                         {fora && daNota(n.numero)?.id === 'sem' ? (
                           <span className="text-slate-400">—</span>
                         ) : (
                           <>
-                            <SeloPago s={daNota(n.numero)} />
+                            <SeloPago s={daNota(n.numero)} abrir={alternar} />
                             {explicacao.has(n.numero) && (
-                              <span className={`block mt-0.5 text-xs max-w-[11rem] ${explicacao.get(n.numero) ? 'text-slate-600' : 'font-bold text-red-700'}`}>
+                              <span className={`block mt-0.5 text-xs max-w-[7.5rem] ${explicacao.get(n.numero) ? 'text-slate-600' : 'font-bold text-red-700'}`}>
                                 {explicacao.get(n.numero) || 'confira: pode ter ficado sem cobrar'}
                               </span>
                             )}
@@ -2547,10 +2708,10 @@ function NotasEmitidas({
                         )}
                       </td>
                     )}
-                    <td className="p-3 whitespace-nowrap">
+                    <td className="px-2 py-3 max-w-[6.5rem]">
                       {info?.estadoTexto ? (
                         <span
-                          className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${
+                          className={`inline-block rounded-xl px-2 py-0.5 text-xs font-bold ${
                             fora
                               ? 'bg-red-50 text-red-800'
                               : info.estado === 'dispensa'
@@ -2566,19 +2727,23 @@ function NotasEmitidas({
                         <span className="text-slate-400">—</span>
                       )}
                     </td>
-                    <td className="px-2 py-3 min-w-[7rem]">
+                    <td className="px-2 py-3 min-w-[5.5rem]">
                       <ProcessoDaNota info={info} porChave={porChave} />
                     </td>
-                    <td className="px-2 py-3 min-w-[10rem]">
-                      <EmpenhoDaNota c={conferencia?.get(n.numero)} />
+                    <td className="px-2 py-3 min-w-[9.25rem]">
+                      <EmpenhoDaNota c={conferencia?.get(n.numero)} arquivo={arquivoDe(n)} />
                     </td>
-                    <td className="px-2 py-3 text-slate-600 min-w-[9rem]">{referencia(n) || <span className="text-slate-400">—</span>}</td>
+                    <td className="px-2 py-3 text-slate-600 min-w-[8rem]">
+                      {ref.texto || <span className="text-slate-400">—</span>}
+                      {ref.doPedido && <span className="block text-xs text-slate-500">do pedido, a nota não diz</span>}
+                    </td>
                   </tr>
                   {abrir && (
                     <tr className="border-b border-slate-200 bg-[#0478CA]/5">
-                      <td colSpan={temExtrato ? 10 : 9} className="px-4 pb-4 pt-1">
+                      <td colSpan={temExtrato ? 11 : 9} className="px-4 pb-4 pt-1">
                         {/* no celular a tabela rola para o lado; a nota aberta fica na largura da tela */}
                         <div className="sticky left-4 w-[min(100%,calc(100vw-4rem))]">
+                          <PendenciasDaNota n={n} st={st} />
                           <PagamentoDaNota n={n} pedido={info?.pedido || info?.aMais || ''} verPedido={verPedido} />
                           <CobrancasDaNota n={n} />
                           <AcertosDaNota n={n} c={conferencia?.get(n.numero)} />
@@ -2627,7 +2792,7 @@ function NotasEmitidas({
           {lista.length > 0 && (
             <tfoot>
               <tr className="border-t-2 border-slate-200 font-bold text-[#0F2053]">
-                <td className="p-3" colSpan={4}>
+                <td className="p-3" colSpan={temExtrato ? 5 : 4}>
                   {lista.length} {lista.length === 1 ? 'nota' : 'notas'}
                   {lista.some((n) => !contam(n)) && (
                     <span className="block text-xs font-normal text-slate-500">o total não soma as canceladas, anuladas, duplicadas e perdas</span>
@@ -4643,8 +4808,13 @@ function AResolver({
                   <span>
                     <span className="block text-[15px] font-bold text-[#0F2053]">
                       {nomeDoPedido(pd)}
-                      {pd.empenho?.length ? ` · empenho ${pd.empenho.join(', ')}` : ''} ·{' '}
-                      {s?.falta ? `faltam ${moeda(s.falta)} de ${moeda(pd.total)}` : moeda(pd.total)}
+                      {pd.empenho?.length > 0 && (
+                        <>
+                          {' '}
+                          · empenho <ArquivoDoPedido pd={pd}>{pd.empenho.join(', ')}</ArquivoDoPedido>
+                        </>
+                      )}{' '}
+                      · {s?.falta ? `faltam ${moeda(s.falta)} de ${moeda(pd.total)}` : moeda(pd.total)}
                     </span>
                     <span className="block text-sm text-slate-600">
                       {pd.orgao} · chegou em {dataBR(pd.email?.data || pd.data)}
@@ -4676,7 +4846,8 @@ function AResolver({
               Mais {r.antigos.length} {r.antigos.length === 1 ? 'pedido antigo' : 'pedidos antigos'} (
               {moeda(soma(r.antigos, (pd) => central?.pedidos.get(pd.id)?.falta ?? pd.total))})
             </strong>{' '}
-            sem nota, ou com parte sem nota, há mais de {DIAS_PEDIDO_ANTIGO / 30} meses. Diga em cada um se foi entregue, cancelado ou se não vai ser entregue.{' '}
+            sem nota, ou com parte sem nota, há mais de {DIAS_PEDIDO_ANTIGO / 30} meses. Diga em cada um se continua em aberto, se foi entregue ou se foi
+            cancelado.{' '}
             <button type="button" onClick={() => verPedidosDe('conferir')} className="font-bold text-[#0369B3] underline cursor-pointer">
               Conferir um a um
             </button>
@@ -4760,6 +4931,8 @@ function ComoFicou({
   if (!s) return null;
   // com nota, só entra aqui quando o órgão escreveu depois (a entrega que ele diz não ter recebido)
   const resolver = ['aberto', 'atrasado', 'parcial', 'conferir'].includes(s.situacao) || (s.situacao === 'faturado' && recados.length > 0);
+  // "continua em aberto" é para o pedido parado há meses; o que já está na lista do que entregar não precisa
+  const parado = s.situacao === 'conferir' || (s.situacao === 'parcial' && !!s.antigo);
   if (!recados.length && !s.falta && !s.aMais?.length && !resolver && !s.resolvido) return null;
   return (
     <div className="mt-3 p-3 rounded-xl bg-white border border-slate-200 grid gap-2 text-[15px] text-slate-800">
@@ -4789,28 +4962,31 @@ function ComoFicou({
       )}
       {s.resolvido ? (
         <p>
-          <strong>{RESOLVIDO_COMO.find(([k]) => k === s.resolvido!.como)?.[1]}</strong>, marcado em {dataBR(s.resolvido.em)}
+          <strong className="inline-block first-letter:uppercase">{comoFoiResolvido(s.resolvido.como)}</strong> em {dataBR(s.resolvido.em)}
           {s.resolvido.por ? ` por ${s.resolvido.por}` : ''}.{' '}
-          <button type="button" onClick={() => resolverPedido(pd, '')} className="font-bold text-[#0369B3] underline cursor-pointer">
+          <button
+            type="button"
+            onClick={() => resolverPedido(pd, s.resolvido!.doLote ? DESFEITO : '')}
+            className="font-bold text-[#0369B3] underline cursor-pointer"
+          >
             Desfazer
           </button>
         </p>
-      ) : (
-        resolver && (
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Como este pedido ficou">
-            <span className="font-semibold">Como ficou?</span>
-            {RESOLVIDO_COMO.map(([k, nome]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => resolverPedido(pd, k)}
-                className="px-3.5 py-1.5 rounded-full border border-slate-300 bg-white text-sm font-bold text-slate-700 hover:border-[#0F2053] cursor-pointer"
-              >
-                {nome}
-              </button>
-            ))}
-          </div>
-        )
+      ) : null}
+      {(!s.resolvido || s.resolvido.como === 'aberto') && resolver && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Como este pedido ficou">
+          <span className="font-semibold">Como ficou?</span>
+          {RESOLVIDO_COMO.filter(([k]) => k !== 'aberto' || parado).map(([k, nome]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => resolverPedido(pd, k)}
+              className="px-3.5 py-1.5 rounded-full border border-slate-300 bg-white text-sm font-bold text-slate-700 hover:border-[#0F2053] cursor-pointer"
+            >
+              {nome}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -4920,7 +5096,7 @@ function Pedidos({
         pd.empenho.join(', '),
         pd.processo,
         pd.total,
-        SITUACAO_PEDIDO[sit(pd)]?.[0] || '',
+        s?.resolvido?.como === 'cancelado' ? 'Cancelado manualmente' : SITUACAO_PEDIDO[sit(pd)]?.[0] || '',
         s?.notas.join(', ') || '',
         s?.falta ?? (['faturado', 'cancelado', 'substituido', 'resolvido'].includes(sit(pd)) ? 0 : pd.total),
         pagamentoDe(pd)?.texto || '',
@@ -4978,8 +5154,8 @@ function Pedidos({
       </div>
       {situacao === 'conferir' && (
         <p className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[15px] text-amber-950 max-w-4xl">
-          Estes chegaram há mais de {DIAS_PEDIDO_ANTIGO / 30} meses e não têm nota, ou têm nota só de uma parte. Abra cada um e diga como ficou: ele sai da
-          lista para a equipe toda, e dá para desfazer.
+          Estes chegaram há mais de {DIAS_PEDIDO_ANTIGO / 30} meses e não têm nota, ou têm nota só de uma parte. Abra cada um e diga se continua em aberto, se
+          foi entregue ou se foi cancelado: ele sai desta lista para a equipe toda, e dá para desfazer.
         </p>
       )}
       <p className="mt-3 text-sm text-slate-600">
@@ -4991,7 +5167,7 @@ function Pedidos({
             As notas conhecidas vão até <strong>{dataBR(central.notasAte)}</strong>: pedido mais novo que isso ainda pode ter nota.
           </>
         )}{' '}
-        <strong className="text-[#0F2053]">Clique na data para abrir o pedido e ver onde comprar cada item.</strong>
+        <strong className="text-[#0F2053]">Clique na data para abrir o pedido e ver onde comprar cada item, e no número do empenho para baixar o PDF.</strong>
       </p>
       <FonteDasPesquisas p={pesquisas} />
 
@@ -5077,7 +5253,15 @@ function Pedidos({
                           ))
                         : pd.processo || <span className="text-slate-400">—</span>}
                     </td>
-                    <td className="p-3 tabular-nums">{pd.empenho.join(', ') || <span className="text-slate-400">—</span>}</td>
+                    <td className="p-3 tabular-nums">
+                      {pd.empenho.length || pd.pdf ? (
+                        <ArquivoDoPedido pd={pd} className="font-semibold">
+                          {pd.empenho.join(', ') || 'baixar o PDF'}
+                        </ArquivoDoPedido>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
                     <td className="p-3 text-right tabular-nums whitespace-nowrap font-bold text-[#0F2053]">{moeda(pd.total)}</td>
                     <td className="p-3 tabular-nums whitespace-nowrap">
                       {s?.prazo ? (
@@ -5101,7 +5285,9 @@ function Pedidos({
                         <span className="block mt-0.5 text-xs font-bold text-red-700 whitespace-nowrap">venceu há {diasDesde(s.prazo)}</span>
                       )}
                       {s?.falta != null && <span className="block text-xs text-amber-900 font-semibold whitespace-nowrap">faltam {moeda(s.falta)}</span>}
-                      {s?.resolvido && <span className="block text-xs text-slate-600">{RESOLVIDO_COMO.find(([k]) => k === s.resolvido!.como)?.[1]}</span>}
+                      {s?.resolvido && s.resolvido.como !== 'aberto' && (
+                        <span className="block text-xs text-slate-600">{comoFoiResolvido(s.resolvido.como)}</span>
+                      )}
                       {s?.outro && porId.get(s.outro) && (
                         <button type="button" onClick={() => abrir(s.outro!)} className="block text-xs font-semibold text-[#0369B3] underline cursor-pointer">
                           {nomeDoPedido(porId.get(s.outro)!)}
@@ -5182,9 +5368,15 @@ function Pedidos({
                                 >
                                   Abrir o e-mail
                                 </a>{' '}
-                                <span className="text-slate-500">
-                                  ({pd.email.assunto} · {pd.email.arquivo})
-                                </span>
+                                <span className="text-slate-500">({pd.email.assunto})</span>
+                                {pd.pdf && (
+                                  <>
+                                    {' · '}
+                                    <ArquivoDoPedido pd={pd} className="font-semibold">
+                                      Baixar o PDF do pedido
+                                    </ArquivoDoPedido>
+                                  </>
+                                )}
                               </p>
                             )}
                           </div>

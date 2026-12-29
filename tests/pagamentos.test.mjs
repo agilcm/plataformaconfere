@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { montarCentral, recadosDosPedidos } from '../src/lib/privado/central.js';
 import {
+  abrirParciais,
   aReceber,
   dataDoExtrato,
   juntarArquivos,
   lerExtrato,
+  lerValor,
   montarPagamentos,
   notaDoLancamento,
   notasDoExtrato,
@@ -135,6 +137,27 @@ test('vale o mais novo: extrato publicado, o importado no site e a nota marcada 
     [31],
     'para a planilha da equipe vai só o que mudou',
   );
+});
+
+test('pago parcialmente à mão: quanto entrou vem cifrado, falta o resto, e o extrato que ainda diz em aberto não apaga a marca', async () => {
+  const velho = em('2026-12-01', linha('NF 33', 'Em aberto', 100));
+  const fechadas = new Map([
+    [33, { pago: '2026-12-10', em: '2026-12-10T10:00:00.000Z', por: 'Allan', cofre: 'x33' }],
+    [34, { pago: '2026-12-10', em: '2026-12-10T10:00:00.000Z', por: '', cofre: 'estragado' }],
+    [35, { pago: '2026-12-10', em: '2026-12-10T10:00:00.000Z', por: '' }],
+  ]);
+  const marcas = await abrirParciais(fechadas, async (c) => (c === 'x33' ? { recebido: 40 } : Promise.reject(new Error('outra chave'))));
+  const n = { numero: 33, emissao: '2026-11-01', total: 100 };
+  const s = situacaoDaNota(n, montarPagamentos([velho], marcas), '2026-12-29');
+  assert.deepEqual([s.id, s.texto, s.falta, s.recebido, s.pagoEm, s.aMao, s.atrasada], ['parte', 'Pago parcialmente', 60, 40, '2026-12-10', true, true]);
+  assert.match(s.detalhe, /faltam R\$\s60,00/);
+  // sem abrir o valor, continua devendo tudo; a que não está no extrato usa o total da nota
+  assert.deepEqual([situacaoDaNota({ ...n, numero: 34 }, montarPagamentos([velho], marcas), '2026-12-29').falta, montarPagamentos([velho], marcas).notas.get(35).situacao], [100, 'pago']);
+  // um extrato mais novo que ainda mostra a nota inteira em aberto não sabe da parte que entrou; se ele diz que foi paga, foi paga
+  assert.equal(montarPagamentos([em('2026-12-20', linha('NF 33', 'Em aberto', 100))], marcas).notas.get(33).situacao, 'parte');
+  assert.equal(montarPagamentos([em('2026-12-20', linha('NF 33', 'Conciliado', 100, { movimento: '18/12/2026' }))], marcas).notas.get(33).situacao, 'pago');
+  for (const [texto, valor] of [['1.234,56', 1234.56], ['500', 500], ['R$ 1.500', 1500], ['12.5', 12.5], ['12.50', 12.5], ['1.234.567,8', 1234567.8], ['', 0], ['abc', 0], ['-5', 0]])
+    assert.equal(lerValor(texto), valor, texto);
 });
 
 const item = (descricao, quantidade, unitario) => ({ descricao, un: 'UN', quantidade, unitario, total: quantidade * unitario });

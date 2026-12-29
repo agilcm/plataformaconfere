@@ -9,6 +9,7 @@ import {
   PREFIXO_CANCELADA,
   PREFIXO_COBRADA,
   PREFIXO_COBRANCA,
+  PREFIXO_CONCLUIDA,
   PREFIXO_EMPENHO,
   PREFIXO_NOTA,
 } from './privado/pagamentosDaEquipe.js';
@@ -63,7 +64,7 @@ export interface MeuEdital {
     idPortal?: string;
     // do funil: o número do WhatsApp em que a mensagem foi aberta (ou "e-mail")
     para?: string;
-    // o extrato do Conta Azul importado no site, cifrado (pagamentosDaEquipe.js)
+    // o extrato do Conta Azul importado no site, ou quanto entrou de uma nota paga em parte, cifrado (pagamentosDaEquipe.js)
     cofre?: string;
   };
   // 'pedido': os registros da central (pedido resolvido, nota paga, cobrança, extrato)
@@ -134,15 +135,17 @@ function assinar(aviso: () => void) {
 const VAZIO: Record<string, MeuEdital> = {};
 // a lista separada em editais, funil, números sem WhatsApp e pedidos resolvidos (refeita só quando a lista muda)
 type Lista = Record<string, MeuEdital>;
-export type PedidoResolvido = { como: string; por: string; em: string };
+/** doLote: a marca também veio na lista publicada (pedidosResolvidos.js) */
+export type PedidoResolvido = { como: string; por: string; em: string; doLote?: boolean };
 const NENHUM: Map<string, PedidoResolvido> = new Map();
 export type PagamentosDaEquipe = {
-  notas: Map<number, { pago: string; em: string; por: string }>;
+  notas: Map<number, { pago: string; em: string; por: string; cofre?: string; recebido?: number }>;
   cobrancas: Map<string, { em: string; por: string; notas: number[] }>;
   extrato: { em: string; cofre: string } | null;
   canceladas: Map<number, { em: string; por: string }>;
   cobradas: Map<number, { em: string; por: string }>;
   empenhos: Map<number, { empenho: string; em: string; por: string }>;
+  concluidas: Map<number, { em: string; por: string }>;
 };
 const SEM_PAGAMENTOS = pagamentosDaEquipe({}) as PagamentosDaEquipe;
 let separada: {
@@ -242,16 +245,20 @@ function registrarDaCentral(id: string, nota: string, edital: Partial<MeuEdital[
   gravar({ ...ler(), [id]: nova }, removidos);
 }
 
-/** Marca uma nota como paga no dia dado (AAAA-MM-DD) ou, com '', desfaz. Para a planilha da equipe não vai o valor. */
-export function marcarNotaPaga(n: { numero: number; orgao: string; municipio?: string }, pagoEm: string) {
+/**
+ * Marca uma nota como paga no dia dado (AAAA-MM-DD) ou, com '', desfaz. Para a planilha da equipe não vai o valor.
+ * @param cofre  paga em parte: quanto entrou, já cifrado com a chave das listas
+ */
+export function marcarNotaPaga(n: { numero: number; orgao: string; municipio?: string }, pagoEm: string, cofre = '') {
   const id = PREFIXO_NOTA + n.numero;
   if (!pagoEm) return removerMeuEdital(id);
-  registrarDaCentral(id, 'pago', {
+  registrarDaCentral(id, cofre ? 'parte' : 'pago', {
     titulo: `NF ${n.numero}`,
-    objeto: 'Nota paga (marcada à mão)',
+    objeto: `Nota paga${cofre ? ' em parte' : ''} (marcada à mão)`,
     orgao: n.orgao,
     municipio: n.municipio || '',
     propostasAte: pagoEm,
+    ...(cofre ? { cofre } : {}),
   });
 }
 
@@ -261,6 +268,13 @@ export function marcarNotaCancelada(n: NotaMarcada, sim = true) {
   const id = PREFIXO_CANCELADA + n.numero;
   if (!sim) return removerMeuEdital(id);
   registrarDaCentral(id, 'cancelada', { titulo: `NF ${n.numero}`, objeto: 'Nota cancelada (marcada à mão)', orgao: n.orgao, municipio: n.municipio || '' });
+}
+
+/** Dá a nota por concluída mesmo faltando alguma coisa ou, com false, desfaz */
+export function marcarNotaConcluida(n: NotaMarcada, sim = true) {
+  const id = PREFIXO_CONCLUIDA + n.numero;
+  if (!sim) return removerMeuEdital(id);
+  registrarDaCentral(id, 'concluida', { titulo: `NF ${n.numero}`, objeto: 'Nota concluída (marcada à mão)', orgao: n.orgao, municipio: n.municipio || '' });
 }
 
 /** Guarda o empenho de uma nota que o e-mail não disse qual é ou, com '', apaga */
@@ -290,8 +304,8 @@ export function guardarExtrato(em: string, cofre: string, resumo: string) {
 }
 
 /**
- * Resolve um pedido à mão (entregue e com nota, cancelado pelo órgão, não vai entregar) ou, com '', devolve à lista. Para a
- * planilha da equipe vai só o número do documento e o órgão.
+ * Resolve um pedido à mão (RESOLVIDO_COMO: continua em aberto, entregue, cancelado, não vai entregar) ou, com '', apaga a marca.
+ * Para a planilha da equipe vai só o número do documento e o órgão.
  */
 export function resolverPedido(pd: { id: string; documento: { tipo: string; numero: string }; orgao: string; cidade?: string }, como: string) {
   const id = PREFIXO_PEDIDO + pd.id;

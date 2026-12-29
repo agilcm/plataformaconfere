@@ -20,11 +20,11 @@ import { montarCentral, pedidosCobrados, pedidosParaEntregar, recadosDosPedidos 
 import { montarConcorrer } from '../src/lib/privado/concorrer.js';
 import { nomeDoPedido } from '../src/lib/privado/nomePedido.js';
 import { cobrancasDoGrupo, cobrancasPorNota, comoCobrou, ligarCobrancas } from '../src/lib/privado/cobrancas.js';
-import { aReceber, montarPagamentos, notasDoExtrato } from '../src/lib/privado/pagamentos.js';
+import { abrirParciais, aReceber, montarPagamentos, notasDoExtrato } from '../src/lib/privado/pagamentos.js';
 import { comOQueAEquipeDisse, pagamentosDaEquipe } from '../src/lib/privado/pagamentosDaEquipe.js';
 import { completarRef } from '../src/lib/privado/notas.js';
 import { participacoes } from '../src/lib/privado/participacoes.js';
-import { pedidosResolvidos } from '../src/lib/privado/pedidosResolvidos.js';
+import { juntarResolvidos, pedidosResolvidos } from '../src/lib/privado/pedidosResolvidos.js';
 import { montarDisputas } from '../src/lib/privado/portal.js';
 import { meusEditais } from './meus-editais.mjs';
 import { esc, telegram } from './telegram.mjs';
@@ -187,15 +187,22 @@ async function main() {
   const editais = await meusEditais().catch((e) => console.log(`::warning::Avisos: ${e.message}`));
   // pago ou não pago: o extrato publicado, o que a equipe importou no site e as notas marcadas à mão
   const daEquipe = pagamentosDaEquipe(editais);
+  const abrirCofre = async (cofre) => JSON.parse(gunzipSync(await decifrar(deBase64(cofre), chave)).toString('utf8'));
   const importado = daEquipe.extrato
-    ? await decifrar(deBase64(daEquipe.extrato.cofre), chave)
-        .then((b) => JSON.parse(gunzipSync(b).toString('utf8')))
-        .catch(() => console.log('::warning::Avisos: não abri o extrato importado no site.'))
+    ? await abrirCofre(daEquipe.extrato.cofre).catch(() => console.log('::warning::Avisos: não abri o extrato importado no site.'))
     : null;
-  const pagamentos = montarPagamentos([extrato, importado], daEquipe.notas);
+  const pagamentos = montarPagamentos([extrato, importado], await abrirParciais(daEquipe.notas, abrirCofre));
   const lidas = (listaNotas?.notas || []).map(completarRef);
   const notas = comOQueAEquipeDisse([...lidas, ...notasDoExtrato(pagamentos, lidas)], daEquipe);
-  const central = montarCentral(processos, notas, pedidos?.pedidos || [], agora, controle, pedidosResolvidos(editais), pagamentos.em);
+  const central = montarCentral(
+    processos,
+    notas,
+    pedidos?.pedidos || [],
+    agora,
+    controle,
+    juntarResolvidos(pedidos?.resolvidos, pedidosResolvidos(editais)),
+    pagamentos.em,
+  );
   const disputas = montarDisputas(alertas?.alertas || [], processos, agora);
   const vaiEntrar = participacoes(editais);
   const agenda = montarAgenda({ disputas, pedidos: pedidos?.pedidos || [], central, processos, participacoes: vaiEntrar }, agora);

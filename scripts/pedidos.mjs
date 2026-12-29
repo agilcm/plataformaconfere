@@ -8,7 +8,10 @@
 //       quando o PDF não diz o órgão (o cabeçalho é uma imagem), o manifesto pode levar "orgao", "cnpj" e "cidade"
 //       grava o lote (JSON, fica só na máquina de quem roda) e mostra o que leu
 //   node scripts/pedidos.mjs selar <lote.json> [equipe.json|URL]
-//       sela o lote com a chave pública da equipe (a do site, se não disser outra) e anota os e-mails lidos em dados/privado/pedidos-lidos.json
+//       sela o lote com a chave pública da equipe (a do site, se não disser outra) e anota os e-mails lidos em dados/privado/pedidos-lidos.json.
+//       Os PDFs que o "ler" leu vão junto (scripts/arquivos-pedidos.mjs): no site, o clique no número do empenho baixa o arquivo
+//   node scripts/pedidos.mjs arquivos <pasta> <lote.json> [equipe.json|URL]
+//       sela só os PDFs dos pedidos do lote (os que já foram publicados sem o arquivo)
 //   node scripts/pedidos.mjs lido <id-do-email>
 //       diz se o e-mail já foi lido (para a leitura diária pular)
 //   node scripts/pedidos.mjs marcar <id-do-email> [...]
@@ -20,9 +23,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { cancelamentoEm, lerPedido } from '../src/lib/privado/pedidos.js';
+import { arquivosDaPasta, dividirPacote, empacotar } from './arquivos-pedidos.mjs';
 import { chavePublicaDe, juntarPedido, PASTA_SELOS, selar } from './equipe.mjs';
 
 export const LIDOS = `${PASTA_SELOS}/pedidos-lidos.json`;
@@ -108,11 +112,22 @@ export function lerLote(pasta, manifesto) {
   return { versao: 1, atualizadoEm: new Date().toISOString(), pedidos, emails: [...new Set(manifesto.map((m) => marcaDoEmail(m.mensagem)))], naoPedidos };
 }
 
+/** Grava o próximo lote de pedidos do dia: pedidos--2026-12-29, pedidos--2026-12-29-2... */
+async function gravarLote(dados, publica) {
+  mkdirSync(PASTA_SELOS, { recursive: true });
+  const hoje = new Date().toISOString().slice(0, 10);
+  let nome = `pedidos--${hoje}`;
+  for (let k = 2; existsSync(`${PASTA_SELOS}/${nome}.equipe`); k++) nome = `pedidos--${hoje}-${k}`;
+  const selo = selar(gzipSync(Buffer.from(JSON.stringify(dados)), { level: 9 }), publica);
+  writeFileSync(`${PASTA_SELOS}/${nome}.equipe`, selo);
+  return { arquivo: `${PASTA_SELOS}/${nome}.equipe`, bytes: selo.length };
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (cmd === 'ler') {
     const [pasta, manifestoArq, saida = 'pedidos-lote.json'] = args;
-    const lote = lerLote(pasta, JSON.parse(readFileSync(manifestoArq, 'utf8')));
+    const lote = { ...lerLote(pasta, JSON.parse(readFileSync(manifestoArq, 'utf8'))), pasta: resolve(pasta) };
     writeFileSync(saida, JSON.stringify(lote, null, 1));
     for (const p of lote.pedidos)
       console.log(
@@ -123,21 +138,30 @@ async function main() {
   } else if (cmd === 'selar') {
     const [arquivo, origem] = args;
     const lote = JSON.parse(readFileSync(arquivo, 'utf8'));
-    const { naoPedidos: _fora, emails, ...dados } = lote;
+    const { naoPedidos: _fora, emails, pasta, ...dados } = lote;
     mkdirSync(PASTA_SELOS, { recursive: true });
     const hoje = new Date().toISOString().slice(0, 10);
-    let nome = `pedidos--${hoje}`;
-    for (let k = 2; existsSync(`${PASTA_SELOS}/${nome}.equipe`); k++) nome = `pedidos--${hoje}-${k}`;
     if (dados.pedidos.length || dados.cancelados?.length) {
-      const selo = selar(gzipSync(Buffer.from(JSON.stringify(dados)), { level: 9 }), await chavePublicaDe(origem));
-      writeFileSync(`${PASTA_SELOS}/${nome}.equipe`, selo);
-      console.log(`${PASTA_SELOS}/${nome}.equipe: ${dados.pedidos.length} pedidos, ${selo.length} bytes.`);
+      const { lista, fora } = arquivosDaPasta(pasta || dirname(arquivo), dados.pedidos);
+      const g = await gravarLote({ ...dados, ...(lista.length ? empacotar(lista) : {}) }, await chavePublicaDe(origem));
+      console.log(`${g.arquivo}: ${dados.pedidos.length} pedidos, ${lista.length} PDFs, ${g.bytes} bytes.`);
+      if (fora.length) console.log(`${fora.length} pedidos sem o PDF (não está na pasta, ou é grande demais): o arquivo fica só no e-mail.`);
     } else console.log('Nenhum pedido novo: nada selado.');
     const l = lidos();
     l.emails = [...new Set([...l.emails, ...(emails || [])])].sort();
     l.lidosAte = hoje;
     writeFileSync(LIDOS, `${JSON.stringify(l, null, 1)}\n`);
     console.log(`${LIDOS}: ${l.emails.length} e-mails lidos.`);
+  } else if (cmd === 'arquivos') {
+    const [pasta, arquivo, origem] = args;
+    if (!pasta || !arquivo) throw new Error('uso: node scripts/pedidos.mjs arquivos <pasta> <lote.json>');
+    const { lista, fora } = arquivosDaPasta(pasta, JSON.parse(readFileSync(arquivo, 'utf8')).pedidos, Infinity);
+    const publica = await chavePublicaDe(origem);
+    for (const lote of dividirPacote(empacotar(lista))) {
+      const g = await gravarLote(lote, publica);
+      console.log(`${g.arquivo}: ${lote.arquivos.length} PDFs, ${g.bytes} bytes.`);
+    }
+    console.log(`${lista.length} PDFs selados; ${fora.length} pedidos sem o PDF.`);
   } else if (cmd === 'lido') {
     console.log(lidos().emails.includes(marcaDoEmail(args[0])) ? 'sim' : 'não');
   } else if (cmd === 'marcar') {
@@ -157,7 +181,7 @@ async function main() {
     lote.cancelados = [...new Set([...(lote.cancelados || []), id])];
     writeFileSync(arquivo, `${JSON.stringify(lote, null, 1)}\n`);
     console.log(`${arquivo}: ${tipo.toUpperCase()} ${numeroDoc} cancelado (id ${id}).`);
-  } else throw new Error('use "ler", "selar", "lido", "marcar" ou "cancelar"');
+  } else throw new Error('use "ler", "selar", "arquivos", "lido", "marcar" ou "cancelar"');
 }
 
 if (import.meta.url === `file://${process.argv[1]}`)

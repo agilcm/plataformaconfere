@@ -793,7 +793,8 @@ const citadosEm = (texto, lista) => {
  * @param {any[]} pedidos    pedidos lidos do e-mail
  * @param {Date} hoje
  * @param {any} [controle]   planilha de controle do Allan: licitacoes, itens, notas, itensNota
- * @param {Map<string, { como: string }>} [resolvidos]  pedidos que a equipe resolveu à mão ("entregue", "cancelado", "nao-vai")
+ * @param {Map<string, { como: string }>} [resolvidos]  pedidos que a equipe resolveu à mão ("aberto", "entregue", "cancelado",
+ *   "nao-vai"; ver pedidosResolvidos.js)
  * @param {string} [extratoAte]  dia do extrato do Conta Azul, que lista toda nota emitida, paga ou não: até ele, pedido sem nota
  *   está mesmo sem nota, ainda que a última nota seja de antes
  */
@@ -904,8 +905,11 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     const desde = dia(pd.email?.data) || dia(pd.data);
     const entre = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 864e5);
     // sem nota há meses: já foi entregue de outro jeito, cancelado ou trocado; é para conferir, não para correr
-    const antigo = !!desde && entre(desde, hojeTexto) > DIAS_PEDIDO_ANTIGO;
     const maoDaEquipe = resolvidos?.get(pd.id);
+    // "continua em aberto": a equipe já conferiu, e o pedido velho volta para a lista do que entregar
+    const segueAberto = maoDaEquipe?.como === 'aberto';
+    const antigo = !segueAberto && !!desde && entre(desde, hojeTexto) > DIAS_PEDIDO_ANTIGO;
+    const resolvido = !!maoDaEquipe && !segueAberto;
     if (s.notas.length) {
       // o que ainda não saiu em nota: pelo valor e, para dizer quais itens, pelo preço de cada linha
       const dasNotas = s.notas.map((k) => notasPorNumero.get(k));
@@ -919,8 +923,25 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
         if (Math.abs(somar(itensFaltando, (i) => i.total) - falta) <= Math.max(0.05, falta * 0.02)) s.itensFaltando = itensFaltando;
       }
     }
-    s.situacao =
-      s.falta && !maoDaEquipe ? 'parcial' : s.notas.length ? 'faturado' : maoDaEquipe ? 'resolvido' : antigo ? 'conferir' : atrasou ? 'atrasado' : 'aberto';
+    // cancelado à mão: o que já saiu em nota continua valendo, e o resto do pedido deixa de faltar
+    const cancelado = maoDaEquipe?.como === 'cancelado';
+    if (cancelado) {
+      delete s.falta;
+      delete s.itensFaltando;
+    }
+    s.situacao = cancelado
+      ? 'cancelado'
+      : s.falta && !resolvido
+        ? 'parcial'
+        : s.notas.length
+          ? 'faturado'
+          : resolvido
+            ? 'resolvido'
+            : antigo
+              ? 'conferir'
+              : atrasou
+                ? 'atrasado'
+                : 'aberto';
     if (maoDaEquipe) s.resolvido = maoDaEquipe;
     // o prazo passou e o pedido ainda pede entrega. Só é atraso (atrasou) quando as notas lidas já passaram do prazo: senão a
     // nota pode ter saído depois da última que a central leu, e a tela diz isso em vez de esconder o pedido
