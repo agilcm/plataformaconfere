@@ -2239,6 +2239,7 @@ function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; ve
           {s.detalhe && ` ${s.detalhe}`}
           {levou != null && levou >= 0 && `, ${levou === 0 ? 'no dia da nota' : `${levou} ${levou === 1 ? 'dia' : 'dias'} depois da nota`}`}
           {s.falta > 0 && s.vencimento && ` · vencimento no Conta Azul: ${dataBR(s.vencimento)}`}
+          {s.depoisDoExtrato && ' · emitida depois do último extrato do Conta Azul'}
         </span>
       )}
       {s && s.falta > 0 && (

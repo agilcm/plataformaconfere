@@ -259,13 +259,16 @@ export function notasDoExtrato(pagamentos, notas = []) {
 /** Não pagou em tantos dias depois da nota: passa a ser atraso (o prazo comum dos editais é de 30 dias) */
 export const DIAS_PARA_PAGAR = 30;
 
+/** Emitida no dia do último extrato, ou depois: ele ainda não tinha como trazer a nota, e ela está por receber */
+const depoisDoExtrato = (n, pagamentos) => !pagamentos.notas.has(n.numero) && !!dia(n.emissao) && dia(n.emissao) >= diaBrasilia(pagamentos.em);
+
 /**
  * A situação de uma nota para a tela.
  * @param {any} n  a nota (número, emissão, total)
  * @param {ReturnType<typeof montarPagamentos> | null} pagamentos
  * @param {string} [hoje]
  * @returns {{ id: 'pago' | 'aberto' | 'parte' | 'perda' | 'sem', texto: string, detalhe: string, atrasada: boolean, dias: number | null, falta: number, pagoEm: string, vencimento: string, aMao: boolean } | null}
- *   null: ainda não há extrato; sem: a nota não aparece no extrato
+ *   null: ainda não há extrato; sem: a nota não aparece no extrato, e já devia (a emitida depois dele vem em aberto, com `depoisDoExtrato`)
  */
 export function situacaoDaNota(n, pagamentos, hoje = diaBrasilia(new Date())) {
   if (!n || !pagamentos?.em) return null;
@@ -276,21 +279,22 @@ export function situacaoDaNota(n, pagamentos, hoje = diaBrasilia(new Date())) {
   const dias = emitida ? Math.max(0, diasEntre(emitida, hoje)) : null;
   const ha = dias == null ? '' : dias === 0 ? 'emitida hoje' : `há ${dias} ${dias === 1 ? 'dia' : 'dias'}`;
   const base = { atrasada: false, dias, falta: 0, pagoEm: p?.pagoEm || '', vencimento: p?.vencimento || '', aMao: !!p?.aMao };
-  if (!p) return { ...base, id: 'sem', texto: 'Sem lançamento', detalhe: 'não está no extrato do Conta Azul' };
-  if (p.situacao === 'pago')
+  const nova = depoisDoExtrato(n, pagamentos);
+  if (!p && !nova) return { ...base, id: 'sem', texto: 'Sem lançamento', detalhe: 'não está no extrato do Conta Azul' };
+  if (p?.situacao === 'pago')
     return {
       ...base,
       id: 'pago',
       texto: 'Pago',
       detalhe: `${p.pagoEm ? `em ${dataBr(p.pagoEm)}` : ''}${p.aMao ? `${p.pagoEm ? ' · ' : ''}marcado à mão` : ''}`,
     };
-  if (p.situacao === 'perda') return { ...base, id: 'perda', texto: 'Perda', detalhe: 'não vai receber' };
-  const total = p.valor ?? n.total ?? 0;
-  const falta = p.situacao === 'parte' ? (p.falta ?? arred(Math.max(0, total - (p.recebido || 0)))) : total;
+  if (p?.situacao === 'perda') return { ...base, id: 'perda', texto: 'Perda', detalhe: 'não vai receber' };
+  const total = p?.valor ?? n.total ?? 0;
+  const falta = p?.situacao === 'parte' ? (p.falta ?? arred(Math.max(0, total - (p.recebido || 0)))) : total;
   const atrasada = dias != null && dias > DIAS_PARA_PAGAR;
-  if (p.situacao === 'parte')
+  if (p?.situacao === 'parte')
     return { ...base, id: 'parte', texto: 'Pago parcialmente', detalhe: `faltam ${moeda(falta)}`, falta, atrasada, recebido: p.recebido || 0 };
-  return { ...base, id: 'aberto', texto: 'Não pago', detalhe: ha, falta, atrasada };
+  return { ...base, id: 'aberto', texto: 'Não pago', detalhe: ha, falta, atrasada, ...(nova ? { depoisDoExtrato: true } : {}) };
 }
 
 /** O pagamento de um pedido, pelas notas dele: pago, pago parcialmente, não pago, perda; null sem nota (ou sem extrato) */
@@ -503,7 +507,7 @@ export function semLancamento(notas, central, pagamentos, pedidos = []) {
     });
   };
   return notas
-    .filter((n) => !pagamentos.notas.has(n.numero) && central?.notas.get(n.numero)?.estado === 'valida')
+    .filter((n) => !pagamentos.notas.has(n.numero) && !depoisDoExtrato(n, pagamentos) && central?.notas.get(n.numero)?.estado === 'valida')
     .map((n) => {
       const outra = refeitaEm(n);
       const pd = porId.get(central.notas.get(n.numero)?.pedido || '');

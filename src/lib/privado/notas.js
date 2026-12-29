@@ -51,7 +51,7 @@ const formatarCnpj = (c) => String(c).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{
 
 // pedaços das informações complementares que não servem à central (e os dados bancários, que não devem ser guardados)
 const FORA_DA_OBS =
-  /dados para pagamento|banco|ag[eê]ncia|cooperativa|conta|favorecido|pix|trib(?:utos)?\.? aprox|aproximado dos tributos|ibpt|documento emitido por me|simples nacional|gera direito a cr[eé]dito/i;
+  /ados para pagamento|banco|ag[eê]ncia|cooperativa|conta|favorecido|pix|trib(?:utos)?\.? aprox|aproximado dos tributos|ibpt|documento emitido por me|simples nacional|gera direito a cr[eé]dito/i;
 
 /** As informações complementares sem os dados de pagamento e os avisos fixos ("Empenho: No:1618/2026") */
 export function obsDaNfe(infCpl) {

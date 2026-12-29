@@ -35,6 +35,8 @@ function xmlNfe({ chave = CHAVE, numero = 401, emit = CNPJ_AGIL, tpNF = '1', fin
 
 test('NF-e da AGIL pelo XML: campos, itens, referências e sem dados de pagamento', () => {
   const n = lerNfeXml(xmlNfe());
+  // o texto padrão da nota já saiu sem a primeira letra
+  assert.equal(obsDaNfe('Empenho: No:4321/2026 #ados para pagamento:#Banco: BANCO TESTE'), 'Empenho: No:4321/2026');
   assert.deepEqual(
     { ...n, itens: undefined, ref: undefined },
     {

@@ -2,5 +2,9 @@
  "versao": 1,
  "sobre": "E-mails de NF-e já lidos (SHA-256 do id; nada do conteúdo).",
  "lidosAte": "2026-12-29",
- "emails": []
+ "emails": [
+  "08722ef557b5d79ddd11",
+  "680b45e01a6c429ff931",
+  "78ccef74e35307046379"
+ ]
 }

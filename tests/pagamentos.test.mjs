@@ -264,6 +264,13 @@ test('situação da nota e do pedido para a tela', () => {
   assert.deepEqual([s(54, '2026-12-28').detalhe, s(54, '2026-12-28').atrasada], ['há 1 dia', false], 'até 30 dias da nota não é atraso');
   assert.deepEqual([s(52).id, s(53).id], ['perda', 'sem']);
   assert.equal(situacaoDaNota(n(50), montarPagamentos([]), HOJE), null, 'sem extrato, nada a dizer');
+  // emitida no dia do extrato, ou depois: ele não tinha como falar dela, e ela está por receber
+  assert.deepEqual([s(60, HOJE).id, s(60, HOJE).detalhe, s(60, HOJE).falta, s(60, HOJE).depoisDoExtrato], ['aberto', 'emitida hoje', 60, true]);
+  assert.deepEqual([situacaoDaNota(n(61, '2027-01-02'), pg, '2027-02-20').atrasada, s(51).depoisDoExtrato], [true, undefined]);
+  const novas = [n(60, HOJE), n(53)];
+  const daCentral = { notas: new Map([60, 53].map((k) => [k, { processos: [], estado: 'valida' }])), pedidos: new Map() };
+  assert.deepEqual(semLancamento(novas, daCentral, pg).map((x) => x.nota.numero), [53], 'a nova não é nota esquecida');
+  assert.deepEqual([aReceber({ notas: novas, central: daCentral, pagamentos: pg }, HOJE).total, aReceber({ notas: novas, central: daCentral, pagamentos: pg }, HOJE).notas], [60, 1]);
   const porNumero = new Map([50, 51, 52, 54].map((k) => [k, n(k)]));
   const pd = (...k) => situacaoDoPedido(k, porNumero, pg, HOJE);
   assert.equal(pd(), null);

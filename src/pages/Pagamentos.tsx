@@ -85,6 +85,8 @@ export interface SituacaoPagamento {
   falta: number;
   /** pago parcialmente: quanto já entrou */
   recebido?: number;
+  /** emitida depois do último extrato, que por isso não fala dela */
+  depoisDoExtrato?: boolean;
   pagoEm: string;
   vencimento: string;
   aMao: boolean;
