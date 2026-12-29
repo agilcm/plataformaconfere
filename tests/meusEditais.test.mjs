@@ -146,10 +146,10 @@ test('pedido resolvido à mão: fica na lista da equipe, fora dos editais e do f
     const { retornosDoFunil } = await import('../src/lib/funilAviso.js');
     const { participacoes } = await import('../src/lib/privado/participacoes.js');
     const lista = () => JSON.parse(guardado.get('agilcm:meus-editais') || '{}');
-    const pd = { id: 'abc123', documento: { tipo: 'OF', numero: '43001' }, orgao: 'Prefeitura Municipal de Vila Inventada', total: 6.8, itens: [{ descricao: 'CLIPS' }] };
+    const pd = { id: 'abc123', documento: { tipo: 'OF', numero: '43001' }, orgao: 'Prefeitura Municipal de Vila Inventada', total: 7654.32, itens: [{ descricao: 'CLIPS' }] };
     m.resolverPedido(pd, 'nao-vai');
     assert.deepEqual([...pedidosResolvidos(lista())].map(([id, r]) => [id, r.como]), [['abc123', 'nao-vai']]);
-    assert.doesNotMatch(JSON.stringify(lista()), /CLIPS|6\.8/, 'nem item nem valor vão para a planilha da equipe');
+    assert.doesNotMatch(JSON.stringify(lista()), /CLIPS|7654/, 'nem item nem valor vão para a planilha da equipe');
     assert.deepEqual([retornosDoFunil(lista(), '2026-12-28').noFunil.size, participacoes(lista()).length], [0, 0]);
     // a cópia de segurança leva a marca; desfazer vai para a equipe como remoção
     const copia = m.exportarMeusEditais();
