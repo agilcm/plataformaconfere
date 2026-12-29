@@ -15,7 +15,7 @@ export const PREFIXO_EMPENHO = 'funil:nf-empenho:';
 /** O registro é da central (nota ou pagamento), e não uma empresa do funil nem um edital? */
 export const ehPagamento = (id) => id === ID_EXTRATO || [PREFIXO_NOTA, PREFIXO_COBRANCA, PREFIXO_CANCELADA, PREFIXO_EMPENHO].some((p) => id.startsWith(p));
 
-/** O empenho que a pessoa digitou: "0918 / 25" → "918/2025"; só o número ganha o ano da nota; "OF 346/2025" fica com a sigla */
+/** O empenho que a pessoa digitou: "0123 / 25" → "123/2025"; só o número ganha o ano da nota; "OF 123/2025" fica com a sigla */
 export function lerEmpenhoEscrito(texto, emissao = '') {
   const t = String(texto || '')
     .trim()

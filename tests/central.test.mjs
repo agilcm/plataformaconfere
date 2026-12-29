@@ -1014,70 +1014,70 @@ const pedidoOF = (id, numeroDoc, empenho, itens, extra = {}) => ({
 const citando = (empenho) => ({ processo: [], empenho, ordem: [], solicitacao: [], pregao: [], parcial: false });
 
 test('notas seguidas do mesmo órgão são do mesmo e-mail: a que ficou sem pedido é a do pedido que falta na sequência', () => {
-  const margarina = (q) => [item('MARGARINA CREMOSA COM SAL 500G', q, 6)];
+  const biscoito = (q) => [item('BISCOITO DE POLVILHO 200G', q, 7)];
   const pedidos = [
-    pedidoOF('a', '4001', ['501/2026'], margarina(20)),
-    pedidoOF('b', '4002', ['502/2026'], margarina(8)),
-    pedidoOF('c', '4003', ['503/2026'], margarina(20)),
+    pedidoOF('a', '4001', ['501/2026'], biscoito(20)),
+    pedidoOF('b', '4002', ['502/2026'], biscoito(8)),
+    pedidoOF('c', '4003', ['503/2026'], biscoito(20)),
     // o mesmo valor, mas de outro e-mail
-    pedidoOF('d', '3900', ['480/2026'], margarina(20), { data: '2026-06-01', email: { data: '2026-06-02T10:00:00Z', conversa: 'c0' } }),
+    pedidoOF('d', '3900', ['480/2026'], biscoito(20), { data: '2026-06-01', email: { data: '2026-06-02T10:00:00Z', conversa: 'c0' } }),
   ];
   const notas = [
-    nota(70, margarina(20), { ref: citando(['501/2026']) }),
-    nota(71, margarina(20)),
-    nota(72, margarina(8), { ref: citando(['502/2026']) }),
+    nota(70, biscoito(20), { ref: citando(['501/2026']) }),
+    nota(71, biscoito(20)),
+    nota(72, biscoito(8), { ref: citando(['502/2026']) }),
     // a que já saiu antes para o pedido "c", e foi refeita na 71
-    nota(60, margarina(20), { emissao: '2026-07-09', ref: citando(['503/2026']) }),
-    nota(50, margarina(20), { emissao: '2026-06-10', ref: citando(['480/2026']) }),
+    nota(60, biscoito(20), { emissao: '2026-07-09', ref: citando(['503/2026']) }),
+    nota(50, biscoito(20), { emissao: '2026-06-10', ref: citando(['480/2026']) }),
   ];
   const c = montarCentral([], notas, pedidos, HOJE);
-  assert.equal(c.notas.get(71).pedido, 'c', 'dos três de R$ 120, é o do mesmo e-mail que falta entre a 70 e a 72');
+  assert.equal(c.notas.get(71).pedido, 'c', 'dos três de R$ 140, é o do mesmo e-mail que falta entre a 70 e a 72');
   assert.deepEqual(c.pedidos.get('c').notas, [60, 71]);
   assert.equal(c.pedidos.get('c').pelaSequencia, true);
   // longe na numeração, ou com dois candidatos, não dá para saber
   const longe = notas.map((n) => (n.numero === 71 ? { ...n, numero: 90 } : n));
   assert.equal(montarCentral([], longe, pedidos, HOJE).notas.get(90).pedido, '');
-  const dois = [...pedidos, pedidoOF('e', '4004', ['504/2026'], margarina(20))];
-  const comDois = montarCentral([], [...notas, nota(61, margarina(20), { emissao: '2026-07-09', ref: citando(['504/2026']) })], dois, HOJE);
+  const dois = [...pedidos, pedidoOF('e', '4004', ['504/2026'], biscoito(20))];
+  const comDois = montarCentral([], [...notas, nota(61, biscoito(20), { emissao: '2026-07-09', ref: citando(['504/2026']) })], dois, HOJE);
   assert.equal(comDois.notas.get(71).pedido, '');
   // dois pedidos iguais ainda sem nota: fica com o do e-mail das vizinhas, e não com o mais novo
-  const novo = pedidoOF('n', '4090', ['590/2026'], margarina(20), { data: '2026-07-09', email: { data: '2026-07-09T18:00:00Z', conversa: 'c9' } });
+  const novo = pedidoOF('n', '4090', ['590/2026'], biscoito(20), { data: '2026-07-09', email: { data: '2026-07-09T18:00:00Z', conversa: 'c9' } });
   const semNotas = notas.filter((n) => n.numero >= 70);
   assert.equal(montarCentral([], semNotas, [...pedidos, novo], HOJE).notas.get(71).pedido, 'c');
 });
 
 test('nota sem empenho com as mesmas linhas de um pedido só; e a que repete parte de um pedido já todo faturado', () => {
   const pedidos = [
-    pedidoOF('m', '4010', ['510/2026'], [item('MANTEIGA EXTRA COM SAL 500G', 20, 18), item('ADOCANTE LIQUIDO', 1, 7.46)], {
+    pedidoOF('m', '4010', ['510/2026'], [item('GELEIA DE UVA 400G', 12, 15), item('FERMENTO EM PO', 1, 4.3)], {
       email: { data: '2026-07-02T10:00:00Z', conversa: 'c2' },
       reenviadoEm: '2026-07-08T10:00:00Z',
     }),
-    pedidoOF('l', '4011', ['511/2026'], [item('LEITE EM PO INTEGRAL', 50, 13.5), item('LEITE DE SOJA EM PO', 10, 21)]),
+    pedidoOF('l', '4011', ['511/2026'], [item('AVEIA EM FLOCOS', 30, 11.5), item('GRANOLA COM MEL', 6, 25)]),
   ];
   const notas = [
-    nota(80, [item('MANTEIGA DA CASA 500G', 20, 18)]),
-    nota(81, [item('LEITE SOJA', 10, 21)]),
-    nota(95, [item('LEITE EM PO', 50, 13.5), item('LEITE SOJA', 10, 21)], { emissao: '2026-09-01', ref: citando(['511/2026']) }),
+    nota(80, [item('GELEIA UVA DA CASA', 12, 15)]),
+    nota(81, [item('GRANOLA MEL', 6, 25)]),
+    nota(95, [item('AVEIA', 30, 11.5), item('GRANOLA MEL', 6, 25)], { emissao: '2026-09-01', ref: citando(['511/2026']) }),
     // outro produto com a mesma quantidade e o mesmo preço não é do pedido
-    nota(96, [item('ADOCANTE LIQUIDO', 2, 7.46)], { emissao: '2026-09-20' }),
+    nota(96, [item('FERMENTO EM PO', 2, 4.3)], { emissao: '2026-09-20' }),
   ];
   const c = montarCentral([], notas, pedidos, HOJE);
-  assert.equal(c.notas.get(80).pedido, 'm', 'as 20 manteigas são a linha inteira de um pedido só');
-  assert.deepEqual([c.pedidos.get('m').situacao, c.pedidos.get('m').falta], ['parcial', 7.46]);
+  assert.equal(c.notas.get(80).pedido, 'm', 'as 12 geleias são a linha inteira de um pedido só');
+  assert.deepEqual([c.pedidos.get('m').situacao, c.pedidos.get('m').falta], ['parcial', 4.3]);
   assert.deepEqual([c.notas.get(81).pedido, c.notas.get(81).aMais], ['', 'l'], 'o pedido já está todo na 95: não conta nele, mas a tela diz de qual é');
   assert.deepEqual(c.pedidos.get('l').notas, [95]);
   assert.equal(c.notas.get(96).pedido, '');
 });
 
 test('documento sem empenho: vale o número da OF; associação e caixa escolar: pedido avulso', () => {
-  const sf = pedidoOF('s', '346/2026', [], [item('NOBREAK', 2, 200)], { documento: { tipo: 'SF', nome: 'Solicitação de fornecimento', numero: '346/2026' } });
+  const sf = pedidoOF('s', '123/2026', [], [item('NOBREAK', 2, 200)], { documento: { tipo: 'SF', nome: 'Solicitação de fornecimento', numero: '123/2026' } });
   const p = proc('pm-vila|60|2026', { itens: [{ descricao: 'COPO DESCARTAVEL', quantidade: 500, unitario: 5, subtotal: 2500 }] });
-  const associacao = { cnpj: '55.555.555/0001-55', orgao: 'ASSOCIACAO DE LUTAS DE VILA EXEMPLO' };
+  const associacao = { cnpj: '55.555.555/0001-55', orgao: 'ASSOCIACAO CULTURAL DE VILA EXEMPLO' };
   const notas = [
-    nota(101, [item('NOBREAK', 2, 200)], { ref: citando(['3346/2026']) }),
+    nota(101, [item('NOBREAK', 2, 200)], { ref: citando(['3123/2026']) }),
     nota(102, [item('COPO DESCARTAVEL', 200, 5)], associacao),
     nota(103, [item('NOTEBOOK', 1, 3000)], { cnpj: '66.666.666/0001-66', orgao: 'CAIXA ESCOLAR EXEMPLO' }),
-    nota(104, [item('PASTA', 3, 9)], { ref: { ...citando([]), ordem: ['43651'] } }),
+    nota(104, [item('PASTA', 3, 9)], { ref: { ...citando([]), ordem: ['40123'] } }),
     nota(105, [item('PASTA', 4, 9)]),
     nota(106, [item('PASTA', 5, 9)], { empenhoEscrito: '77/2026' }),
     nota(107, [item('PASTA', 6, 9)], { cancelado: true }),
@@ -1088,18 +1088,18 @@ test('documento sem empenho: vale o número da OF; associação e caixa escolar:
   const porId = new Map([['s', sf]]);
   const conf = conferirEmpenhos(notas, [], [], null, new Map(notas.map((n) => [n.numero, porId.get(c.notas.get(n.numero)?.pedido)])));
   const resumo = (n) => [conf.get(n)?.situacao, conf.get(n)?.itens[0]?.certo || conf.get(n)?.itens[0]?.documento || ''];
-  assert.deepEqual(resumo(101), ['so-ordem', 'SF 346/2026'], 'a nota trocou o número, mas é deste pedido');
+  assert.deepEqual(resumo(101), ['so-ordem', 'SF 123/2026'], 'a nota trocou o número, mas é deste pedido');
   assert.deepEqual(resumo(102), ['avulso', '']);
   assert.deepEqual(resumo(103), ['avulso', '']);
-  assert.deepEqual(resumo(104), ['so-ordem', 'OF 43651'], 'a ordem não veio por e-mail, mas a nota diz qual é');
+  assert.deepEqual(resumo(104), ['so-ordem', 'OF 40123'], 'a ordem não veio por e-mail, mas a nota diz qual é');
   assert.deepEqual(resumo(105), ['sem-empenho', '']);
   assert.deepEqual(resumo(106), ['a-mao', '77/2026']);
   assert.equal(conf.has(107), false, 'cancelada não se confere');
 });
 
 test('o empenho provável pelo valor não pode ser o de outra nota', () => {
-  const doc = { orgao: 'Prefeitura Municipal de Vila Exemplo', cnpj: '11.111.111/0001-11', cidade: 'Vila Exemplo', tipo: 'AF', numero: '8/2026', empenho: ['880/2026'], total: 380, data: '2026-07-01' };
-  const duas = [nota(110, [item('VENTILADOR', 2, 190)], { ref: citando(['880/2026']) }), nota(111, [item('VENTILADOR', 2, 190)])];
+  const doc = { orgao: 'Prefeitura Municipal de Vila Exemplo', cnpj: '11.111.111/0001-11', cidade: 'Vila Exemplo', tipo: 'AF', numero: '8/2026', empenho: ['880/2026'], total: 330, data: '2026-07-01' };
+  const duas = [nota(110, [item('VENTILADOR', 3, 110)], { ref: citando(['880/2026']) }), nota(111, [item('VENTILADOR', 3, 110)])];
   assert.equal(conferirEmpenhos(duas, [doc]).get(111).itens[0].sugestao, '');
   assert.equal(conferirEmpenhos(duas.slice(1), [doc]).get(111).itens[0].sugestao, '880/2026');
 });
@@ -1113,12 +1113,12 @@ test('nota que a planilha dá como autorizada e depois foi cancelada: não conta
 });
 
 test('duas versões do mesmo pedido: vale a impressa por último, mesmo que o lembrete reenvie a velha', () => {
-  const velha = { id: 'p', total: 115.46, emitido: '2026-02-21 10:28:58', email: { data: '2026-03-13T11:52:21Z', conversa: 'b' } };
-  const nova = { id: 'p', total: 367.46, emitido: '2026-02-24 10:46:33', email: { data: '2026-02-24T13:47:30Z', conversa: 'a' } };
+  const velha = { id: 'p', total: 100.1, emitido: '2026-02-10 09:15:00', email: { data: '2026-03-20T12:00:00Z', conversa: 'b' } };
+  const nova = { id: 'p', total: 300.3, emitido: '2026-02-12 16:40:00', email: { data: '2026-02-12T18:00:00Z', conversa: 'a' } };
   for (const j of [juntarPedido(velha, nova), juntarPedido(nova, velha)])
-    assert.deepEqual([j.total, j.email.conversa, j.reenviadoEm], [367.46, 'a', '2026-03-13T11:52:21Z'], 'o conteúdo da nova e a primeira chegada');
+    assert.deepEqual([j.total, j.email.conversa, j.reenviadoEm], [300.3, 'a', '2026-03-20T12:00:00Z'], 'o conteúdo da nova e a primeira chegada');
   // sem o carimbo dos dois, vale o envio mais novo
-  assert.equal(juntarPedido({ ...nova, emitido: undefined }, velha).total, 115.46);
+  assert.equal(juntarPedido({ ...nova, emitido: undefined }, velha).total, 100.1);
   // o lote só com cancelamentos não apaga a lista, tenha ela a chave de acesso ou só o número
   assert.deepEqual(juntarLotes([{ notas: [{ serie: 1, numero: 7 }, { serie: 1, numero: 8 }] }, { notas: [], cancelados: ['nf:1|7'] }]).notas, [
     { serie: 1, numero: 7, cancelado: true },

@@ -186,12 +186,12 @@ test('central: nota cancelada pelo e-mail não conta e não passa por conferida 
 
 test('a OF citada pela sigla, com zeros na frente, e a nota lida antes de o leitor conhecer a sigla', () => {
   const ordem = (t) => referencias(t).ordem;
-  assert.deepEqual(ordem('Processo 65/2026 · OF 040651 · Entrega: Centro'), ['40651']);
-  assert.deepEqual(ordem('AF nº 0115/2026 e OC 681'), ['115/2026', '681']);
-  assert.deepEqual(ordem('ORDEM DE COMPRA NUMERO: 681'), ['681']);
+  assert.deepEqual(ordem('Processo 77/2026 · OF 040123 · Entrega: Centro'), ['40123']);
+  assert.deepEqual(ordem('AF nº 0123/2026 e OC 456'), ['123/2026', '456']);
+  assert.deepEqual(ordem('ORDEM DE COMPRA NUMERO: 456'), ['456']);
   assert.deepEqual(ordem('PERFIL OF, PROF 1234, 40 UN'), []);
-  const velha = { numero: 1, obs: 'OF 040651 · Entrega', ref: { empenho: [], ordem: [] } };
-  assert.deepEqual(completarRef(velha).ref.ordem, ['40651']);
+  const velha = { numero: 1, obs: 'OF 040123 · Entrega', ref: { empenho: [], ordem: [] } };
+  assert.deepEqual(completarRef(velha).ref.ordem, ['40123']);
   const comOrdem = { ...velha, ref: { empenho: [], ordem: ['9'] } };
   assert.equal(completarRef(comOrdem), comOrdem, 'o que já foi lido fica');
 });

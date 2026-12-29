@@ -476,7 +476,7 @@ interface AlertasDados {
 /** O empenho citado na nota x o que chegou por e-mail (central.js, conferirEmpenhos). `certo`: o que o e-mail prova quando ela trocou o número */
 interface ConferenciaDaNota {
   situacao: string;
-  /** documento: o pedido de onde veio o empenho ou, quando ele não traz empenho, o número que vale ("SF 346/2025") */
+  /** documento: o pedido de onde veio o empenho ou, quando ele não traz empenho, o número que vale ("SF 123/2025") */
   itens: {
     citado: string;
     situacao: string;
@@ -2081,7 +2081,7 @@ const NOTA_FORA = new Set(['cancelada', 'inutilizada', 'anulada', 'duplicada', '
 const EMPENHO_A_CORRIGIR = new Set(['cancelado', 'outro-campo', 'processo', 'outro-orgao', 'ano', 'perto']);
 /** As que só se resolvem com o documento do órgão na mão */
 const EMPENHO_A_CONFERIR = new Set([...EMPENHO_A_CORRIGIR, 'sem-empenho', 'nao-achado']);
-/** "SF 346/2025" (solicitação de fornecimento) é a OF desse órgão: aparece como "OF 346/2025" */
+/** "SF 123/2025" (solicitação de fornecimento) é a OF desse órgão: aparece como "OF 123/2025" */
 const comoOF = (documento: string) => documento.replace(/^SF /, 'OF ');
 
 /** O empenho da nota: o número que vale e, embaixo, de onde ele veio. Sem empenho no documento, o número da OF */
@@ -2144,7 +2144,7 @@ function AcertosDaNota({ n, c }: { n: Nota; c?: ConferenciaDaNota }) {
   const elo = 'font-bold text-[#0369B3] underline cursor-pointer';
   const salvar = () => {
     const lido = lerEmpenhoEscrito(texto, n.emissao || '');
-    if (!lido) return setErro('Escreva o número e o ano, como 918/2025.');
+    if (!lido) return setErro('Escreva o número e o ano, como 123/2026.');
     setErro('');
     setTexto(lido);
     escreverEmpenho(n, lido);
@@ -2170,7 +2170,7 @@ function AcertosDaNota({ n, c }: { n: Nota; c?: ConferenciaDaNota }) {
           id={id}
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          placeholder="918/2025"
+          placeholder="123/2026"
           autoComplete="off"
           className="w-36 px-3 py-1.5 rounded-lg border border-slate-300 bg-white tabular-nums focus:outline-none focus:border-[#0478CA]"
         />

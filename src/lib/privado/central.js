@@ -1236,7 +1236,7 @@ function umDigito(a, b) {
  * OC, solicitação): confere, ano errado, número parecido, OF/OC/solicitação no lugar do empenho, número do processo,
  * empenho de outro órgão da cidade, sem empenho (com o empenho provável pelo valor) ou não achado.
  * Nota sem o empenho escrito, mas de um pedido do e-mail: o empenho é o do pedido (pelo-pedido). Documento do órgão que não traz o
- * empenho: vale o número dele, em `documento` (so-ordem: "SF 346/2025"). Associação e caixa escolar: pedido avulso, sem empenho.
+ * empenho: vale o número dele, em `documento` (so-ordem: "SF 123/2025"). Associação e caixa escolar: pedido avulso, sem empenho.
  * O que a equipe escreveu à mão (empenhoEscrito) vale mais que tudo isso.
  * Quando a nota trocou o número e o e-mail prova o empenho certo, também confere, e `certo` diz qual é. Prova: o documento
  * citado (OC, OF, AF, solicitação) traz o empenho; ou, com o ano ou um dígito trocado (ou o empenho escrito no lugar do
@@ -1408,7 +1408,7 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
         if (!item.certo && doPedido.length && !citaOPedido)
           Object.assign(item, {
             certo: doPedido.join(', '),
-            // "52/2026" no lugar de 1652/2026
+            // "34/2026" no lugar de 1234/2026
             erro: item.erro || (doPedido.some((e) => e.endsWith(k) || e.startsWith(numero)) ? 'faltou parte do número' : 'não é o empenho deste pedido'),
           });
         else if (!item.certo && pedido && !doPedido.length && item.situacao !== 'outro-orgao')

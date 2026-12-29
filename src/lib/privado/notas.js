@@ -17,7 +17,7 @@ export function referencias(info) {
       .replace(/\/0+(\d)/, '/$1');
   const processo = pega(/PROCESSO(?:\s+LICITAT[ÓO]RIO)?\s*(?:N[º°o]?\.?|:)?\s*(?:N[º°o]?\.?\s*)?:?\s*(\d{1,6})\s*\/+\s*(\d{4})/gi).map(norm);
   const empenho = pega(/EMPENHOS?\s*(?:N[º°o]?\.?|:)?\s*(?:N[º°o]?\.?)?\s*:?\s*(\d{1,7})(?:\s*[/-]+\s*(\d{4}))?/gi).map(norm);
-  // por extenso ("ORDEM DE COMPRA NUMERO: 681") ou pela sigla ("OF 043651")
+  // por extenso ("ORDEM DE COMPRA NUMERO: 123") ou pela sigla ("OF 040123")
   const ordem = [
     ...pega(/ORDEM DE (?:COMPRA|FORNECIMENTO)\s*(?:N[º°U]?[MÚU]?E?R?O?\.?)?\s*:?\s*(\d{1,7})(?:\s*\/\s*(\d{4}))?/gi),
     ...pega(/\b(?:OF|OC|SF|N?AF)\b\.?\s*(?:N[º°o.]*\s*)?:?\s*(\d{3,7})(?:\s*\/\s*(\d{4}))?/gi),
@@ -29,7 +29,7 @@ export function referencias(info) {
   return { processo: u(processo), empenho: u(empenho), ordem: u(ordem), solicitacao: u(solicitacao), pregao: u(pregao), parcial };
 }
 
-/** A nota lida antes de o leitor conhecer a sigla da ordem: completa o que ela cita ("OF 043651") pelo texto guardado */
+/** A nota lida antes de o leitor conhecer a sigla da ordem: completa o que ela cita ("OF 040123") pelo texto guardado */
 export function completarRef(n) {
   if (!n?.obs || !n.ref || n.ref.ordem?.length) return n;
   const { ordem } = referencias(n.obs);
