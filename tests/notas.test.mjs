@@ -134,6 +134,21 @@ test('lotes de notas: a base do relatório soma com os do e-mail pela chave de a
   );
 });
 
+test('lotes de notas: a nota do relatório, sem a chave de acesso, é a mesma que chega de novo pelo XML ou é cancelada depois', () => {
+  const chave = (n) => `3126${'12'}${CNPJ_AGIL}55001${String(n).padStart(9, '0')}1${'2'.repeat(8)}5`;
+  const base = { notas: [{ numero: 40, total: 10 }, { numero: 41, serie: '001', total: 20 }, { numero: 42, chave: chave(42).match(/.{4}/g).join(' '), total: 30 }] };
+  const doXml = { numero: 40, serie: 1, chave: chave(40), total: 10, origem: 'e-mail' };
+  assert.deepEqual(juntarLotes([base, { notas: [doXml] }]).notas, [doXml, base.notas[1], base.notas[2]], 'nenhuma nota some nem aparece duas vezes');
+  assert.deepEqual(
+    juntarLotes([base, { cancelados: [chave(41), chave(42)] }]).notas.map((n) => !!n.cancelado),
+    [false, true, true],
+  );
+  assert.deepEqual(
+    juntarLotes([base, { cancelados: ['nf:001|40', 'nf:|41'] }]).notas.map((n) => !!n.cancelado),
+    [true, true, false],
+  );
+});
+
 test('lotes de notas: a correção acerta, pelo número, a nota que a primeira leitura do relatório pegou pela metade', () => {
   const certa = { numero: 23, itens: [{ descricao: 'Cola' }, { descricao: 'Tesoura' }], ref: { empenho: ['77/2026'] }, obs: 'Empenho: 77/2026' };
   const base = { fonte: 'Relatório', notas: [{ numero: 23, chave: 'A'.repeat(44), total: 30, itens: [{ descricao: 'Cola' }], ref: { empenho: [] }, obs: '' }, { numero: 24, serie: 1, total: 5 }] };
@@ -251,6 +266,22 @@ test('DANFE em PDF: os mesmos campos do XML, sem dados de pagamento, e o que nã
   );
   assert.deepEqual(n.itens, [{ codigo: 'CAFE1', descricao: 'CAFE EM PO 500G TORRADO E MOIDO', un: 'UN', quantidade: 1010, unitario: 12.5, total: 12625 }]);
   assert.deepEqual([n.ref.processo, n.ref.empenho], [['12/2026'], ['101/2026']]);
+  // código comprido encosta na descrição ou desce para a linha de baixo, unidade com espaço, e a linha de quem imprimiu
+  const linha = (inicio, un, q, u, tot) => `${inicio.padEnd(60)}09012100     0102     5102     ${un}      ${q}      ${u}      ${tot}      0,00     0,00`;
+  const comprida = folhaDanfe({ total: '1.085,00' }).replace(
+    /^CAFE1 .*$/m,
+    [linha('2000000000001 FILTRO DE PAPEL', 'CX 12', '50,0000', '14,5000', '725,00'), linha('40 - CUBO CO       COADOR DE PANO COM CABO', 'UNID', '30,0000', '12,0000', '360,00'), '   LORIDO          DE MADEIRA', '      1 Impresso em 01/01/2026 às 10:00:00'].join('\n'),
+  );
+  assert.deepEqual(lerDanfe(comprida).itens, [
+    { codigo: '2000000000001', descricao: 'FILTRO DE PAPEL', un: 'CX 12', quantidade: 50, unitario: 14.5, total: 725 },
+    { codigo: '40 - CUBO COLORIDO', descricao: 'COADOR DE PANO COM CABO DE MADEIRA', un: 'UNID', quantidade: 30, unitario: 12, total: 360 },
+  ]);
   assert.match(lerDanfe(folhaDanfe({ emit: '99888777000166' })).fora, /outro emitente/);
   assert.match(lerDanfe('AUTORIZAÇÃO DE FORNECIMENTO 1/2026').fora, /não é a DANFE/);
+});
+
+test('Observação da nota: o que ela cita não se perde quando vem colado nos dados de pagamento', () => {
+  const colada = obsDaNfe('Fonte IBPT.Empenho: No: 101/2026br /Dados para pagamento:br /Banco: BANCO TESTEbr /Conta: 00000-0br /CNPJ da empresa tambem e PIX para recebimentosPROCESSO LICITATORIO No. 0012/2026br /Empenho: No: 202/2026');
+  assert.equal(colada, 'Empenho: No: 101/2026 · PROCESSO LICITATORIO No. 0012/2026 · Empenho: No: 202/2026');
+  assert.deepEqual([referencias(colada).processo, referencias(colada).empenho], [['12/2026'], ['101/2026', '202/2026']]);
 });

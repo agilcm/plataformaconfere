@@ -160,14 +160,29 @@ export function lerExtrato(abas) {
   };
 }
 
+const PESO = { pago: 3, parte: 2, aberto: 1, perda: 0 };
+/**
+ * A mesma nota em dois arquivos: o que já entrou vale mais que o que ainda aparecia em aberto no outro. Mas a nota recebida em
+ * partes tem uma parcela em cada arquivo, e o que falta não pode sumir.
+ */
+function mesmaNota(a, b) {
+  const [x, y] = PESO[a.situacao] >= PESO[b.situacao] ? [a, b] : [b, a];
+  if (x.situacao !== 'pago' || !['parte', 'aberto'].includes(y.situacao)) return x;
+  if (y.situacao === 'parte') return x.recebido >= y.valor - 0.01 ? x : y;
+  if (x.valor === y.valor && x.vencimento === y.vencimento) {
+    // a mesma parcela: recebida inteira, ou só um pedaço dela
+    if (x.recebido >= x.valor - 0.01) return x;
+    return { ...x, situacao: 'parte', falta: arred(x.valor - x.recebido) };
+  }
+  return { ...x, situacao: 'parte', valor: arred(x.valor + y.valor), falta: y.valor, vencimento: y.vencimento };
+}
+
 /** Os arquivos do mesmo dia viram um extrato só (o Conta Azul exporta o recebido e o em aberto em arquivos separados) */
 export function juntarArquivos(lidos, em) {
   const notas = new Map();
   const semNota = new Map();
-  // o que já entrou vale mais que o que ainda aparecia em aberto no outro arquivo
-  const peso = { pago: 3, parte: 2, aberto: 1, perda: 0 };
   for (const l of lidos.filter(Boolean)) {
-    for (const n of l.notas) if (!notas.has(n.numero) || peso[n.situacao] > peso[notas.get(n.numero).situacao]) notas.set(n.numero, n);
+    for (const n of l.notas) notas.set(n.numero, notas.has(n.numero) ? mesmaNota(notas.get(n.numero), n) : n);
     for (const v of l.semNota) semNota.set(v.venda, v);
   }
   return { versao: 1, em, notas: [...notas.values()].sort((a, b) => a.numero - b.numero), semNota: [...semNota.values()] };
@@ -317,7 +332,9 @@ export function situacaoDoPedido(numeros, notasPorNumero, pagamentos, hoje) {
   };
   if (l.length === 1) return { ...l[0] };
   if (l.every((x) => x.id === 'pago')) return { ...junto, id: 'pago', texto: 'Pago', detalhe: `em ${dataBr(junto.pagoEm)}` };
-  if (l.every((x) => x.id === 'aberto')) return { ...junto, id: 'aberto', texto: 'Não pago', detalhe: `há ${dias} ${dias === 1 ? 'dia' : 'dias'}` };
+  // uma em aberto e a outra sem lançamento (ou perdida): nada entrou
+  if (falta && !l.some((x) => x.id === 'pago' || x.id === 'parte'))
+    return { ...junto, id: 'aberto', texto: 'Não pago', detalhe: `há ${dias} ${dias === 1 ? 'dia' : 'dias'}` };
   if (falta) return { ...junto, id: 'parte', texto: 'Pago parcialmente', detalhe: `faltam ${moeda(falta)}` };
   if (l.some((x) => x.id === 'pago')) return { ...junto, id: 'pago', texto: 'Pago', detalhe: `em ${dataBr(junto.pagoEm)}` };
   return { ...junto, ...l[0] };

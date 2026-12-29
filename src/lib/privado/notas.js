@@ -59,6 +59,10 @@ export function obsDaNfe(infCpl) {
     texto(infCpl)
       // "Fonte IBPT.EMPENHO 123/2026": o que a nota cita vem colado no aviso dos tributos
       .replace(/\bIBPT\.\s*(?=\S)/gi, 'IBPT#')
+      // o "<br />" que sobrou do texto padrão ("Empenho: 123/2026br /Dados para pagamento:br /Banco")
+      .replace(/br\s*\/\s*/g, '#')
+      // e o processo colado no fim dos dados de pagamento ("PIX para recebimentosPROCESSO LICITATORIO No. 12/2026")
+      .replace(/([a-zç])(?=(?:PROCESSO|EMPENHO|Empenho|ORDEM DE|PREG[ÃA]O|SOLICITA[ÇC][ÃA]O)\b)/g, '$1#')
       .split(/\s*[#;|]\s*/)
       .map((s) => s.trim())
       .filter((s) => s && !FORA_DA_OBS.test(s))
@@ -126,8 +130,27 @@ export function lerNfeXml(xml) {
   };
 }
 
+/** O que vem depois dos itens na folha: o título do quadro seguinte ou a linha do programa que imprimiu */
+const RODAPE_DA_DANFE = /^\s*(?:DADOS ADICIONAIS|\d*\s*Impresso em )/;
+/** Na DANFE, a descrição do item começa depois desta posição da linha */
+const COLUNA_DA_DESCRICAO = 13;
+
 /** "1.234,56" → 1234.56 */
 const valorBr = (s) => Number(String(s).replace(/\./g, '').replace(',', '.'));
+
+/**
+ * O começo da linha de um item: [código, descrição]. O código fica centralizado na primeira coluna, pode ter espaços
+ * ("40 - CUBO") e, quando é comprido, encosta na descrição com um espaço só.
+ * @param {string} l @param {boolean} [resto] a linha de baixo, que pode ter só a continuação do código
+ */
+function codigoEDescricao(l, resto) {
+  const limpo = l.trim();
+  // nada na coluna do código
+  if (l.search(/\S/) >= COLUNA_DA_DESCRICAO) return ['', limpo];
+  const m = limpo.match(/^(\S.*?)\s{2,}(\S.*)$/);
+  if (m) return [m[1], m[2]];
+  return resto ? [limpo, ''] : [limpo.split(' ', 1)[0], limpo.slice(limpo.indexOf(' ') + 1)];
+}
 
 /**
  * A DANFE do Conta Azul, para quando só há o PDF da nota: o texto de uma folha (pdftotext -layout), no formato de lerNfeXml.
@@ -150,16 +173,23 @@ export function lerDanfe(folha) {
     /^\s*(\S.*?)\s{2,}(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})(?:\s+(\d{2}\/\d{2}\/\d{4}))?/,
   );
   const cidade = embaixo(/^\s*MUNIC[ÍI]PIO\s.*\bUF\b/, iDest);
-  const operacao = embaixo(/NATUREZA DA OPERA[ÇC][ÃA]O/).match(/^\s*(\S.*?)\s{2,}\d{15}\s+(\d{2}\/\d{2}\/\d{4})/);
+  const operacao = embaixo(/NATUREZA DA OPERA[ÇC][ÃA]O/).match(/^\s*(\S.*?)\s{2,}\d{15}(?:\s+-)?\s+(\d{2}\/\d{2}\/\d{4})/);
   const emissao = dest?.[3] || operacao?.[2] || '';
   const de = onde(/DADOS DOS PRODUTOS/);
   const ate = onde(/CALCULO DO ISSQN|INFORMA[ÇC][ÕO]ES COMPLEMENTARES/, de);
   const itens = [];
   for (const l of de < 0 ? [] : linhas.slice(de + 1, ate < 0 ? undefined : ate)) {
-    const m = l.match(/^\s*(\S+)?\s{2,}(\S.*?)\s{2,}\d{8}\s+\d{3,4}\s+\d{4}\s+(\S+)\s+([\d.]+(?:,\d+)?)\s+([\d.]+,\d{2,})\s+([\d.]+,\d{2})\b/);
-    if (m) itens.push({ codigo: m[1] || '', descricao: m[2], un: m[3], quantidade: valorBr(m[4]), unitario: valorBr(m[5]), total: valorBr(m[6]) });
-    // a descrição comprida continua na linha de baixo
-    else if (itens.length && /^\s{10,}\S/.test(l) && !/\s{2,}\S/.test(l.trim())) itens.at(-1).descricao += ` ${l.trim()}`;
+    const m = l.match(/^(.*?\S)\s{2,}\d{8}\s+\d{3,4}\s+\d{4}\s+(\S+(?: \S+)?)\s+([\d.]+(?:,\d+)?)\s+([\d.]+,\d{2,})\s+([\d.]+,\d{2})\b/);
+    if (m) {
+      const [codigo, descricao] = codigoEDescricao(m[1]);
+      itens.push({ codigo, descricao, un: m[2], quantidade: valorBr(m[3]), unitario: valorBr(m[4]), total: valorBr(m[5]) });
+    } else if (itens.length && l.trim() && !RODAPE_DA_DANFE.test(l)) {
+      // o código e a descrição compridos continuam na linha de baixo
+      const [codigo, descricao] = codigoEDescricao(l, true);
+      const i = itens.at(-1);
+      i.codigo += codigo;
+      if (descricao) i.descricao += ` ${descricao}`;
+    }
   }
   const iTotal = onde(/VALOR TOTAL DA NOTA/);
   const total = iTotal < 0 ? null : (embaixo(/VALOR TOTAL DA NOTA/).match(/[\d.]+,\d{2}(?=\s*$)/)?.[0] ?? null);

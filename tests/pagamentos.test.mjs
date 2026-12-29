@@ -110,6 +110,14 @@ test('extrato: parcelas da mesma nota e os dois arquivos do mesmo dia', () => {
       [22, 'aberto'],
     ],
   );
+  // recebida em partes: uma parcela em cada arquivo, e o que falta continua a receber
+  const partes = (paga, aberta) => juntarArquivos([extrato(aberta), extrato(paga)], '2026-12-29T12:00:00Z').notas[0];
+  const duas = partes(linha('NF 23', 'Conciliado', 60, { movimento: '10/10/2026' }), linha('NF 23', 'Em aberto', 40));
+  assert.deepEqual([duas.situacao, duas.valor, duas.recebido, duas.falta], ['parte', 100, 60, 40]);
+  // a que já veio em partes num arquivo só fica paga quando o outro diz que entrou tudo
+  const emPartes = extrato(linha('NF 24', 'Conciliado', 60, { movimento: '10/10/2026' }), linha('NF 24', 'Em aberto', 40));
+  const com = (...linhas) => juntarArquivos([emPartes, extrato(...linhas)], '2026-12-29T12:00:00Z').notas[0].situacao;
+  assert.deepEqual([com(linha('NF 24', 'Conciliado', 60, { movimento: '10/10/2026' })), com(linha('NF 24', 'Conciliado', 100, { movimento: '20/12/2026' }))], ['parte', 'pago']);
 });
 
 const em = (d, ...linhas) => juntarArquivos([extrato(...linhas)], `${d}T12:00:00.000Z`);
@@ -271,10 +279,11 @@ test('situação da nota e do pedido para a tela', () => {
   const daCentral = { notas: new Map([60, 53].map((k) => [k, { processos: [], estado: 'valida' }])), pedidos: new Map() };
   assert.deepEqual(semLancamento(novas, daCentral, pg).map((x) => x.nota.numero), [53], 'a nova não é nota esquecida');
   assert.deepEqual([aReceber({ notas: novas, central: daCentral, pagamentos: pg }, HOJE).total, aReceber({ notas: novas, central: daCentral, pagamentos: pg }, HOJE).notas], [60, 1]);
-  const porNumero = new Map([50, 51, 52, 54].map((k) => [k, n(k)]));
+  const porNumero = new Map([50, 51, 52, 53, 54].map((k) => [k, n(k)]));
   const pd = (...k) => situacaoDoPedido(k, porNumero, pg, HOJE);
   assert.equal(pd(), null);
   assert.deepEqual([pd(50).id, pd(51).id, pd(51, 54).id, pd(50, 51).id, pd(50, 52).id], ['pago', 'aberto', 'aberto', 'parte', 'pago']);
+  assert.deepEqual([pd(51, 52).id, pd(51, 53).id, pd(51, 53).falta], ['aberto', 'aberto', 20], 'uma em aberto e a outra perdida ou sem lançamento: nada entrou');
   assert.match(pd(50, 51).detalhe, /faltam R\$\s?20,00/);
 });
 

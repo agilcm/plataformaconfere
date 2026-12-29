@@ -175,11 +175,25 @@ export function juntarPedido(antes, depois) {
   return out;
 }
 
-/** Identidade de um objeto nos lotes: o "id" (pedidos, alertas) ou a chave de acesso da NF-e (notas) */
-const idDoObjeto = (x) => ('id' in x ? x.id : x.chave || `nf:${x.serie ?? ''}|${x.numero ?? ''}`);
+/** A nota pela chave de acesso: "nf:<série>|<número>"; '' se não for uma chave */
+const notaDaChave = (chave) => {
+  const c = String(chave || '').replace(/\s/g, '');
+  return /^\d{44}$/.test(c) ? `nf:${Number(c.slice(22, 25))}|${Number(c.slice(25, 34))}` : '';
+};
+/**
+ * Identidade de um objeto nos lotes: o "id" (pedidos, alertas) ou, nas notas, o número e a série. Assim a nota do relatório, a
+ * da DANFE e a do XML são a mesma, com ou sem a chave de acesso.
+ */
+const idDoObjeto = (x) => {
+  if ('id' in x) return x.id;
+  const daChave = notaDaChave(x.chave);
+  return x.numero == null ? daChave || x.chave : `nf:${Number(x.serie) || daChave.match(/\d+/)?.[0] || 1}|${Number(x.numero)}`;
+};
+/** O que veio em "cancelados": o id de um pedido, a chave de uma nota ou "nf:<série>|<número>" */
+const idCancelado = (id) => notaDaChave(id) || String(id).replace(/^nf:0*(\d*)\|0*(?=\d)/, (_, serie) => `nf:${serie || 1}|`);
 
 /**
- * Junta lotes em ordem: as listas de objetos com "id" (ou com "chave", as notas) somam (o mesmo id do lote mais novo
+ * Junta lotes em ordem: as listas de objetos com "id" (as notas, pelo número e a série) somam (o mesmo id do lote mais novo
  * vale), "cancelados" marca esses ids como cancelados, "correcoes" acerta o que a primeira leitura do relatório pegou pela
  * metade numa nota ({ numero, itens, ref, obs }; a lida do XML já veio inteira) e o resto fica com o valor do último lote.
  */
@@ -189,20 +203,21 @@ export function juntarLotes(partes) {
   const correcoes = new Map();
   for (const p of partes) {
     for (const [k, v] of Object.entries(p)) {
-      if (k === 'cancelados' && Array.isArray(v)) v.forEach((id) => cancelados.add(id));
+      if (k === 'cancelados' && Array.isArray(v)) v.forEach((id) => cancelados.add(id).add(idCancelado(id)));
       else if (k === 'correcoes' && Array.isArray(v)) v.forEach((c) => correcoes.set(c.numero, { ...correcoes.get(c.numero), ...c }));
       // lote sem nada novo nesta lista (só cancelamentos): a que já existe continua inteira
       else if (Array.isArray(v) && !v.length && (out[k] || []).some((x) => x && typeof x === 'object')) continue;
-      else if (Array.isArray(v) && [...(out[k] || []), ...v].every((x) => x && typeof x === 'object' && ('id' in x || 'chave' in x))) {
+      else if (Array.isArray(v) && [...(out[k] || []), ...v].every((x) => x && typeof x === 'object' && ('id' in x || 'chave' in x || 'numero' in x))) {
         const porId = new Map((out[k] || []).map((x) => [idDoObjeto(x), x]));
         for (const x of v) porId.set(idDoObjeto(x), juntarPedido(porId.get(idDoObjeto(x)), x));
         out[k] = [...porId.values()];
       } else out[k] = v;
     }
   }
-  for (const v of Object.values(out))
-    if (Array.isArray(v)) for (const x of v) if (x && typeof x === 'object' && cancelados.has(idDoObjeto(x))) x.cancelado = true;
-  for (const n of out.notas || []) if (n.origem !== 'e-mail' && correcoes.has(n.numero)) Object.assign(n, correcoes.get(n.numero));
+  const cancelada = (x) => x && typeof x === 'object' && (cancelados.has(idDoObjeto(x)) || (x.chave && cancelados.has(x.chave)));
+  if (cancelados.size) for (const [k, v] of Object.entries(out)) if (Array.isArray(v)) out[k] = v.map((x) => (cancelada(x) ? { ...x, cancelado: true } : x));
+  if (correcoes.size && out.notas)
+    out.notas = out.notas.map((n) => (n.origem !== 'e-mail' && correcoes.has(n.numero) ? { ...n, ...correcoes.get(n.numero) } : n));
   out.lotes = partes.length;
   return out;
 }
