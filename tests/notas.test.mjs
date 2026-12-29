@@ -8,7 +8,7 @@ import test from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { juntarLotes, parDaEquipe, selar } from '../scripts/equipe.mjs';
 import { montarCentral } from '../src/lib/privado/central.js';
-import { CNPJ_AGIL, completarRef, lerNfeXml, obsDaNfe, referencias } from '../src/lib/privado/notas.js';
+import { CNPJ_AGIL, completarRef, lerDanfe, lerNfeXml, obsDaNfe, referencias } from '../src/lib/privado/notas.js';
 import { chaveDaSenha, chaveDoTexto, chaveParaTexto, decifrar } from '../src/lib/cofre.js';
 
 const bruta = async (senha) => Buffer.from(await chaveParaTexto(await chaveDaSenha(senha)), 'hex');
@@ -209,4 +209,48 @@ test('a OF citada pela sigla, com zeros na frente, e a nota lida antes de o leit
   assert.deepEqual(completarRef(velha).ref.ordem, ['40123']);
   const comOrdem = { ...velha, ref: { empenho: [], ordem: ['9'] } };
   assert.equal(completarRef(comOrdem), comOrdem, 'o que já foi lido fica');
+});
+
+/** Uma folha de DANFE do Conta Azul, como o pdftotext -layout entrega (dados inventados) */
+const folhaDanfe = ({ numero = 40, emit = '51328978000118', itens = [['CAFE1', 'CAFE EM PO 500G', 'UN', '10', '12,5000', '125,00']], total = '125,00', info = ['PROCESSO LICITATORIO No. 0012/2026', 'Empenho: 101/2026', 'ados para pagamento:', 'Banco: BANCO TESTE', 'Conta: 00000-0'], folha = '1     /    1' } = {}) => {
+  const chave = `3126${'12'}${emit}55001${String(numero).padStart(9, '0')}1${'2'.repeat(8)}5`;
+  const cheia = (l) => l.map((x) => x.padEnd(26)).join('  ');
+  return [
+    'RECEBEMOS DE AGIL CM OS PRODUTOS CONSTANTES NA NOTA FISCAL INDICADA AO LADO.',
+    `${' '.repeat(60)}DANFE`,
+    `${' '.repeat(90)}${chave.match(/.{4}/g).join(' ')}`,
+    `${' '.repeat(60)}FOLHA      ${folha}`,
+    'NATUREZA DA OPERAÇÃO                                 PROTOCOLO DE AUTORIZAÇÃO DE USO',
+    'Venda a Nao Contribuinte                             131260000000001 28/12/2026 10:37:17',
+    'DESTINATÁRIO / REMETENTE',
+    'NOME / RAZÃO SOCIAL                        CNPJ / CPF               DATA DA EMISSÃO',
+    'MUNICIPIO DE VILA INVENTADA                11.222.333/0001-81       28/12/2026',
+    'ENDEREÇO                       BAIRRO / DISTRITO                    DATA DE SAÍDA',
+    'RUA A, 1                       CENTRO                               28/12/2026',
+    'MUNICÍPIO                      FONE / FAX              UF           HORA DE SAÍDA',
+    'Vila Inventada                 3200000000              MG           10:31:44',
+    'CALCULO DO IMPOSTO',
+    cheia(['VALOR DO FRETE', 'DESCONTO', 'VALOR TOTAL DO IPI', 'VALOR TOTAL DA NOTA']),
+    cheia(['        0,00', '      0,00', '       0,00', `      ${total}`]),
+    'DADOS DOS PRODUTOS / SERVIÇOS',
+    ' CÓDIGO    DESCRIÇÃO DOS PRODUTOS / SERVIÇOS     NCM/SH   CSOSN  CFOP  UNID  QUANT.  VALOR UNITÁRIO  VALOR TOTAL',
+    ...itens.flatMap(([c, d, un, q, u, tot, resto]) => [`${c}      ${d}      09012100     0102     5102     ${un}      ${q}      ${u}      ${tot}      0,00     0,00`, ...(resto ? [`${' '.repeat(16)}${resto}`] : [])]),
+    'CALCULO DO ISSQN',
+    'INFORMAÇÕES COMPLEMENTARES                                       RESERVADO AO FISCO',
+    ...info,
+    'Trib aprox R$: 1,00 Federal Fonte: IBPT/empresometro.com.br           ABC123',
+    'DOCUMENTO EMITIDO POR ME OU EPP OPTANTE PELO SIMPLES NACIONAL.',
+  ].join('\n');
+};
+
+test('DANFE em PDF: os mesmos campos do XML, sem dados de pagamento, e o que não é nota da AGIL fica de fora', () => {
+  const n = lerDanfe(folhaDanfe({ itens: [['CAFE1', 'CAFE EM PO 500G', 'UN', '1.010', '12,5000', '12.625,00', 'TORRADO E MOIDO']], total: '12.625,00' }));
+  assert.deepEqual(
+    [n.numero, n.serie, n.chave.length, n.emissao, n.cnpj, n.orgao, n.municipio, n.natureza, n.total, n.obs, n.origem],
+    [40, 1, 44, '2026-12-28', '11.222.333/0001-81', 'MUNICIPIO DE VILA INVENTADA', 'Vila Inventada-MG', 'Venda a Nao Contribuinte', 12625, 'PROCESSO LICITATORIO No. 0012/2026 · Empenho: 101/2026', 'pdf'],
+  );
+  assert.deepEqual(n.itens, [{ codigo: 'CAFE1', descricao: 'CAFE EM PO 500G TORRADO E MOIDO', un: 'UN', quantidade: 1010, unitario: 12.5, total: 12625 }]);
+  assert.deepEqual([n.ref.processo, n.ref.empenho], [['12/2026'], ['101/2026']]);
+  assert.match(lerDanfe(folhaDanfe({ emit: '99888777000166' })).fora, /outro emitente/);
+  assert.match(lerDanfe('AUTORIZAÇÃO DE FORNECIMENTO 1/2026').fora, /não é a DANFE/);
 });

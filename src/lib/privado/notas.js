@@ -125,3 +125,62 @@ export function lerNfeXml(xml) {
     origem: 'e-mail',
   };
 }
+
+/** "1.234,56" → 1234.56 */
+const valorBr = (s) => Number(String(s).replace(/\./g, '').replace(',', '.'));
+
+/**
+ * A DANFE do Conta Azul, para quando só há o PDF da nota: o texto de uma folha (pdftotext -layout), no formato de lerNfeXml.
+ * A nota de várias folhas repete a chave de acesso; quem lê o arquivo junta os itens. Outro documento: { fora: motivo }.
+ * @param {string} folha
+ */
+export function lerDanfe(folha) {
+  const linhas = String(folha || '').split('\n');
+  const chave = (folha.match(/(?:\d{4} ){10}\d{4}/)?.[0] || '').replace(/\D/g, '');
+  if (!/\bDANFE\b/.test(folha) || !chave) return { fora: 'não é a DANFE de uma NF-e' };
+  if (chave.slice(6, 20) !== CNPJ_AGIL) return { fora: 'nota de outro emitente' };
+  const onde = (re, de = 0) => linhas.findIndex((l, i) => i >= de && re.test(l));
+  /** a linha de valores embaixo de um título do quadro */
+  const embaixo = (re, de = 0) => {
+    const i = onde(re, de);
+    return i < 0 ? '' : linhas.slice(i + 1, i + 4).find((l) => l.trim()) || '';
+  };
+  const iDest = onde(/DESTINAT[ÁA]RIO \/ REMETENTE/);
+  const dest = embaixo(/NOME \/ RAZ[ÃA]O SOCIAL/, iDest).match(
+    /^\s*(\S.*?)\s{2,}(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})(?:\s+(\d{2}\/\d{2}\/\d{4}))?/,
+  );
+  const cidade = embaixo(/^\s*MUNIC[ÍI]PIO\s.*\bUF\b/, iDest);
+  const operacao = embaixo(/NATUREZA DA OPERA[ÇC][ÃA]O/).match(/^\s*(\S.*?)\s{2,}\d{15}\s+(\d{2}\/\d{2}\/\d{4})/);
+  const emissao = dest?.[3] || operacao?.[2] || '';
+  const de = onde(/DADOS DOS PRODUTOS/);
+  const ate = onde(/CALCULO DO ISSQN|INFORMA[ÇC][ÕO]ES COMPLEMENTARES/, de);
+  const itens = [];
+  for (const l of de < 0 ? [] : linhas.slice(de + 1, ate < 0 ? undefined : ate)) {
+    const m = l.match(/^\s*(\S+)?\s{2,}(\S.*?)\s{2,}\d{8}\s+\d{3,4}\s+\d{4}\s+(\S+)\s+([\d.]+(?:,\d+)?)\s+([\d.]+,\d{2,})\s+([\d.]+,\d{2})\b/);
+    if (m) itens.push({ codigo: m[1] || '', descricao: m[2], un: m[3], quantidade: valorBr(m[4]), unitario: valorBr(m[5]), total: valorBr(m[6]) });
+    // a descrição comprida continua na linha de baixo
+    else if (itens.length && /^\s{10,}\S/.test(l) && !/\s{2,}\S/.test(l.trim())) itens.at(-1).descricao += ` ${l.trim()}`;
+  }
+  const iTotal = onde(/VALOR TOTAL DA NOTA/);
+  const total = iTotal < 0 ? null : (embaixo(/VALOR TOTAL DA NOTA/).match(/[\d.]+,\d{2}(?=\s*$)/)?.[0] ?? null);
+  const iInfo = onde(/INFORMA[ÇC][ÕO]ES COMPLEMENTARES/);
+  // a coluna do lado é a "reservado ao fisco"
+  const info = iInfo < 0 ? [] : linhas.slice(iInfo + 1).map((l) => l.trim().split(/\s{4,}/)[0]);
+  const obs = obsDaNfe(info.filter(Boolean).join('#'));
+  return {
+    numero: Number(chave.slice(25, 34)),
+    serie: Number(chave.slice(22, 25)),
+    chave,
+    emissao: emissao.split('/').reverse().join('-'),
+    // destinatário pessoa física: sem CPF
+    cnpj: dest?.[2].length === 18 ? dest[2] : '',
+    orgao: dest?.[1] || '',
+    municipio: [cidade.match(/^\s*(\S.*?)\s{2,}/)?.[1], cidade.match(/\s([A-Z]{2})(?=\s|$)/)?.[1]].filter(Boolean).join('-'),
+    natureza: operacao?.[1] || '',
+    total: total == null ? null : valorBr(total),
+    itens,
+    ref: referencias(obs),
+    obs,
+    origem: 'pdf',
+  };
+}

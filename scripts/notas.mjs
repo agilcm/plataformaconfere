@@ -5,7 +5,8 @@
 // mesma chave de acesso vale a do lote mais novo, e o cancelamento marca a nota como cancelada.
 //
 //   node scripts/notas.mjs ler <pasta> <manifesto.json> [lote.json]
-//       manifesto: [{ "arquivo": "NFe3126....xml", "mensagem": "<id do e-mail>" }]
+//       manifesto: [{ "arquivo": "NFe3126....xml", "mensagem": "<id do e-mail>" }]; sem o XML, serve a DANFE em PDF (o do Conta
+//       Azul, com uma ou várias notas), e "mensagem" só quando veio por e-mail
 //       grava o lote (JSON, fica só na máquina de quem roda) e mostra só contagens e números de nota
 //   node scripts/notas.mjs selar <lote.json> [equipe.json|URL]
 //       sela o lote com a chave pública da equipe (a do site, se não disser outra) e anota os e-mails em
@@ -20,11 +21,12 @@
 //       anota como lidos e-mails que não têm nota da AGIL
 //
 // Os e-mails lidos ficam anotados só pelo SHA-256 do id. Dados de pagamento das informações complementares não entram.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { lerNfeXml } from '../src/lib/privado/notas.js';
+import { lerDanfe, lerNfeXml } from '../src/lib/privado/notas.js';
 import { danfesDaPasta, dividirPacote, empacotar } from './arquivos-pedidos.mjs';
 import { chavePublicaDe, PASTA_SELOS, selar } from './equipe.mjs';
 
@@ -39,17 +41,49 @@ export function lidas() {
   }
 }
 
+/** As notas de um PDF: as folhas com a mesma chave são da mesma nota. A que não fecha a conta fica de fora, para ninguém confiar nela */
+function lerPdf(caminho) {
+  let texto = '';
+  try {
+    texto = execFileSync('pdftotext', ['-layout', caminho, '-'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  } catch {
+    return [{ fora: 'PDF ilegível' }];
+  }
+  const notas = new Map();
+  const fora = [];
+  for (const folha of texto.split('\f').filter((x) => x.trim())) {
+    const r = lerDanfe(folha);
+    const antes = notas.get(r.chave);
+    if (r.fora) fora.push(r);
+    else if (antes) {
+      antes.itens.push(...r.itens);
+      antes.total ??= r.total;
+      if (r.obs) Object.assign(antes, { obs: r.obs, ref: r.ref });
+    } else notas.set(r.chave, r);
+  }
+  const fecha = (n) => n.itens.length && n.emissao && n.orgao && Math.abs(n.itens.reduce((s, i) => s + i.total, 0) - n.total) < 0.01;
+  return [...fora, ...[...notas.values()].map((n) => (fecha(n) ? n : { fora: `nota ${n.numero}: a soma dos itens não bateu com o total` }))];
+}
+
 /**
  * Lê os XML do manifesto e devolve o lote: as notas da AGIL (uma por chave de acesso), os cancelamentos (chaves) e o
  * que ficou de fora (nota de outro emitente, de entrada, XML ilegível).
  * @param {string} pasta
- * @param {{ arquivo: string, mensagem: string }[]} manifesto
+ * @param {{ arquivo: string, mensagem?: string }[]} manifesto
  */
 export function lerLote(pasta, manifesto) {
   const porChave = new Map();
   const cancelados = new Set();
   const fora = [];
   for (const m of manifesto) {
+    if (/\.pdf$/i.test(m.arquivo)) {
+      for (const r of lerPdf(join(pasta, m.arquivo))) {
+        if (r.fora) fora.push({ arquivo: basename(m.arquivo), motivo: r.fora });
+        // o XML da mesma nota vale mais que o PDF
+        else if (!porChave.has(r.chave)) porChave.set(r.chave, r);
+      }
+      continue;
+    }
     let xml = '';
     try {
       xml = readFileSync(join(pasta, m.arquivo), 'utf8');
@@ -67,7 +101,7 @@ export function lerLote(pasta, manifesto) {
     atualizadoEm: new Date().toISOString(),
     notas: [...porChave.values()].sort((a, b) => a.numero - b.numero),
     cancelados: [...cancelados],
-    emails: [...new Set(manifesto.map((m) => marcaDoEmail(m.mensagem)))],
+    emails: [...new Set(manifesto.filter((m) => m.mensagem).map((m) => marcaDoEmail(m.mensagem)))],
     fora,
   };
 }
