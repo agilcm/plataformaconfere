@@ -1,7 +1,7 @@
 {
  "versao": 1,
  "sobre": "E-mails que já viraram alerta (SHA-256 do id; nada do conteúdo).",
- "vistosAte": "2026-12-28",
+ "vistosAte": "2026-12-30",
  "emails": [
   "0e963b4ed795a8595974",
   "1f2c2c809937dc59c78e",
@@ -15,6 +15,7 @@
   "50e1649c73f4337a7b75",
   "573ca8790625ea32cac8",
   "603430ca4c3e0bd2921c",
+  "603dd037b26efcc9c505",
   "61b7dd0809cead477b50",
   "62ebe922e242f41cdcd2",
   "66b4156fef168e6fc1cb",
@@ -25,6 +26,7 @@
   "8ee1da49e3d6aac8b5a6",
   "99712891193ce7d99447",
   "9aaedc3fc659b3d82892",
+  "9ad56d2597fb115df331",
   "a5b881ac58f95dd32a28",
   "a74ec3a223c918ff0c10",
   "a79c0357754a2ec9e1b5",
