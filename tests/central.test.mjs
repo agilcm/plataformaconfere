@@ -407,6 +407,35 @@ test('avisos: ata parada, sem pedido e nota sem processo', () => {
   assert.ok(tipos.includes('sem-processo'));
 });
 
+test('linha da nota com nome abreviado vai para o item da linha do pedido (mesma quantidade e preço)', () => {
+  const tinta = (cor, quantidade) => ({ descricao: `Tinta para recarga de impressora, na cor ${cor}, frasco de 1 litro`, quantidade, unitario: 30, subtotal: quantidade * 30 });
+  const p = proc('pm-vila|32|2026', { itens: [tinta('preto', 10), tinta('ciano', 10), tinta('amarelo', 15)] });
+  const pd = {
+    id: 'AF|32/2026',
+    orgao: 'Prefeitura Municipal de Vila Exemplo',
+    cnpj: '11.111.111/0001-11',
+    cidade: 'Vila Exemplo-MG',
+    documento: { tipo: 'AF', numero: '32/2026' },
+    data: '2026-07-01',
+    processo: '32/2026',
+    empenho: ['32/2026'],
+    itens: [item(p.itens[0].descricao, 6, 30), item(p.itens[1].descricao, 6, 30), item(p.itens[2].descricao, 9, 30)],
+    total: 630,
+  };
+  const linhas = [item('Tinta de impressora - Amarela', 9, 30), item('Tinta de impressora - Ciano', 6, 30), item('Tinta de impressora - Preta', 6, 30)];
+  const n = nota(41, linhas, { ref: { processo: [], empenho: ['32/2026'], ordem: [], solicitacao: [], pregao: [], parcial: false } });
+  const c = montarCentral([p], [n], [pd], HOJE);
+  assert.equal(c.notas.get(41).pedido, pd.id);
+  assert.deepEqual(
+    [0, 1, 2].map((i) => c.itens.get(`${p.chave}#${i}`).faturado),
+    [6, 6, 9],
+  );
+  // o nome do produto continua mandando quando o pedido só coincide na quantidade
+  const candidato = { p, v: { base: '2026-06-01', validoAte: '2027-06-01' } };
+  const [m] = casarItens([item('Tinta de impressora - Ciano', 9, 30)], [candidato], '2026-07-01', new Set(), () => new Set([`${p.chave}#2`]));
+  assert.equal(m.chave, `${p.chave}#1`);
+});
+
 test('casarItens devolve null para item sem par', () => {
   const p = proc('pm-vila|31|2026', { itens: [{ descricao: 'PAPEL A4', quantidade: 10, unitario: 30, subtotal: 300 }] });
   const c = { p, v: { base: '2026-06-01', validoAte: '2027-06-01' } };

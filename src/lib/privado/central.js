@@ -204,9 +204,25 @@ export function casarItem(item, candidatos, data, citados) {
   return semScore(opcoesDoItem(item, candidatos, data, citados)[0]);
 }
 
-/** Casa os itens de um documento de uma vez: cada item da ata é usado uma vez, salvo quando não sobra outro */
-export function casarItens(itens, candidatos, data, citados) {
-  const opcoes = (itens || []).map((it) => opcoesDoItem(it, candidatos, data, citados));
+/** Quanto pesa a linha do pedido no par da nota: desempata, mas não passa por cima do nome do produto */
+const DO_PEDIDO = 0.5;
+
+/**
+ * Casa os itens de um documento de uma vez: cada item da ata é usado uma vez, salvo quando não sobra outro.
+ * @param {any[]} itens
+ * @param {any[]} candidatos
+ * @param {string} data
+ * @param {Set<string>} [citados]
+ * @param {(item: any) => Set<string>} [noPedido]  na nota: os itens ganhos das linhas do pedido dela com a mesma quantidade e o
+ *   mesmo preço. A nota abrevia o que o pedido escreve por extenso ("Tinta - Preta" para "tinta na cor preto")
+ */
+export function casarItens(itens, candidatos, data, citados, noPedido = () => new Set()) {
+  const opcoes = (itens || []).map((it) => {
+    const dele = noPedido(it);
+    const ops = opcoesDoItem(it, candidatos, data, citados);
+    if (!dele.size) return ops;
+    return ops.map((o) => (dele.has(o.chave) ? { ...o, score: o.score + DO_PEDIDO } : o)).sort((a, b) => b.score - a.score);
+  });
   const escolha = opcoes.map(() => null);
   const usados = new Set();
   const pares = opcoes.flatMap((ops, j) => ops.map((o) => ({ j, o }))).sort((a, b) => b.o.score - a.o.score || a.j - b.j);
@@ -997,6 +1013,12 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     return achar(candidatosDe(n.cnpj, n.municipio).lista) || achar(porCidade.get(cidadeChave(n.municipio))) || null;
   };
   const pedidoPorId = new Map((pedidos || []).map((pd) => [pd.id, pd]));
+  /** Os itens ganhos das linhas do pedido com a quantidade e o preço da linha da nota */
+  const linhasDoPedido = (id, it) => {
+    const ligadas = ligadosDoPedido.get(id) || [];
+    const iguais = (pedidoPorId.get(id)?.itens || []).map((x) => valorIgual(x.quantidade, it.quantidade) && valorIgual(x.unitario, it.unitario));
+    return new Set(ligadas.filter((m, j) => m && iguais[j]).map((m) => m.chave));
+  };
   for (const lida of notas || []) {
     const pedido = pedidoDaNota.get(lida.numero) || '';
     // a nota que veio só do extrato financeiro (pagamentos.js) não tem os itens: são os do pedido ligado a ela
@@ -1077,7 +1099,7 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
         const k = qNota > 0 && qPlanilha > 0 ? qPlanilha / qNota : 1;
         return i < 0 ? null : { chave: `${forcado.p.chave}#${i}`, processo: forcado.p.chave, i, k, preco: 'planilha', naValidade: true, citado: true };
       });
-    } else ligados = lista.length ? casarItens(n.itens, lista, n.emissao, citados) : [];
+    } else ligados = lista.length ? casarItens(n.itens, lista, n.emissao, citados, (it) => linhasDoPedido(pedido, it)) : [];
     if (modoNota === 'itens' && lista.length && !ligados.some(Boolean) && !n.doExtrato) {
       // a nota inteira é um processo (ou um item) com outro detalhamento: o mesmo valor total
       const alvo = lista
