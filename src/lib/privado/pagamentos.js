@@ -438,9 +438,11 @@ export function aReceber({ notas, pedidos = [], processos = [], central, pagamen
     if (pd?.cancelado) [motivo, porque] = ['conferir', 'o órgão cancelou este pedido: confira se a nota também foi cancelada'];
     else if (aMais.has(n.numero)) {
       const x = aMais.get(n.numero);
+      const uma = x.notas.length === 1;
+      const pagas = x.notas.every((k) => pagamentos.notas.get(k)?.situacao === 'pago');
       [motivo, porque] = [
         'conferir',
-        `o pedido já está todo ${x.notas.length === 1 ? `na nota ${x.notas[0]}` : `nas notas ${x.notas.join(', ')}`}: confira se esta não é repetida`,
+        `o pedido já está todo ${uma ? `na nota ${x.notas[0]}` : `nas notas ${x.notas.join(', ')}`}${pagas ? (uma ? ', que já foi paga' : ', que já foram pagas') : ''}: confira se esta não é repetida`,
       ];
     } else if (refeitaEm.has(n.numero)) {
       const x = refeitaEm.get(n.numero);
@@ -497,6 +499,20 @@ export function aReceber({ notas, pedidos = [], processos = [], central, pagamen
   };
 }
 
+/**
+ * O que impede a cobrança de cada nota em aberto: a entrega de que o órgão reclamou, ou a dúvida se ela ainda vale.
+ * @param {ReturnType<typeof aReceber> | null} [r]
+ * @returns {Map<number, { motivo: 'entrega' | 'conferir', porque: string }>}  a que só espera o órgão pagar não entra
+ */
+export const impedeCobrar = (r) => new Map([...(r?.entrega || []), ...(r?.conferir || [])].map((l) => [l.numero, { motivo: l.motivo, porque: l.porque }]));
+
+/**
+ * As notas já pagas em que cada linha é um item ganho, no mesmo preço, em licitação do próprio destinatário (`conferem`, de
+ * montarCentral). São daquele pregão mesmo quando a nota só cita o processo, e não há mais empenho a procurar.
+ */
+export const pagasPeloPregao = (notas, central, pagamentos) =>
+  new Set(notas.map((n) => n.numero).filter((k) => central?.notas.get(k)?.conferem && pagamentos?.notas.get(k)?.situacao === 'pago'));
+
 /** "a Prefeitura…", "a Câmara…", "o Fundo…", "o SAAE…" */
 const comArtigo = (orgao) =>
   `${/^(prefeitura|camara|secretaria|associacao|caixa|fundacao|escola|creche|autarquia|empresa)\b/.test(sem(orgao)) ? 'a' : 'o'} ${orgao}`;
@@ -504,7 +520,8 @@ const comArtigo = (orgao) =>
 /**
  * As notas que valem na central e não estão no extrato, nem pagas nem em aberto. Quase sempre foram refeitas ou canceladas; as
  * que sobram podem ter ficado sem lançar no Conta Azul, e sem cobrar.
- * @returns {{ nota: any, porque: string }[]}  porque: a explicação que a central achou; '' é para conferir
+ * @returns {{ nota: any, porque: string, tipo: 'refeita' | 'cancelado' | '' }[]}  porque: a explicação que a central achou; '' é para
+ *   conferir. tipo: outra nota tomou o lugar dela, ou o pedido foi cancelado (pelo órgão ou pela equipe)
  */
 export function semLancamento(notas, central, pagamentos, pedidos = []) {
   if (!pagamentos?.em) return [];
@@ -513,6 +530,15 @@ export function semLancamento(notas, central, pagamentos, pedidos = []) {
   for (const s of central?.pedidos?.values() || []) for (const k of s.aMais || []) aMais.set(k, s.notas);
   const itens = (n) => new Set((n.itens || []).map((i) => sem(i.descricao).slice(0, 20)));
   const lista = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
+  const naNota = (l) => `${l.length === 1 ? 'na nota' : 'nas notas'} ${lista(l)}`;
+  const porNumero = new Map(notas.map((n) => [n.numero, n]));
+  // o pedido dela já foi pago inteiro em outra nota (ou noutras): esta foi refeita, mesmo com os itens escritos de outro jeito
+  const pagaEm = (n) => {
+    const id = central?.notas.get(n.numero)?.pedido || '';
+    const irmas = (central?.pedidos?.get(id)?.notas || []).filter((k) => k !== n.numero && pagamentos.notas.get(k)?.situacao === 'pago');
+    const total = Number(porId.get(id)?.total) || 0;
+    return total > 0 && somar(irmas, (k) => porNumero.get(k)?.total) >= total * 0.99 ? irmas.sort((a, b) => a - b) : [];
+  };
   // refeita: outra nota do mesmo órgão, até dois meses depois, com o mesmo valor (1% de folga) e a maior parte dos itens
   const refeitaEm = (n) => {
     const meus = itens(n);
@@ -526,16 +552,16 @@ export function semLancamento(notas, central, pagamentos, pedidos = []) {
   return notas
     .filter((n) => !pagamentos.notas.has(n.numero) && !depoisDoExtrato(n, pagamentos) && central?.notas.get(n.numero)?.estado === 'valida')
     .map((n) => {
-      const outra = refeitaEm(n);
-      const pd = porId.get(central.notas.get(n.numero)?.pedido || '');
-      const porque = outra
-        ? `refeita na nota ${outra.numero}`
-        : aMais.has(n.numero)
-          ? `o pedido já está todo ${aMais.get(n.numero).length === 1 ? 'na nota' : 'nas notas'} ${lista(aMais.get(n.numero))}`
-          : pd?.cancelado
-            ? 'o órgão cancelou o pedido'
-            : '';
-      return { nota: n, porque };
+      const paga = pagaEm(n);
+      const outra = paga.length ? null : refeitaEm(n);
+      const id = central.notas.get(n.numero)?.pedido || '';
+      if (paga.length) return { nota: n, porque: `o pedido já foi pago ${naNota(paga)}`, tipo: 'refeita' };
+      if (outra) return { nota: n, porque: `refeita na nota ${outra.numero}`, tipo: 'refeita' };
+      if (aMais.has(n.numero)) return { nota: n, porque: `o pedido já está todo ${naNota(aMais.get(n.numero))}`, tipo: 'refeita' };
+      if (porId.get(id)?.cancelado) return { nota: n, porque: 'o órgão cancelou o pedido', tipo: 'cancelado' };
+      // cancelado pela equipe na aba Pedidos (ou a pedido do Allan)
+      if (central?.pedidos?.get(id)?.situacao === 'cancelado') return { nota: n, porque: 'o pedido foi cancelado', tipo: 'cancelado' };
+      return { nota: n, porque: '', tipo: '' };
     });
 }
 

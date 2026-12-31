@@ -47,7 +47,7 @@ import {
 import { cobrancasPorNota, ligarCobrancas } from '../lib/privado/cobrancas.js';
 import { comoOF, nomeDoPedido } from '../lib/privado/nomePedido.js';
 import { completarRef } from '../lib/privado/notas.js';
-import { aReceber, pagamentosPorProcesso, prazoDePagamento, semLancamento } from '../lib/privado/pagamentos.js';
+import { aReceber, impedeCobrar, pagamentosPorProcesso, pagasPeloPregao, prazoDePagamento, semLancamento } from '../lib/privado/pagamentos.js';
 import { lerEmpenhoEscrito } from '../lib/privado/pagamentosDaEquipe.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
 import { EVENTOS_PORTAL, montarDisputas } from '../lib/privado/portal.js';
@@ -510,6 +510,12 @@ interface ConferenciaDaNota {
   carta: boolean;
 }
 type Conferencia = Map<number, ConferenciaDaNota>;
+/** Nota que vale e não está no extrato do Conta Azul (pagamentos.js, semLancamento): porque vazio é para conferir */
+interface ForaDoExtrato {
+  nota: Nota;
+  porque: string;
+  tipo: 'refeita' | 'cancelado' | '';
+}
 /** As listas cifradas da central (notas, pedidos, planilha de controle e empenhos do e-mail) abrem juntas, com o login do Privado */
 /** licitação → quanto entrou e quanto falta receber das notas dela */
 type Recebidos = Map<string, { recebido: number; falta: number; perda: number; notasEmAberto: number; dias: number }>;
@@ -871,8 +877,9 @@ export default function LicitacoesAgil() {
       cofreControle.dados,
       pedidoDaNota,
       new Set([...(central?.notas || [])].filter(([, i]) => i.dispensa).map(([k]) => k)),
+      pagasPeloPregao(notas, central, pagamentos),
     ) as Conferencia;
-  }, [cofreNotas.dados, notas, pedidos, processos, central, cofreEmpenhos.dados, cofreControle.dados]);
+  }, [cofreNotas.dados, notas, pedidos, processos, central, cofreEmpenhos.dados, cofreControle.dados, pagamentos]);
   const alertas = useMemo(() => cofreAlertas.dados?.alertas || [], [cofreAlertas.dados]);
   // quando cada nota foi cobrada: os e-mails, levados às notas que estavam em aberto, e o que a equipe marcou
   const { cobradas, soltas } = useMemo(() => {
@@ -894,10 +901,7 @@ export default function LicitacoesAgil() {
     () => aReceber({ notas, pedidos, processos, central, pagamentos, recados } as never) as unknown as AReceberDados,
     [notas, pedidos, processos, central, pagamentos, recados],
   );
-  const foraDoExtrato = useMemo(
-    () => semLancamento(notas, central, pagamentos as never, pedidos) as { nota: Nota; porque: string }[],
-    [notas, central, pagamentos, pedidos],
-  );
+  const foraDoExtrato = useMemo(() => semLancamento(notas, central, pagamentos as never, pedidos) as ForaDoExtrato[], [notas, central, pagamentos, pedidos]);
   const recebidos = useMemo(() => pagamentosPorProcesso(notas, central, pagamentos as never) as Recebidos, [notas, central, pagamentos]);
   const notaVale = useCallback((n: { numero: number }) => !NOTA_FORA.has(central?.notas.get(n.numero)?.estado || ''), [central]);
   const nomesDosOrgaos = useMemo(
@@ -927,7 +931,10 @@ export default function LicitacoesAgil() {
     const porId = new Map(pedidos.map((pd) => [pd.id, pd]));
     return avisos.filter((a) => !a.pedido || !porId.has(a.pedido) || !notaProvavelDe(porId.get(a.pedido) as Pedido, provaveis));
   }, [avisos, pedidos, provaveis]);
-  const resumo = useMemo(() => resumoDoPainel(processos, central, notas, conferencia, pagamentos), [processos, central, notas, conferencia, pagamentos]);
+  const resumo = useMemo(
+    () => resumoDoPainel(processos, central, notas, conferencia, pagamentos, foraDoExtrato),
+    [processos, central, notas, conferencia, pagamentos, foraDoExtrato],
+  );
   // reequilíbrio só com custo digitado: o pesquisado é o preço de antes da licitação, não prova aumento
   const reequilibrio = useMemo(() => itensParaReequilibrio(processos, central, digitados), [processos, central, digitados]);
   const pedidosAbertos = resolver.abertos.length;
@@ -1250,6 +1257,7 @@ export default function LicitacoesAgil() {
                   processos={processos}
                   conferencia={conferencia}
                   foraDoExtrato={foraDoExtrato}
+                  receber={receber}
                   pago={filtroPagoNotas}
                   setPago={setFiltroPagoNotas}
                   verPedido={verPedido}
@@ -2118,10 +2126,13 @@ const EMPENHO_A_CONFERIR = new Set([...EMPENHO_A_CORRIGIR, 'sem-empenho', 'nao-a
 function EmpenhoDaNota({
   c,
   dispensa,
+  semReferencia,
   arquivo,
 }: {
   c?: ConferenciaDaNota;
   dispensa: boolean;
+  /** a nota não cita processo, pregão nem ordem */
+  semReferencia: boolean;
   /** o pedido com o PDF daquele número */
   arquivo: (numero: string) => Pedido | undefined;
 }) {
@@ -2130,12 +2141,31 @@ function EmpenhoDaNota({
   if (!c) return <span className="text-slate-400">—</span>;
   // de outro órgão: em branco, até alguém conferir com o documento
   if (c.situacao === 'outro-orgao') return <span className="text-xs text-slate-500">a conferir</span>;
+  if (c.situacao === 'pelo-pregao') {
+    const escrito = c.itens.filter((i) => i.situacao === 'nao-achado').map((i) => i.citado);
+    return (
+      <span className="block">
+        {escrito.length > 0 && <strong className="block text-[15px] text-[#0F2053] tabular-nums whitespace-nowrap">{escrito.join(', ')}</strong>}
+        <span className="block text-xs text-emerald-800">✓ itens, preço e destinatário do pregão</span>
+        <span className="block text-xs text-slate-600">
+          {escrito.length ? 'não achei este nº no e-mail' : semReferencia ? 'a nota não cita o pregão' : 'a nota só cita o pregão'}
+        </span>
+      </span>
+    );
+  }
   return (
     <span className="block">
       {c.itens.map((i, k) => {
         const numero = i.certo || (i.situacao === 'so-ordem' ? comoOF(i.documento || '') : i.situacao === 'processo' ? '' : i.citado);
         const naNota = i.citado && i.certo && i.situacao !== 'a-mao' ? `a nota diz ${i.citado} (${i.erro})` : '';
         const doDocumento = i.situacao === 'so-ordem' && i.citado && !(i.documento || '').endsWith(i.citado) ? `a nota diz ${i.citado}` : '';
+        // o certo já está escrito na nota, e este sobrou
+        if (i.certo && c.itens.some((o) => o !== i && o.situacao === 'confere' && o.citado === i.certo))
+          return (
+            <span key={k} className="block text-xs text-slate-600">
+              a nota diz também {i.citado} ({i.erro})
+            </span>
+          );
         return (
           <span key={k} className="block [&+&]:mt-1.5">
             {numero && (
@@ -2299,10 +2329,27 @@ function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; ve
 }
 
 type StatusDaNota = NonNullable<ReturnType<typeof statusDaNota>>;
-/** Na nota aberta: o que falta para ela ficar concluída, e a marca de quem já conferiu */
-function PendenciasDaNota({ n, st }: { n: Nota; st: StatusDaNota | null }) {
-  if (!st?.faltam.length) return null;
+/** Na nota aberta: o que falta para ela ficar concluída (ou por que já está), e a marca de quem já conferiu */
+function PendenciasDaNota({ n, st, c }: { n: Nota; st: StatusDaNota | null; c?: ConferenciaDaNota }) {
   const elo = 'font-bold text-[#0369B3] underline cursor-pointer';
+  const pronta = st?.porque
+    ? `Não há o que receber: ${st.porque}, e ela não está no extrato do Conta Azul.`
+    : st?.id === 'concluida' && c?.situacao === 'pelo-pregao'
+      ? 'Já foi paga, e os itens, os preços e o destinatário são os do pregão. O empenho dela não veio por e-mail; se achar, escreva abaixo.'
+      : '';
+  if (pronta)
+    return (
+      <p className="my-2 max-w-3xl rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[15px] text-emerald-950">
+        <strong>Concluído.</strong> {pronta}
+      </p>
+    );
+  if (!st?.faltam.length) return null;
+  if (st.id === 'receber')
+    return (
+      <p className="my-2 max-w-3xl rounded-xl border border-sky-200 bg-sky-50 p-3 text-[15px] text-sky-950">
+        <strong>A receber.</strong> Está tudo certo com a nota, só falta o pagamento: {st.faltam[0].texto}.
+      </p>
+    );
   return (
     <div
       className={`my-2 max-w-3xl rounded-xl border p-3 text-[15px] ${st.aMao ? 'border-slate-200 bg-white text-slate-700' : 'border-amber-200 bg-amber-50 text-amber-950'}`}
@@ -2314,6 +2361,7 @@ function PendenciasDaNota({ n, st }: { n: Nota; st: StatusDaNota | null }) {
         {st.faltam.map((f) => (
           <li key={f.id}>
             <span className="font-semibold">{FALTAS.find(([id]) => id === f.id)?.[1]}</span>: {f.texto}
+            {f.id === 'validade' && '. Se não vale mais, clique abaixo em “Marcar a nota como cancelada”.'}
           </li>
         ))}
       </ul>
@@ -2335,6 +2383,7 @@ function NotasEmitidas({
   processos,
   conferencia,
   foraDoExtrato,
+  receber,
   pago,
   setPago,
   verPedido,
@@ -2349,7 +2398,9 @@ function NotasEmitidas({
   processos: Processo[];
   conferencia: Conferencia | null;
   /** as que valem e não estão no extrato, com a explicação que a central achou */
-  foraDoExtrato: { nota: Nota; porque: string }[];
+  foraDoExtrato: ForaDoExtrato[];
+  /** o que falta receber: diz em quais notas há algo a resolver antes de cobrar */
+  receber: AReceberDados;
   pago: string;
   setPago: (v: string) => void;
   verPedido: (id: string) => void;
@@ -2358,7 +2409,8 @@ function NotasEmitidas({
   aberta: () => void;
 }) {
   const { temExtrato, daNota } = useSituacaoPagamento();
-  const explicacao = useMemo(() => new Map(foraDoExtrato.map((x) => [x.nota.numero, x.porque])), [foraDoExtrato]);
+  const explicacao = useMemo(() => new Map(foraDoExtrato.map((x) => [x.nota.numero, x])), [foraDoExtrato]);
+  const impedida = useMemo(() => impedeCobrar(receber as never), [receber]);
   const { dados, estado } = listas.notas;
   const controle = listas.controle.dados;
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
@@ -2376,7 +2428,7 @@ function NotasEmitidas({
     document.getElementById(`nota-${abrirNota}`)?.scrollIntoView({ block: 'center' });
     jaAbriu();
   }, [abrirNota, pronta, jaAbriu]);
-  const [status, setStatus] = useState<'' | 'pendente' | 'concluida' | 'fora'>('');
+  const [status, setStatus] = useState<'' | 'pendente' | 'receber' | 'concluida' | 'fora'>('');
   const [falta, setFalta] = useState('');
   const { ordem, ordenar } = useOrdem('emissao');
   // o pedido de cada nota, e o pedido com o PDF de cada empenho do órgão
@@ -2396,7 +2448,7 @@ function NotasEmitidas({
     };
     return { pedidoDaNota, arquivoDe };
   }, [pedidos, central]);
-  // concluída: paga, com situação, processo, empenho e referência; senão, pendente (só dá para dizer com o extrato)
+  // concluída: paga, com situação, processo, empenho e referência; a receber: só falta pagar; senão, pendente (só com o extrato)
   const statusDe = useMemo(
     () =>
       new Map(
@@ -2409,13 +2461,20 @@ function NotasEmitidas({
                 empenho: conferencia?.get(n.numero),
                 pagamento: daNota(n.numero),
                 pedido: pedidoDaNota(n),
+                fora: explicacao.get(n.numero),
+                impede: impedida.get(n.numero),
               })
             : null,
         ]),
       ),
-    [notas, temExtrato, central, conferencia, daNota, pedidoDaNota],
+    [notas, temExtrato, central, conferencia, daNota, pedidoDaNota, explicacao, impedida],
   );
   const doStatus = (n: Nota) => statusDe.get(n.numero)?.id || 'fora';
+  // o empenho que ainda pede conferência: o da nota concluída (perda, refeita, conferida pela equipe) não pede mais
+  const aConferir = useCallback(
+    (k: number) => EMPENHO_A_CONFERIR.has(conferencia?.get(k)?.situacao || '') && statusDe.get(k)?.id !== 'concluida',
+    [conferencia, statusDe],
+  );
   const contaStatus = (id: string) => notas.filter((n) => doStatus(n) === id).length;
   const orgaos = useMemo(() => [...new Set(notas.map((n) => n.orgao))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [notas]);
   const anos = useMemo(() => [...new Set(notas.map((n) => (n.emissao || '').slice(0, 4)).filter(Boolean))].sort().reverse(), [notas]);
@@ -2451,28 +2510,26 @@ function NotasEmitidas({
             (situacaoNota === 'fora' && NOTA_FORA.has(central?.notas.get(n.numero)?.estado || '')) ||
             (situacaoNota === 'dispensa' && central?.notas.get(n.numero)?.estado === 'dispensa') ||
             (situacaoNota === 'correcao' && central?.notas.get(n.numero)?.estadoTexto === 'Carta de correção')) &&
-          (!empenho ||
-            (empenho === 'conferir' && EMPENHO_A_CONFERIR.has(conferencia?.get(n.numero)?.situacao || '')) ||
-            conferencia?.get(n.numero)?.situacao === empenho) &&
+          (!empenho || (empenho === 'conferir' && aConferir(n.numero)) || conferencia?.get(n.numero)?.situacao === empenho) &&
           contem(
             `${n.numero} ${n.orgao} ${n.cnpj} ${n.municipio} ${citadoNaNota(n)} ${referenciaDaNota(n, pedidoDaNota(n)).texto} ${empenhosDaNota(conferencia?.get(n.numero))} ${n.itens.map((i) => i.descricao).join(' ')}`,
             busca,
           ),
       )
       .sort((a, b) => comparar(f(a), f(b), ordem.dir));
-  }, [notas, orgao, ano, busca, ordem, status, falta, statusDe, pedidoDaNota, ligacao, situacaoNota, empenho, central, conferencia, pago, daNota]);
+  }, [notas, orgao, ano, busca, ordem, status, falta, statusDe, pedidoDaNota, ligacao, situacaoNota, empenho, central, conferencia, pago, daNota, aConferir]);
   const pagamentosDaTela = useMemo(
     () => notas.map((n) => daNota(n.numero)).filter((s, i) => s && (s.id !== 'sem' || central?.notas.get(notas[i].numero)?.estado === 'valida')),
     [notas, daNota, central],
   );
   const porEmpenho = useMemo(() => {
     const n: Record<string, number> = {};
-    for (const [, c] of conferencia || []) {
+    for (const [k, c] of conferencia || []) {
       n[c.situacao] = (n[c.situacao] || 0) + 1;
-      if (EMPENHO_A_CONFERIR.has(c.situacao)) n.conferir = (n.conferir || 0) + 1;
+      if (aConferir(k)) n.conferir = (n.conferir || 0) + 1;
     }
     return n;
-  }, [conferencia]);
+  }, [conferencia, aConferir]);
   // a sequência de números: relatório + planilha (inutilizadas e as que não aparecem em lugar nenhum)
   const sequencia = useMemo(() => {
     const noRelatorio = new Set(notas.map((n) => n.numero));
@@ -2512,6 +2569,7 @@ function NotasEmitidas({
               [
                 ['', 'Todas'],
                 ['pendente', 'Pendentes'],
+                ['receber', 'A receber'],
                 ['concluida', 'Concluídas'],
                 ['fora', 'Canceladas e anuladas'],
               ] as const
@@ -2593,9 +2651,10 @@ function NotasEmitidas({
       </div>
       {temExtrato && central && (
         <p className="mt-3 text-[15px] text-slate-700">
-          <strong className="text-[#0F2053]">Concluído</strong> é a nota paga, com situação, processo, empenho e referência. Perda e dispensa também. Se faltar
-          algum, ela fica <strong className="text-[#0F2053]">Pendente</strong>. Clique no status para ver o que falta, em “marcar pagamento” quando entrar
-          dinheiro (tudo ou só uma parte), e no número do empenho, ou na setinha da nota, para baixar o PDF.
+          <strong className="text-[#0F2053]">Concluído</strong> é a nota paga, com situação, processo, empenho e referência. A paga que só cita o pregão também,
+          se os itens, os preços e o destinatário baterem; e a perda, a dispensa e a refeita em outra. <strong className="text-[#0F2053]">A receber</strong> só
+          espera o órgão pagar. <strong className="text-[#0F2053]">Pendente</strong> tem algo a resolver: clique no status para ver o quê. Entrou dinheiro (tudo
+          ou só uma parte)? Clique em “marcar pagamento”. O número do empenho e a setinha da nota baixam o PDF.
         </p>
       )}
       <p className="mt-2 text-sm text-slate-600">
@@ -2637,7 +2696,7 @@ function NotasEmitidas({
                 <th
                   scope="col"
                   className="px-2 py-3 font-semibold align-bottom"
-                  title="Concluído: paga, com situação, processo, empenho e referência; ou perda, ou dispensa"
+                  title="Concluído: paga e conferida, ou sem nada a receber. A receber: só falta o órgão pagar. Pendente: tem algo a resolver"
                 >
                   Status
                 </th>
@@ -2724,17 +2783,29 @@ function NotasEmitidas({
                               onClick={alternar}
                               title="Abrir a nota"
                               className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold cursor-pointer hover:underline underline-offset-2 ${
-                                st.id === 'concluida' ? 'bg-emerald-600 text-white' : 'bg-amber-200 text-amber-950'
+                                st.id === 'concluida'
+                                  ? 'bg-emerald-600 text-white'
+                                  : st.id === 'receber'
+                                    ? 'bg-sky-100 text-sky-900'
+                                    : 'bg-amber-200 text-amber-950'
                               }`}
                             >
-                              {st.id === 'concluida' ? 'Concluído' : 'Pendente'}
+                              {st.id === 'concluida' ? 'Concluído' : st.id === 'receber' ? 'A receber' : 'Pendente'}
                             </button>
                             {st.id === 'pendente' && (
                               <span className="block mt-0.5 text-xs text-slate-600">
                                 falta {st.faltam.map((f) => FALTAS.find(([id]) => id === f.id)?.[1]).join(', ')}
                               </span>
                             )}
-                            {(st.aMao || st.isenta) && <span className="block mt-0.5 text-xs text-slate-600">{st.isenta || 'manualmente'}</span>}
+                            {(st.aMao || st.isenta) && (
+                              <span className="block mt-0.5 text-xs text-slate-600">
+                                {st.isenta === 'refeita'
+                                  ? 'refeita em outra nota'
+                                  : st.isenta === 'cancelado'
+                                    ? 'pedido cancelado'
+                                    : st.isenta || 'manualmente'}
+                              </span>
+                            )}
                           </>
                         ) : (
                           <span className="text-slate-400">—</span>
@@ -2768,8 +2839,10 @@ function NotasEmitidas({
                               </button>
                             )}
                             {explicacao.has(n.numero) && (
-                              <span className={`block mt-0.5 text-xs max-w-[7.5rem] ${explicacao.get(n.numero) ? 'text-slate-600' : 'font-bold text-red-700'}`}>
-                                {explicacao.get(n.numero) || 'confira: pode ter ficado sem cobrar'}
+                              <span
+                                className={`block mt-0.5 text-xs max-w-[7.5rem] ${explicacao.get(n.numero)?.porque ? 'text-slate-600' : 'font-bold text-red-700'}`}
+                              >
+                                {explicacao.get(n.numero)?.porque || 'confira: pode ter ficado sem cobrar'}
                               </span>
                             )}
                           </>
@@ -2799,7 +2872,7 @@ function NotasEmitidas({
                       <ProcessoDaNota info={info} porChave={porChave} />
                     </td>
                     <td className="px-2 py-3 min-w-[9.25rem]">
-                      <EmpenhoDaNota c={conferencia?.get(n.numero)} dispensa={!!info?.dispensa} arquivo={arquivoDe(n)} />
+                      <EmpenhoDaNota c={conferencia?.get(n.numero)} dispensa={!!info?.dispensa} semReferencia={!ref.tem} arquivo={arquivoDe(n)} />
                     </td>
                     <td className="px-2 py-3 text-slate-600 min-w-[8rem]">
                       {ref.texto || <span className="text-slate-400">—</span>}
@@ -2811,7 +2884,7 @@ function NotasEmitidas({
                       <td colSpan={temExtrato ? 11 : 9} className="px-4 pb-4 pt-1">
                         {/* no celular a tabela rola para o lado; a nota aberta fica na largura da tela */}
                         <div className="sticky left-4 w-[min(100%,calc(100vw-4rem))]">
-                          <PendenciasDaNota n={n} st={st} />
+                          <PendenciasDaNota n={n} st={st} c={conferencia?.get(n.numero)} />
                           <PagamentoDaNota n={n} pedido={info?.pedido || info?.aMais || ''} verPedido={verPedido} />
                           <CobrancasDaNota n={n} />
                           <AcertosDaNota n={n} c={conferencia?.get(n.numero)} />
@@ -3335,7 +3408,16 @@ interface ResumoPainel {
   notasAte: string;
   notasCorrigir: number;
 }
-function resumoDoPainel(processos: Processo[], central: Central | null, notas: Nota[], conferencia: Conferencia | null, pagamentos: Pagamentos): ResumoPainel {
+function resumoDoPainel(
+  processos: Processo[],
+  central: Central | null,
+  notas: Nota[],
+  conferencia: Conferencia | null,
+  pagamentos: Pagamentos,
+  foraDoExtrato: ForaDoExtrato[],
+): ResumoPainel {
+  // refeita ou de pedido cancelado: não há o que corrigir nela
+  const semEfeito = new Set(foraDoExtrato.filter((x) => x.tipo).map((x) => x.nota.numero));
   const valendo = central
     ? processos
         .map((p) => ({ p, c: central.processos.get(p.chave) as ProcessoCentral }))
@@ -3354,7 +3436,7 @@ function resumoDoPainel(processos: Processo[], central: Central | null, notas: N
     // das notas do ano, o que já entrou
     recebidoAno: soma(doAno, (n) => pagamentos.notas.get(n.numero)?.recebido),
     notasAte: contam.reduce((m, n) => (String(n.emissao || '').slice(0, 10) > m ? String(n.emissao).slice(0, 10) : m), ''),
-    notasCorrigir: conferencia ? [...conferencia.values()].filter((c) => EMPENHO_A_CORRIGIR.has(c.situacao)).length : 0,
+    notasCorrigir: [...(conferencia || [])].filter(([k, c]) => EMPENHO_A_CORRIGIR.has(c.situacao) && !semEfeito.has(k)).length,
   };
 }
 

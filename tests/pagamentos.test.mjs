@@ -6,6 +6,7 @@ import {
   abrirParciais,
   aReceber,
   dataDoExtrato,
+  impedeCobrar,
   juntarArquivos,
   lerExtrato,
   lerValor,
@@ -14,6 +15,7 @@ import {
   notasDoExtrato,
   novidades,
   pagamentosPorProcesso,
+  pagasPeloPregao,
   prazoDePagamento,
   semLancamento,
   situacaoDaNota,
@@ -334,19 +336,29 @@ test('nota fora do extrato: refeita em outra, pedido já faturado, pedido cancel
     nota(73, '2026-10-01', [item('FLIP CHART', 1, 1099)]),
     nota(74, '2026-10-02', [item('TONER', 1, 34)]),
     nota(75, '2026-10-03', [item('CARTUCHO', 5, 50)]),
+    nota(76, '2026-10-04', [item('KIT COM 5 PANOS', 6, 45)]), // foi paga na 78, que escreveu os itens de outro jeito
+    nota(78, '2026-10-20', [item('PANO DE PRATO', 30, 9)]),
+    nota(79, '2026-10-05', [item('TRENA', 3, 20)]), // o pedido a equipe cancelou na aba Pedidos
   ];
-  const pg = montarPagamentos([em(HOJE, linha('NF 71', 'Conciliado', 1700.4), linha('NF 72', 'Conciliado', 1700.4))]);
+  const pg = montarPagamentos([em(HOJE, linha('NF 71', 'Conciliado', 1700.4), linha('NF 72', 'Conciliado', 1700.4), linha('NF 78', 'Conciliado', 270))]);
+  const doPedido = { 75: 'cancelado', 76: 'pano', 78: 'pano', 79: 'trena' };
   const central = {
-    notas: new Map(notas.map((n) => [n.numero, { estado: 'valida', pedido: n.numero === 75 ? 'cancelado' : '' }])),
-    pedidos: new Map([['p', { notas: [71, 72], aMais: [74] }]]),
+    notas: new Map(notas.map((n) => [n.numero, { estado: 'valida', pedido: doPedido[n.numero] || '' }])),
+    pedidos: new Map([
+      ['p', { notas: [71, 72], aMais: [74] }],
+      ['pano', { notas: [76, 78], situacao: 'faturado' }],
+      ['trena', { notas: [79], situacao: 'cancelado', resolvido: { como: 'cancelado' } }],
+    ]),
   };
   assert.deepEqual(
-    semLancamento(notas, central, pg, [{ id: 'cancelado', cancelado: true }]).map((x) => [x.nota.numero, x.porque]),
+    semLancamento(notas, central, pg, [{ id: 'cancelado', cancelado: true }, { id: 'pano', total: 270 }, { id: 'trena', total: 60 }]).map((x) => [x.nota.numero, x.porque, x.tipo]),
     [
-      [70, 'refeita na nota 71'],
-      [73, ''],
-      [74, 'o pedido já está todo nas notas 71 e 72'],
-      [75, 'o órgão cancelou o pedido'],
+      [70, 'refeita na nota 71', 'refeita'],
+      [73, '', ''],
+      [74, 'o pedido já está todo nas notas 71 e 72', 'refeita'],
+      [75, 'o órgão cancelou o pedido', 'cancelado'],
+      [76, 'o pedido já foi pago na nota 78', 'refeita'],
+      [79, 'o pedido foi cancelado', 'cancelado'],
     ],
   );
 });
@@ -365,6 +377,26 @@ test('nota cancelada não se cobra, e de duas notas do mesmo pedido só a mais n
   assert.deepEqual([r.notas, r.valorCobrar, r.cobrar[0].notas.map((l) => l.numero)], [2, 63, [131]]);
   assert.deepEqual(r.conferir.map((l) => l.numero), [130]);
   assert.match(r.conferir[0].porque, /nota 131 é do mesmo pedido/);
+  assert.deepEqual([...impedeCobrar(r).keys()], [130], 'a que só espera o pagamento não tem nada impedindo');
+});
+
+test('o que resolver antes de cobrar: a entrega reclamada e a nota de um pedido que já foi pago em outra', () => {
+  const pedidos = [pedido('p', '95/2026', '2026-05-01', [item('CAIXA ORGANIZADORA', 40, 22)])];
+  const notas = [
+    nota(140, '2026-05-21', [item('CAIXA ORGANIZADORA', 38, 22)], { ref: { ordem: ['95/2026'], empenho: ['95/2026'] } }),
+    nota(141, '2026-06-15', [item('CAIXA ORGANIZADORA', 40, 22)], { ref: { ordem: ['95/2026'], empenho: ['95/2026'] } }),
+  ];
+  const pg = montarPagamentos([em(HOJE, linha('NF 140', 'Em aberto', 836), linha('NF 141', 'Conciliado', 880, { movimento: '24/07/2026' }))]);
+  const central = montarCentral([], notas, pedidos, new Date(`${HOJE}T12:00:00-03:00`));
+  const r = aReceber({ notas, pedidos, central, pagamentos: pg }, HOJE);
+  assert.equal(impedeCobrar(r).get(140).motivo, 'conferir');
+  assert.match(impedeCobrar(r).get(140).porque, /já está todo na nota 141, que já foi paga/);
+  assert.deepEqual(impedeCobrar({ entrega: [{ numero: 9, motivo: 'entrega', porque: 'Veio o modelo errado.' }], conferir: [] }).get(9), { motivo: 'entrega', porque: 'Veio o modelo errado.' });
+  assert.equal(impedeCobrar(null).size, 0);
+  // pagas, com tudo do pregão: a 141 sim; a que ainda se espera, não
+  const conferem = { notas: new Map([140, 141].map((k) => [k, { conferem: true }])) };
+  assert.deepEqual([...pagasPeloPregao(notas, conferem, pg)], [141]);
+  assert.deepEqual([...pagasPeloPregao(notas, { notas: new Map([[141, {}]]) }, pg)], []);
 });
 
 test('o que a equipe diz de uma nota: cancelada e o empenho escrito à mão', () => {

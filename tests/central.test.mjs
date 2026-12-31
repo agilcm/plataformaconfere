@@ -1254,3 +1254,50 @@ test('duas notas com o mesmo empenho: a que tem os itens de outro pedido copiou 
   // sem outra nota para o empenho, quem cita está certo: vale o que a nota diz
   assert.equal(conferirEmpenhos([notas[1]], docs, [], null, new Map([[32, a]])).get(32).situacao, 'confere');
 });
+
+test('a nota inteira bate com o pregão: cada linha é um item ganho, no preço dele, para o próprio órgão', () => {
+  const p = proc('pm-vila|21|2026', {
+    itens: [
+      { descricao: 'LANTERNA DE CABEÇA RECARREGÁVEL', quantidade: 8, unitario: 47, subtotal: 376 },
+      { descricao: 'CORDA DE NYLON 10MM', quantidade: 100, unitario: 3.2, subtotal: 320 },
+    ],
+  });
+  const notas = [
+    nota(301, [item('LANTERNA DE CABECA', 2, 47), item('CORDA NYLON 10MM', 20, 3.2)]),
+    nota(302, [item('LANTERNA DE CABECA RECARREGAVEL', 2, 46)]), // é o item, mas o preço não é o dele
+    nota(303, [item('LANTERNA DE CABECA', 1, 47), item('PILHA', 4, 5)]), // a pilha não é do pregão
+    nota(304, [item('LANTERNA DE CABECA', 3, 47)], { cnpj: '22.222.222/0001-22', orgao: 'FUNDO MUNICIPAL DE VILA EXEMPLO' }), // outro CNPJ da cidade
+  ];
+  const c = montarCentral([p], notas, [], HOJE);
+  assert.deepEqual(
+    notas.map((n) => [n.numero, !!c.notas.get(n.numero).conferem, c.notas.get(n.numero).processos.length]),
+    [
+      [301, true, 1],
+      [302, false, 1],
+      [303, false, 1],
+      [304, false, 1],
+    ],
+  );
+});
+
+test('nota paga com os itens do pregão não tem empenho a acertar; e o empenho de outro órgão que sobrou na nota', () => {
+  const so = nota(311, [item('LANTERNA DE CABECA', 2, 47)], { ref: { processo: ['21/2026'], empenho: [], ordem: [], solicitacao: [], pregao: [] } });
+  const trocado = nota(312, [item('LANTERNA DE CABECA', 1, 47)], { ref: { processo: [], empenho: ['9911/2026'], ordem: [], solicitacao: [], pregao: [] } });
+  const pd = (id, empenho, o = {}) => ({ id, cnpj: so.cnpj, orgao: 'Prefeitura Municipal de Vila Exemplo', cidade: 'Vila Exemplo', data: '2026-07-01', tipo: 'AF', numero: empenho, documento: { tipo: 'AF', numero: empenho }, empenho: [empenho], total: 47, itens: [item('LANTERNA DE CABEÇA RECARREGÁVEL', 1, 47)], ...o });
+  const docs = [pd('a', '640/2026')];
+  const ver = (n, pagas, pedidos = null, d = docs) => conferirEmpenhos([n], d, [], null, pedidos, null, pagas).get(n.numero);
+  assert.equal(ver(so, new Set()).situacao, 'sem-empenho', 'sem pagamento, ainda é preciso o empenho para cobrar');
+  assert.equal(ver(so, new Set([311])).situacao, 'pelo-pregao');
+  assert.deepEqual([ver(trocado, new Set([312])).situacao, ver(trocado, new Set([312])).itens[0].citado], ['pelo-pregao', '9911/2026'], 'o que a nota diz continua à vista');
+  // o empenho que o órgão cancelou não some, mesmo pago
+  const cancelada = nota(313, [item('LANTERNA DE CABECA', 1, 47)], { ref: { processo: [], empenho: ['640/2026'], ordem: [], solicitacao: [], pregao: [] } });
+  assert.equal(ver(cancelada, new Set([313]), null, [pd('a', '640/2026', { cancelado: true })]).situacao, 'cancelado');
+
+  // cita o empenho do pedido dela e outro, da câmara: vale o do pedido, se os itens são os dele
+  const camara = pd('c', '7755/2026', { cnpj: '33.333.333/0001-33', orgao: 'Câmara Municipal de Vila Exemplo' });
+  const dois = nota(314, [item('LANTERNA DE CABECA', 1, 47)], { ref: { processo: [], empenho: ['640/2026', '7755/2026'], ordem: [], solicitacao: [], pregao: [] } });
+  const c = ver(dois, null, new Map([[314, docs[0]]]), [...docs, camara]);
+  assert.deepEqual([c.situacao, c.itens.map((i) => [i.citado, i.certo, i.erro])], ['confere-certo', [['640/2026', undefined, undefined], ['7755/2026', '640/2026', 'de outro órgão']]]);
+  const outros = { ...dois, itens: [item('CADEIRA', 1, 90)] };
+  assert.equal(ver(outros, null, new Map([[314, docs[0]]]), [...docs, camara]).situacao, 'outro-orgao', 'itens de outra compra: alguém confere');
+});

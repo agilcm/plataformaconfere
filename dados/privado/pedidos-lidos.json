@@ -1,7 +1,7 @@
 {
  "versao": 1,
  "sobre": "E-mails de pedido já lidos (SHA-256 do id; nada do conteúdo).",
- "lidosAte": "2026-12-29",
+ "lidosAte": "2026-12-31",
  "emails": [
   "00b0b4e82c41ef0b4bc8",
   "0251c9bb1dd30cc74f74",

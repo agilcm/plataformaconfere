@@ -1189,12 +1189,21 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
       });
     // a planilha deu o processo: a nota é dele mesmo quando nenhuma linha virou item ganho
     const processosDaNota = forcado ? [forcado.p.chave] : [...new Set(ligados.filter(Boolean).map((m) => m.processo))];
+    // cada linha é um item ganho, no mesmo preço, em licitação do próprio destinatário (e não de outro CNPJ da cidade)
+    const doDestinatario = (m) => soDigitos(porChave.get(m.processo)?.p.cnpjOrgao) === soDigitos(n.cnpj);
+    const noPreco = (it, m) => {
+      if (m.preco !== 'planilha') return m.preco === 'igual';
+      const ganho = Number(porChave.get(m.processo)?.p.itens[m.i]?.unitario) || 0;
+      return ganho > 0 && Math.abs((Number(it.unitario) || 0) / m.k - ganho) < PRECO + 0.001 * m.k;
+    };
+    const conferem = modoNota !== 'total' && ligados.length > 0 && ligados.every((m, j) => !!m && doDestinatario(m) && noPreco(n.itens[j], m));
     notasOut.set(n.numero, {
       ...base,
       processos: processosDaNota,
       ligados: modoNota === 'total' ? (n.itens || []).length : ligados.filter(Boolean).length,
       semProcesso: !processosDaNota.length,
       porCidade: !forcado && modo === 'cidade',
+      ...(conferem ? { conferem } : {}),
       pedido,
       modo: processosDaNota.length ? modoNota : '',
       estado: 'valida',
@@ -1292,6 +1301,8 @@ export const SITUACOES_EMPENHO = [
   ['avulso', 'Pedido avulso, sem empenho'],
   ['dispensa', 'Dispensa, sem empenho'],
   ['a-mao', 'Empenho escrito pela equipe'],
+  // só cita o pregão (ou nem isso), mas já foi paga, com os itens, os preços e o destinatário dele
+  ['pelo-pregao', 'Paga, com os itens do pregão'],
   // a nota trocou o número, e o e-mail prova qual é o empenho certo
   ['confere-certo', 'Confere com o e-mail, com o empenho certo'],
   // a nota não diz o empenho, mas é de um pedido do e-mail, que diz
@@ -1325,6 +1336,7 @@ function umDigito(a, b) {
  * processo), o valor do empenho é o da nota ou o da soma das notas que citam aquele mesmo número (entrega em partes); ou o
  * empenho citado é de um pedido menor que a nota, e um só empenho sem nota tem o valor dela.
  * Se o órgão cancelou o empenho da nota (o citado ou o certo), a situação é essa, e não "confere".
+ * Nota já paga, com os itens, os preços e o destinatário do pregão, não tem o que acertar, mesmo sem o empenho (pelo-pregao).
  * @param {any[]} notas
  * @param {any[]} documentos  { orgao, cnpj, cidade, data, tipo, numero, empenho[], solicitacao, refs[], total, cancelado }
  * @param {any[]} processos   leitura da pasta (para reconhecer o número do processo)
@@ -1332,12 +1344,15 @@ function umDigito(a, b) {
  * @param {Map<number, any>} [pedidoDaNota]  nota → o pedido que a central ligou a ela (montarCentral): quando a nota cita outro
  *   número ou nenhum, o empenho certo é o dele
  * @param {Set<number>} [dispensas]  notas de venda por dispensa: sem empenho na nota, não há o que procurar
+ * @param {Set<number>} [doPregao]  notas pagas em que tudo bate com o pregão (pagasPeloPregao, em pagamentos.js)
  * @returns {Map<number, { situacao: string, itens: { citado: string, situacao: string, sugestao: string, certo?: string, erro?: string, cancelado?: boolean, documento?: string, nomeDocumento?: string }[], carta: boolean }>}
  *   certo: o empenho que a nota devia citar; erro: o que é o número que ela cita ("nº da OC", "ano trocado"...); documento: o pedido
  *   de onde veio o empenho (pelo-pedido) ou o número que vale quando ele não traz empenho (so-ordem)
  */
-export function conferirEmpenhos(notas, documentos = [], processos = [], controle = null, pedidoDaNota = null, dispensas = null) {
+export function conferirEmpenhos(notas, documentos = [], processos = [], controle = null, pedidoDaNota = null, dispensas = null, doPregao = null) {
   const ctrl = indiceDoControle(controle);
+  const itensDoPedido = (n, pd) =>
+    (n.itens || []).length > 0 && n.itens.every((i) => (pd?.itens || []).some((j) => Math.abs((Number(i.unitario) || 0) - (Number(j.unitario) || 0)) < 0.011));
   const docs = (documentos || []).map((d) => ({
     ...d,
     cidadeK: cidadeChave(d.cidade || cidadeDoOrgao(d.orgao || '')),
@@ -1507,6 +1522,9 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
           });
         else if (!item.certo && pedido && !doPedido.length && item.situacao !== 'outro-orgao')
           Object.assign(item, { situacao: 'so-ordem', sugestao: '', ...documento });
+        // cita também o empenho do pedido dela, e os itens são os dele: o de outro órgão sobrou de outra nota
+        else if (!item.certo && item.situacao === 'outro-orgao' && citaOPedido && itensDoPedido(n, pedido))
+          Object.assign(item, { certo: doPedido.join(', '), erro: 'de outro órgão' });
       }
       if ((item.certo ? item.certo.split(', ') : achado ? [achado] : []).some((e) => cancelados.has(e))) item.cancelado = true;
       itens.push(item);
@@ -1514,7 +1532,8 @@ export function conferirEmpenhos(notas, documentos = [], processos = [], control
     const pior = itens
       .map((x) => (x.cancelado ? 'cancelado' : x.certo && x.situacao !== 'pelo-pedido' ? 'confere-certo' : x.situacao))
       .reduce((m, s) => (ordem.get(s) < ordem.get(m) ? s : m), 'confere');
-    out.set(n.numero, { situacao: pior, itens, carta });
+    const resolve = doPregao?.has(n.numero) && pior !== 'cancelado' && ordem.get(pior) < ordem.get('sem-email');
+    out.set(n.numero, { situacao: resolve ? 'pelo-pregao' : pior, itens, carta });
   }
   return out;
 }
