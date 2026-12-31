@@ -386,9 +386,14 @@ export function prazoDePagamento(notas, pagamentos) {
   return out;
 }
 
+const emLista = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
+/** "a nota 40, do mesmo pedido, já foi paga" ou "as notas 40 e 51, do mesmo pedido, já foram pagas" */
+export const outrasPagas = (l) => (l.length === 1 ? `a nota ${l[0]}, do mesmo pedido, já foi paga` : `as notas ${emLista(l)}, do mesmo pedido, já foram pagas`);
+
 /**
  * O que falta receber, separado pelo que fazer:
- *   cobrar    a nota está em aberto e nada impede a cobrança
+ *   cobrar    a nota está em aberto e nada impede a cobrança. Na entrega em partes, `irmas` são as outras notas do pedido que já
+ *             foram pagas, quando alguma foi paga com esta já emitida: ela ficou para trás
  *   entrega   o órgão reclamou da entrega depois da nota: resolver antes
  *   conferir  o pedido foi cancelado, a nota repete outra (ou é do mesmo pedido de outra mais nova): talvez nem seja para receber
  * A nota cancelada não entra em nada.
@@ -451,6 +456,11 @@ export function aReceber({ notas, pedidos = [], processos = [], central, pagamen
     else if (['cancelada', 'inutilizada', 'anulada', 'duplicada', 'perda'].includes(info?.estado || ''))
       [motivo, porque] = ['conferir', `na planilha de controle ela está como ${String(info.estadoTexto || info.estado).toLowerCase()}`];
     else if (recado?.depoisDaNota) [motivo, porque] = ['entrega', recado.texto];
+    const pagas = (motivo === 'cobrar' && pd ? central.pedidos.get(pd.id)?.notas || [] : []).filter(
+      (k) => k !== n.numero && pagamentos.notas.get(k)?.situacao === 'pago',
+    );
+    const irmas = pagas.some((k) => (pagamentos.notas.get(k).pagoEm || '') > dia(n.emissao)) ? pagas.sort((a, b) => a - b) : [];
+    if (irmas.length) porque = `${outrasPagas(irmas)}: esta ficou para trás`;
     linhas.push({
       numero: n.numero,
       nota: n,
@@ -463,6 +473,7 @@ export function aReceber({ notas, pedidos = [], processos = [], central, pagamen
       atrasada: s.atrasada,
       motivo,
       porque,
+      irmas,
       recado: motivo === 'entrega' ? recado : null,
     });
   }
@@ -529,8 +540,7 @@ export function semLancamento(notas, central, pagamentos, pedidos = []) {
   const aMais = new Map();
   for (const s of central?.pedidos?.values() || []) for (const k of s.aMais || []) aMais.set(k, s.notas);
   const itens = (n) => new Set((n.itens || []).map((i) => sem(i.descricao).slice(0, 20)));
-  const lista = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
-  const naNota = (l) => `${l.length === 1 ? 'na nota' : 'nas notas'} ${lista(l)}`;
+  const naNota = (l) => `${l.length === 1 ? 'na nota' : 'nas notas'} ${emLista(l)}`;
   const porNumero = new Map(notas.map((n) => [n.numero, n]));
   // o pedido dela já foi pago inteiro em outra nota (ou noutras): esta foi refeita, mesmo com os itens escritos de outro jeito
   const pagaEm = (n) => {
@@ -600,7 +610,9 @@ export function textoDaCobranca(grupo, nomeDoPedido = (pd) => pd?.documento?.num
           (t, i, a) => i === 0 || !a[0].includes(t.replace('empenho ', '')),
         )
       : [];
-    return `- NF-e ${l.numero}, de ${dataBr(l.emissao)}, ${moeda(l.valor)}${doc.length ? ` (${doc.join(', ')})` : ''}`;
+    // na entrega em partes, dizer quais notas do pedido já foram pagas ajuda o órgão a achar a que ficou para trás
+    const detalhe = [doc.join(', '), l.irmas?.length ? outrasPagas(l.irmas) : ''].filter(Boolean).join('; ');
+    return `- NF-e ${l.numero}, de ${dataBr(l.emissao)}, ${moeda(l.valor)}${detalhe ? ` (${detalhe})` : ''}`;
   });
   const uma = grupo.notas.length === 1;
   return [

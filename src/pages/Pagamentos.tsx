@@ -134,6 +134,8 @@ interface LinhaAReceber {
   dias: number;
   atrasada: boolean;
   porque: string;
+  /** entrega em partes: as outras notas do pedido, já pagas */
+  irmas: number[];
   recado: { data: string; link: string } | null;
 }
 interface GrupoACobrar {
@@ -833,6 +835,7 @@ export function AReceber({
 }) {
   const [paga, setPaga] = useState<LinhaAReceber | null>(null);
   const semExplicacao = semLancamento.filter((x) => !x.porque);
+  const paraTras = r.cobrar.flatMap((g) => g.notas).filter((l) => l.irmas.length);
   const pagar = (l: LinhaAReceber) => {
     marcarNotaPaga({ numero: l.numero, orgao: l.orgao, municipio: l.nota.municipio }, hojeBrasilia());
     setPaga(l);
@@ -883,6 +886,23 @@ export function AReceber({
                 ? `Mandou e-mail cobrando? O leitor de e-mails anota sozinho, ${emails.rotina}. Foi por telefone ou WhatsApp?`
                 : `E-mails de cobrança lidos até ${dataBR(emails.lidoAte)}. Cobrou depois, ou por telefone?`}{' '}
               Marque “Cobrei hoje” na nota: a data aparece para a equipe toda.
+            </p>
+          )}
+          {paraTras.length > 0 && (
+            <p className="mt-2 text-[15px] text-slate-800">
+              <strong className="text-[#0F2053]">
+                {paraTras.length === 1 ? 'Uma ficou para trás' : `${paraTras.length} ficaram para trás`} ({moeda(soma(paraTras, (l) => l.valor))})
+              </strong>
+              : o pedido foi entregue em partes e as outras notas dele já foram pagas. {paraTras.length === 1 ? 'É a nota' : 'São as notas'}{' '}
+              {paraTras.map((l, i) => (
+                <span key={l.numero}>
+                  {i > 0 && (i === paraTras.length - 1 ? ' e ' : ', ')}
+                  <button type="button" onClick={() => verNota(l.numero)} title="Abrir a nota" className={elo}>
+                    {l.numero}
+                  </button>
+                </span>
+              ))}
+              .
             </p>
           )}
           <ul className="divide-y divide-slate-100">

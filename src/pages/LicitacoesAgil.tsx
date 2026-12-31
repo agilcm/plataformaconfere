@@ -2330,7 +2330,7 @@ function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; ve
 
 type StatusDaNota = NonNullable<ReturnType<typeof statusDaNota>>;
 /** Na nota aberta: o que falta para ela ficar concluída (ou por que já está), e a marca de quem já conferiu */
-function PendenciasDaNota({ n, st, c }: { n: Nota; st: StatusDaNota | null; c?: ConferenciaDaNota }) {
+function PendenciasDaNota({ n, st, c, ficou = '' }: { n: Nota; st: StatusDaNota | null; c?: ConferenciaDaNota; ficou?: string }) {
   const elo = 'font-bold text-[#0369B3] underline cursor-pointer';
   const pronta = st?.porque
     ? `Não há o que receber: ${st.porque}, e ela não está no extrato do Conta Azul.`
@@ -2348,6 +2348,7 @@ function PendenciasDaNota({ n, st, c }: { n: Nota; st: StatusDaNota | null; c?: 
     return (
       <p className="my-2 max-w-3xl rounded-xl border border-sky-200 bg-sky-50 p-3 text-[15px] text-sky-950">
         <strong>A receber.</strong> Está tudo certo com a nota, só falta o pagamento: {st.faltam[0].texto}.
+        {ficou && ` ${ficou.charAt(0).toUpperCase()}${ficou.slice(1)}. Vale cobrar.`}
       </p>
     );
   return (
@@ -2411,6 +2412,7 @@ function NotasEmitidas({
   const { temExtrato, daNota } = useSituacaoPagamento();
   const explicacao = useMemo(() => new Map(foraDoExtrato.map((x) => [x.nota.numero, x])), [foraDoExtrato]);
   const impedida = useMemo(() => impedeCobrar(receber as never), [receber]);
+  const ficouParaTras = useMemo(() => new Map(receber.cobrar.flatMap((g) => g.notas).map((l) => [l.numero, l.porque])), [receber]);
   const { dados, estado } = listas.notas;
   const controle = listas.controle.dados;
   const porChave = useMemo(() => new Map(processos.map((p) => [p.chave, p])), [processos]);
@@ -2884,7 +2886,7 @@ function NotasEmitidas({
                       <td colSpan={temExtrato ? 11 : 9} className="px-4 pb-4 pt-1">
                         {/* no celular a tabela rola para o lado; a nota aberta fica na largura da tela */}
                         <div className="sticky left-4 w-[min(100%,calc(100vw-4rem))]">
-                          <PendenciasDaNota n={n} st={st} c={conferencia?.get(n.numero)} />
+                          <PendenciasDaNota n={n} st={st} c={conferencia?.get(n.numero)} ficou={ficouParaTras.get(n.numero)} />
                           <PagamentoDaNota n={n} pedido={info?.pedido || info?.aMais || ''} verPedido={verPedido} />
                           <CobrancasDaNota n={n} />
                           <AcertosDaNota n={n} c={conferencia?.get(n.numero)} />
@@ -5078,11 +5080,11 @@ function ComoFicou({
 }: {
   pd: Pedido;
   s: (Central['pedidos'] extends Map<string, infer V> ? V : never) | undefined;
-  recados: { data: string; texto: string; link: string }[];
+  recados: { data: string; texto: string; link: string; depoisDaNota: boolean }[];
 }) {
   if (!s) return null;
   // com nota, só entra aqui quando o órgão escreveu depois (a entrega que ele diz não ter recebido)
-  const resolver = ['aberto', 'atrasado', 'parcial', 'conferir'].includes(s.situacao) || (s.situacao === 'faturado' && recados.length > 0);
+  const resolver = ['aberto', 'atrasado', 'parcial', 'conferir'].includes(s.situacao) || (s.situacao === 'faturado' && recados.some((r) => r.depoisDaNota));
   // "continua em aberto" é para o que está em "A conferir"; o que já está em aberto não precisa
   const parado = situacaoNaTela(s) === 'conferir';
   if (!recados.length && !s.falta && !s.aMais?.length && !resolver && !s.resolvido) return null;
@@ -5493,7 +5495,12 @@ function Pedidos({
                         </span>
                       ) : null}
                       {recados.has(pd.id) && (
-                        <span className="block text-xs font-semibold text-red-700">o órgão escreveu em {dataBR(recados.get(pd.id)![0].data)}</span>
+                        // em vermelho só enquanto pede resposta: depois da entrega e da nota, é histórico
+                        <span
+                          className={`block text-xs font-semibold ${s?.situacao === 'faturado' && !recados.get(pd.id)![0].depoisDaNota ? 'text-slate-500' : 'text-red-700'}`}
+                        >
+                          o órgão escreveu em {dataBR(recados.get(pd.id)![0].data)}
+                        </span>
                       )}
                     </td>
                     {temExtrato && (

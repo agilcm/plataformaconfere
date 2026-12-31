@@ -346,6 +346,29 @@ test('pedido e nota: número trocado, entrega em partes, empenho com várias ord
   const velho = pedido('velho', 'OF', '43001', [item('CESTO DE LIXO TELADO', 1, 12.5)], { data: '2026-01-10', empenho: ['9/2026'] });
   c = central([], [se, af, velho]);
   assert.deepEqual([c.get('se').situacao, c.get('se').outro, c.get('af').situacao, c.get('velho').situacao], ['substituido', 'af', 'aberto', 'conferir']);
+  // a nota cita o empenho de um pedido e, copiada de outra, a solicitação do vizinho igual: vale o empenho
+  const p1 = pedido('p1', 'AF', '31/2026', dois, { solicitacao: '41/2026' });
+  const p2 = pedido('p2', 'AF', '32/2026', dois, { solicitacao: '42/2026', data: '2026-08-12' });
+  const copiada = { emissao: '2026-09-10', ref: { processo: [], empenho: ['31/2026'], ordem: [], solicitacao: ['42/2026'], pregao: [], parcial: false } };
+  c = central([nota(76, dois, copiada), nota(77, dois, { ...cita(['32/2026']), emissao: '2026-09-12' })], [p1, p2]);
+  assert.deepEqual([c.get('p1').notas, c.get('p2').notas], [[76], [77]]);
+  // só com a solicitação, ela ainda diz de qual pedido é
+  c = central([nota(78, dois, { ...copiada, ref: { ...copiada.ref, empenho: [] } })], [p1, p2]);
+  assert.deepEqual([c.get('p1').notas, c.get('p2').notas], [[], [78]]);
+  // virou o ano: a ordem sem nota saiu de novo com o empenho do ano seguinte, e a nota é da nova
+  const doAno = (id, data, o = {}) => pedido(id, 'AF', `${id.length}${data.slice(5, 7)}/${data.slice(0, 4)}`, dois, { data, ...o });
+  const nova = (numero, pd) => nota(numero, dois, { ...cita([pd.documento.numero]), emissao: '2026-02-10' });
+  const deNovembro = doAno('nov', '2025-11-10');
+  const deJaneiro = doAno('janeiro', '2026-01-20');
+  c = central([nova(80, deJaneiro)], [deNovembro, deJaneiro]);
+  assert.deepEqual([c.get('nov').situacao, c.get('nov').outro, c.get('janeiro').notas], ['substituido', 'janeiro', [80]]);
+  // no mesmo ano são dois pedidos; de outro processo também; e com duas ordens velhas iguais não dá para saber qual saiu de novo
+  const deMarco = doAno('marco', '2026-01-05');
+  assert.equal(central([nova(81, deJaneiro)], [deMarco, deJaneiro]).get('marco').situacao, 'conferir');
+  const doOutro = doAno('outro', '2025-11-10', { processo: '99/2025' });
+  assert.equal(central([nova(82, deJaneiro)], [doOutro, deJaneiro]).get('outro').situacao, 'conferir');
+  c = central([nova(83, deJaneiro)], [deNovembro, doAno('gemea', '2025-11-12'), deJaneiro]);
+  assert.deepEqual([c.get('nov').situacao, c.get('gemea').situacao], ['conferir', 'conferir']);
   const daEquipe = montarCentral([p], [], [af, velho], HOJE, null, new Map([['af', { como: 'nao-vai' }]]));
   assert.equal(daEquipe.pedidos.get('af').situacao, 'resolvido');
   assert.equal(daEquipe.processos.get(p.chave).itens[0].pedido, 0, 'o que não vai ser entregue não conta como pedido');

@@ -21,6 +21,7 @@ import {
   situacaoDaNota,
   situacaoDoLancamento,
   situacaoDoPedido,
+  outrasPagas,
   soOQueMudou,
   textoDaCobranca,
 } from '../src/lib/privado/pagamentos.js';
@@ -263,6 +264,40 @@ test('a receber: para cobrar, resolver a entrega antes, conferir, e a venda sem 
   assert.match(t, /Consta em aberto em nosso controle a nota fiscal abaixo, emitida para a Prefeitura Municipal de Vila Inventada:/);
   assert.match(t, /- NF-e 40, de 01\/09\/2026, R\$\s?50,00 \(OC 1\/2026, empenho 101\/2026\)/);
   assert.doesNotMatch(t, /Total:/, 'com uma nota só, sem total');
+});
+
+test('entrega em partes: a nota que ficou para trás, com as outras do pedido já pagas', () => {
+  const linhas = [item('BALDE 10 L', 5, 10), item('RODO 40 CM', 4, 12), item('PANO DE CHAO', 10, 3)];
+  const pedidos = [pedido('p1', '1/2026', '2026-08-01', linhas), pedido('p2', '2/2026', '2026-08-01', [item('TESOURA', 2, 9), item('REGUA', 3, 4)])];
+  const deQual = (n) => ({ ref: { ordem: [n] } });
+  const notas = [
+    nota(70, '2026-08-10', [linhas[0]], deQual('1/2026')),
+    nota(71, '2026-08-20', [linhas[1]], deQual('1/2026')),
+    nota(72, '2026-08-25', [linhas[2]], deQual('1/2026')),
+    nota(73, '2026-08-10', [item('TESOURA', 2, 9)], deQual('2/2026')),
+    nota(74, '2026-12-20', [item('REGUA', 3, 4)], deQual('2/2026')),
+  ];
+  const pg = montarPagamentos([
+    em(
+      HOJE,
+      linha('NF 70', 'Conciliado', 50, { movimento: '15/08/2026' }),
+      linha('NF 71', 'Em aberto', 48),
+      linha('NF 72', 'Conciliado', 30, { movimento: '10/09/2026' }),
+      linha('NF 73', 'Conciliado', 18, { movimento: '30/08/2026' }),
+      linha('NF 74', 'Em aberto', 12),
+    ),
+  ]);
+  const central = montarCentral([], notas, pedidos, new Date(`${HOJE}T12:00:00-03:00`));
+  const [g] = aReceber({ notas, pedidos, central, pagamentos: pg }, HOJE).cobrar;
+  // a 74 é nova: a outra do pedido foi paga antes de ela existir, e ela não ficou para trás
+  assert.deepEqual(g.notas.map((l) => [l.numero, l.irmas, l.porque]), [
+    [71, [70, 72], 'as notas 70 e 72, do mesmo pedido, já foram pagas: esta ficou para trás'],
+    [74, [], ''],
+  ]);
+  const t = textoDaCobranca(g, (pd) => `OC ${pd.documento.numero}`);
+  assert.match(t, /- NF-e 71, .*\(OC 1\/2026; as notas 70 e 72, do mesmo pedido, já foram pagas\)/);
+  assert.match(t, /- NF-e 74, .*\(OC 2\/2026\)/);
+  assert.equal(outrasPagas([40]), 'a nota 40, do mesmo pedido, já foi paga');
 });
 
 test('situação da nota e do pedido para a tela', () => {

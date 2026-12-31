@@ -559,6 +559,7 @@ function ligarPedidosENotas(ativos, notas, cancelados = []) {
     .map((pd) => ({
       pd,
       refs: refsDoPedido(pd),
+      doEmpenho: new Set([...(pd.empenho || []), pd.documento?.numero].map(refChave).filter(Boolean)),
       // nº da OF ("042123"), sem ano
       soltos: new Set(
         [pd.documento?.numero, ...(pd.refs || [])]
@@ -605,6 +606,11 @@ function ligarPedidosENotas(ativos, notas, cancelados = []) {
     [...x.refs, ...x.semAno].some((r) => y.refs.has(r)) ||
     [...y.soltos].some((t) => x.texto.includes(` ${t} `) || new RegExp(` 0+${t} `).test(x.texto) || x.empenhos.has(t)) ||
     (y.numero.length >= 3 && x.ordens.has(y.numero));
+  // a nota que cita o empenho de um pedido e a solicitação de outro (sobrou da nota copiada) é do primeiro
+  const peloEmpenho = (x, l) => {
+    const certos = l.filter((y) => [...x.refs, ...x.semAno].some((r) => y.doEmpenho.has(r)));
+    return certos.length ? certos : l;
+  };
   const semPedido = () => N.filter((x) => !pedidoDaNota.has(x.n.numero));
   // notas seguidas do mesmo órgão (até 6 números de distância, no mesmo dia ou no seguinte) costumam ser do mesmo e-mail: os
   // pedidos das vizinhas já ligadas e os dias em que eles chegaram
@@ -626,7 +632,15 @@ function ligarPedidosENotas(ativos, notas, cancelados = []) {
 
   // 1. pela citação: primeiro a nota com o valor do pedido (o mais recente que ela cita); depois, as que juntas mais chegam
   // perto do valor dele sem passar (entrega em partes; nota errada, refeita depois com outro valor, fica de fora)
-  const citadosPor = new Map(N.map((x) => [x, P.filter((y) => serve(x, y) && cita(x, y))]));
+  const citadosPor = new Map(
+    N.map((x) => [
+      x,
+      peloEmpenho(
+        x,
+        P.filter((y) => serve(x, y) && cita(x, y)),
+      ),
+    ]),
+  );
   for (const x of N) {
     const certo = citadosPor.get(x).filter((y) => valorIgual(x.total, y.total) && !ligacao.has(y.pd.id));
     if (certo.length) ligar(x, certo.at(-1));
@@ -914,22 +928,26 @@ export function montarCentral(processos, notas = [], pedidos = [], hoje = new Da
     const corte = chave.lastIndexOf('#');
     return Number(porChave.get(chave.slice(0, corte))?.p.itens[Number(chave.slice(corte + 1))]?.quantidade) || 0;
   };
+  const anoDe = (pd) => dia(pd.data).slice(0, 4);
+  const mesmoProcesso = (a, b) => !a.processo || !b.processo || refChave(a.processo) === refChave(b.processo);
   for (const pd of ativos) {
     const s = pedidosOut.get(pd.id);
     if (s.notas.length) continue;
+    const iguais = ativos.filter(
+      (o) =>
+        o.id !== pd.id &&
+        soDigitos(o.cnpj) === soDigitos(pd.cnpj) &&
+        valorIgual(o.total, pd.total) &&
+        o.itens.length === pd.itens.length &&
+        linhasIguais(pd.itens, o.itens) === pd.itens.length &&
+        Math.abs(diasEntre(o.data, pd.data)) <= 150,
+    );
+    const comNota = iguais.filter((o) => pedidosOut.get(o.id).notas.length);
     const passa = (ligadosDoPedido.get(pd.id) || []).some((m) => m && ganhoDe(m.chave) > 0 && pedidoPorItem.get(m.chave) > ganhoDe(m.chave) * 1.001);
-    const outro =
-      passa &&
-      ativos.find(
-        (o) =>
-          o.id !== pd.id &&
-          pedidosOut.get(o.id).notas.length &&
-          soDigitos(o.cnpj) === soDigitos(pd.cnpj) &&
-          valorIgual(o.total, pd.total) &&
-          o.itens.length === pd.itens.length &&
-          linhasIguais(pd.itens, o.itens) === pd.itens.length &&
-          Math.abs(diasEntre(o.data, pd.data)) <= 150,
-      );
+    // na virada do ano o empenho que não foi usado cai, e a prefeitura manda a mesma ordem com o empenho novo: a do ano velho,
+    // sem nota, é a que ficou (se todas as outras iguais já têm nota, não há dúvida de qual é)
+    const virouOAno = comNota.length === iguais.length && comNota.find((o) => anoDe(pd) && anoDe(pd) < anoDe(o) && mesmoProcesso(pd, o));
+    const outro = passa ? comNota[0] : virouOAno;
     if (outro) Object.assign(s, { situacao: 'substituido', outro: outro.id });
   }
   const contam = ativos.filter((pd) => pedidosOut.get(pd.id).situacao !== 'substituido');
