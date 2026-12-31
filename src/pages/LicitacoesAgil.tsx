@@ -47,11 +47,12 @@ import {
 import { cobrancasPorNota, ligarCobrancas } from '../lib/privado/cobrancas.js';
 import { comoOF, nomeDoPedido } from '../lib/privado/nomePedido.js';
 import { completarRef } from '../lib/privado/notas.js';
-import { aReceber, impedeCobrar, pagamentosPorProcesso, pagasPeloPregao, prazoDePagamento, semLancamento } from '../lib/privado/pagamentos.js';
+import { aReceber, DIAS_PARA_PAGAR, impedeCobrar, pagamentosPorProcesso, pagasPeloPregao, prazoDePagamento, semLancamento } from '../lib/privado/pagamentos.js';
 import { lerEmpenhoEscrito } from '../lib/privado/pagamentosDaEquipe.js';
 import { rotuloProcesso } from '../lib/privado/plano.js';
-import { EVENTOS_PORTAL, montarDisputas } from '../lib/privado/portal.js';
+import { EVENTOS_PORTAL, montarDisputas, semHora } from '../lib/privado/portal.js';
 import { montarAgenda } from '../lib/privado/agenda.js';
+import { montarPendencias, pendenciasAbertas } from '../lib/privado/pendencias.js';
 import { participacoes } from '../lib/privado/participacoes.js';
 import {
   atualizarMeuEdital,
@@ -64,8 +65,10 @@ import {
   marcarNotaPaga,
   type PedidoResolvido,
   resolverPedido,
+  useFunil,
   useMeusEditais,
   usePedidosResolvidos,
+  usePendenciasFeitas,
   useSincronizacao,
 } from '../lib/meusEditais.ts';
 import { comoFoiResolvido, DESFEITO, juntarResolvidos, RESOLVIDO_COMO } from '../lib/privado/pedidosResolvidos.js';
@@ -78,6 +81,7 @@ import { dataBR, textoVigencia, vigencia } from '../lib/privado/relatorios.js';
 import { ROUTES } from '../lib/routes.ts';
 import { baixarXlsx } from '../lib/xlsx.js';
 import { Cadeado, useClientesCifrados, useEquipeDoLogin, type EstadoCofre } from './prospeccaoUi.tsx';
+import { Pendencias, type Anotada, type Pendencia as LinhaPendente, type PendenciasDados } from './Pendencias.tsx';
 import { AConcorrer, gruposDe } from './AConcorrer.tsx';
 import { ArquivoDaNota, ArquivoDoPedido } from './ArquivoDoPedido.tsx';
 import RelatoriosLicitacoes from './RelatoriosLicitacoes.tsx';
@@ -449,10 +453,12 @@ interface Disputa {
   ultimo: Alerta;
   prazo: string;
   sessao: string;
+  /** a data da sessão é a da volta de um processo suspenso */
+  volta: boolean;
   /** chave da licitação ganha (pasta do Drive), quando o processo já virou ata */
   ganho: string;
   dias: number;
-  situacao: 'prazo' | 'sessao' | 'andamento' | 'ganhou' | 'parado';
+  situacao: 'prazo' | 'sessao' | 'andamento' | 'ganhou' | 'encerrado' | 'parado';
   link: string;
 }
 interface CustoItem {
@@ -786,6 +792,7 @@ export default function LicitacoesAgil() {
   const cofreCustos = useClientesCifrados<CustosDados>('custos');
   const cofrePagamentos = useClientesCifrados<PagamentosDados>('pagamentos');
   const cofreCobrancas = useClientesCifrados<CobrancasDados>('cobrancas');
+  const cofrePendencias = useClientesCifrados<PendenciasDados>('pendencias');
   const digitados: MapaCustos = useMemo(() => new Map((cofreCustos.dados?.itens || []).map((c) => [c.chave, c])), [cofreCustos.dados]);
   const pesquisas = usePesquisas();
   const listas: Listas = {
@@ -916,13 +923,16 @@ export default function LicitacoesAgil() {
   );
   const [filtroPagoNotas, setFiltroPagoNotas] = useState('');
   const [notaParaAbrir, setNotaParaAbrir] = useState<number | null>(null);
-  const verNotas = (filtro: string) => {
+  const [statusNotas, setStatusNotas] = useState<StatusFiltro>('');
+  const verNotas = (filtro: string, status: StatusFiltro = '') => {
     setNotaParaAbrir(null);
     setFiltroPagoNotas(filtro);
+    setStatusNotas(status);
     setAba('notas');
   };
   const verNota = (numero: number) => {
     setFiltroPagoNotas('');
+    setStatusNotas('');
     setNotaParaAbrir(numero);
     setAba('notas');
   };
@@ -941,6 +951,13 @@ export default function LicitacoesAgil() {
   // as licitações em que a Ágil vai entrar (planilha de custos criada, ou marcadas em Meus editais)
   useEquipeDoLogin();
   const meus = useMeusEditais();
+  // pendências anotadas (scripts/pendencias.mjs), sem as que a equipe já deu por feitas
+  const feitas = usePendenciasFeitas();
+  const anotadas = useMemo(() => cofrePendencias.dados?.pendencias || [], [cofrePendencias.dados]);
+  const pendentes = useMemo(
+    () => pendenciasAbertas(anotadas, feitas, central ? new Set(resolver.abertos.map((pd) => pd.id)) : null) as Anotada[],
+    [anotadas, feitas, central, resolver],
+  );
   const agenda = useMemo(
     () =>
       montarAgenda({
@@ -949,8 +966,9 @@ export default function LicitacoesAgil() {
         central,
         processos,
         participacoes: participacoes(meus),
+        pendencias: pendentes,
       }) as ItemAgenda[],
-    [disputas, pedidos, provaveis, central, processos, meus],
+    [disputas, pedidos, provaveis, central, processos, meus, pendentes],
   );
   const concorrer = useMemo(() => gruposDe(meus, disputas), [meus, disputas]);
   const agendaSemana = agenda.filter((e) => e.atrasado || e.semNota || (e.dia >= hojeBrasilia() && new Date(e.data).getTime() - Date.now() < 7 * 864e5)).length;
@@ -1164,6 +1182,28 @@ export default function LicitacoesAgil() {
                   marcarVisto={marcarVisto}
                   receber={receber}
                   verNotas={verNotas}
+                  blocoPendencias={
+                    central && (
+                      <BlocoPendencias
+                        agenda={agenda}
+                        anotadas={anotadas}
+                        pendentes={pendentes}
+                        feitas={feitas}
+                        resolver={resolver}
+                        receber={receber}
+                        notas={notas}
+                        pedidos={pedidos}
+                        central={central}
+                        conferencia={conferencia}
+                        foraDoExtrato={foraDoExtrato}
+                        verPedido={verPedido}
+                        verPedidosDe={verPedidosDe}
+                        verItens={verItens}
+                        verNotas={verNotas}
+                        irPara={setAba}
+                      />
+                    )
+                  }
                   blocoReceber={
                     central && (
                       <AReceber
@@ -1260,6 +1300,7 @@ export default function LicitacoesAgil() {
                   receber={receber}
                   pago={filtroPagoNotas}
                   setPago={setFiltroPagoNotas}
+                  statusInicial={statusNotas}
                   verPedido={verPedido}
                   abrirNota={notaParaAbrir}
                   aberta={() => setNotaParaAbrir(null)}
@@ -2329,6 +2370,49 @@ function PagamentoDaNota({ n, pedido, verPedido }: { n: Nota; pedido: string; ve
 }
 
 type StatusDaNota = NonNullable<ReturnType<typeof statusDaNota>>;
+type StatusFiltro = '' | 'pendente' | 'receber' | 'concluida' | 'fora';
+/** O status de cada nota: concluída (paga, com situação, processo, empenho e referência), a receber ou pendente; null sem o extrato */
+function useStatusDasNotas({
+  notas,
+  pedidos,
+  central,
+  conferencia,
+  foraDoExtrato,
+  receber,
+}: {
+  notas: Nota[];
+  pedidos: Pedido[];
+  central: Central | null;
+  conferencia: Conferencia | null;
+  foraDoExtrato: ForaDoExtrato[];
+  receber: AReceberDados;
+}) {
+  const { temExtrato, daNota } = useSituacaoPagamento();
+  return useMemo(() => {
+    const porId = new Map(pedidos.map((pd) => [pd.id, pd]));
+    const explicacao = new Map(foraDoExtrato.map((x) => [x.nota.numero, x]));
+    const impedida = impedeCobrar(receber as never);
+    return new Map(
+      notas.map((n) => {
+        const info = central?.notas.get(n.numero);
+        return [
+          n.numero,
+          temExtrato
+            ? statusDaNota({
+                nota: n,
+                info,
+                empenho: conferencia?.get(n.numero),
+                pagamento: daNota(n.numero),
+                pedido: porId.get(info?.pedido || info?.aMais || ''),
+                fora: explicacao.get(n.numero),
+                impede: impedida.get(n.numero),
+              })
+            : null,
+        ];
+      }),
+    );
+  }, [notas, pedidos, temExtrato, central, conferencia, daNota, foraDoExtrato, receber]);
+}
 /** Na nota aberta: o que falta para ela ficar concluída (ou por que já está), e a marca de quem já conferiu */
 function PendenciasDaNota({ n, st, c, ficou = '' }: { n: Nota; st: StatusDaNota | null; c?: ConferenciaDaNota; ficou?: string }) {
   const elo = 'font-bold text-[#0369B3] underline cursor-pointer';
@@ -2387,6 +2471,7 @@ function NotasEmitidas({
   receber,
   pago,
   setPago,
+  statusInicial,
   verPedido,
   abrirNota,
   aberta: jaAbriu,
@@ -2404,6 +2489,8 @@ function NotasEmitidas({
   receber: AReceberDados;
   pago: string;
   setPago: (v: string) => void;
+  /** o filtro de status com que a aba abre (o Painel leva às pendentes) */
+  statusInicial: StatusFiltro;
   verPedido: (id: string) => void;
   /** a nota em que clicaram no Painel ou no pedido: abre já nela */
   abrirNota: number | null;
@@ -2411,7 +2498,6 @@ function NotasEmitidas({
 }) {
   const { temExtrato, daNota } = useSituacaoPagamento();
   const explicacao = useMemo(() => new Map(foraDoExtrato.map((x) => [x.nota.numero, x])), [foraDoExtrato]);
-  const impedida = useMemo(() => impedeCobrar(receber as never), [receber]);
   const ficouParaTras = useMemo(() => new Map(receber.cobrar.flatMap((g) => g.notas).map((l) => [l.numero, l.porque])), [receber]);
   const { dados, estado } = listas.notas;
   const controle = listas.controle.dados;
@@ -2430,7 +2516,7 @@ function NotasEmitidas({
     document.getElementById(`nota-${abrirNota}`)?.scrollIntoView({ block: 'center' });
     jaAbriu();
   }, [abrirNota, pronta, jaAbriu]);
-  const [status, setStatus] = useState<'' | 'pendente' | 'receber' | 'concluida' | 'fora'>('');
+  const [status, setStatus] = useState<StatusFiltro>(statusInicial);
   const [falta, setFalta] = useState('');
   const { ordem, ordenar } = useOrdem('emissao');
   // o pedido de cada nota, e o pedido com o PDF de cada empenho do órgão
@@ -2450,27 +2536,7 @@ function NotasEmitidas({
     };
     return { pedidoDaNota, arquivoDe };
   }, [pedidos, central]);
-  // concluída: paga, com situação, processo, empenho e referência; a receber: só falta pagar; senão, pendente (só com o extrato)
-  const statusDe = useMemo(
-    () =>
-      new Map(
-        notas.map((n) => [
-          n.numero,
-          temExtrato
-            ? statusDaNota({
-                nota: n,
-                info: central?.notas.get(n.numero),
-                empenho: conferencia?.get(n.numero),
-                pagamento: daNota(n.numero),
-                pedido: pedidoDaNota(n),
-                fora: explicacao.get(n.numero),
-                impede: impedida.get(n.numero),
-              })
-            : null,
-        ]),
-      ),
-    [notas, temExtrato, central, conferencia, daNota, pedidoDaNota, explicacao, impedida],
-  );
+  const statusDe = useStatusDasNotas({ notas, pedidos, central, conferencia, foraDoExtrato, receber });
   const doStatus = (n: Nota) => statusDe.get(n.numero)?.id || 'fora';
   // o empenho que ainda pede conferência: o da nota concluída (perda, refeita, conferida pela equipe) não pede mais
   const aConferir = useCallback(
@@ -3443,6 +3509,8 @@ function resumoDoPainel(
 }
 
 const dataHora = (iso: string) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+/** "Disputa em 11/02, 08:15" ou, no processo suspenso, "Volta em 09/02" */
+const quandoSera = (d: Disputa) => `${d.volta ? 'Volta' : 'Disputa'} em ${semHora(d.sessao) ? dataBR(d.sessao).slice(0, 5) : dataHora(d.sessao)}`;
 const quantoFalta = (iso: string) => {
   const min = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
   if (min < 60) return `${min} min`;
@@ -3469,6 +3537,7 @@ function Painel({
   marcarVisto,
   receber,
   verNotas,
+  blocoPendencias,
   blocoReceber,
 }: {
   resumo: ResumoPainel;
@@ -3489,6 +3558,7 @@ function Painel({
   marcarVisto: (id: string, sim?: boolean) => void;
   receber: AReceberDados;
   verNotas: (filtro: string) => void;
+  blocoPendencias: ReactNode;
   blocoReceber: ReactNode;
 }) {
   const { temExtrato, daNota } = useSituacaoPagamento();
@@ -3577,8 +3647,10 @@ function Painel({
         ))}
       </div>
 
+      {blocoPendencias}
+
       {resolver.cobrados.length > 0 && (
-        <div className={`${cartao} border-red-300`}>
+        <div className={`${cartao} border-red-300`} id="cobrados-pelo-orgao">
           <h2 className="text-xl font-bold font-display text-red-800">
             O órgão está cobrando a entrega <span className="font-semibold text-slate-500">· {resolver.cobrados.length}</span>
           </h2>
@@ -3676,7 +3748,7 @@ function Painel({
                         Prazo até {dataHora(d.prazo)} · faltam {quantoFalta(d.prazo)}
                       </span>
                     ) : d.situacao === 'sessao' ? (
-                      <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-100 text-sky-900">Disputa em {dataHora(d.sessao)}</span>
+                      <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-sky-100 text-sky-900">{quandoSera(d)}</span>
                     ) : (
                       <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-amber-100 text-amber-900">Novidade</span>
                     )}
@@ -3769,12 +3841,131 @@ function Painel({
   );
 }
 
+// ---------------------------------------------------------------- Pendências da semana e do mês
+
+/** Junta o que a central já conta (entregas, cobranças do órgão, notas) com a agenda, a prospecção e as pendências anotadas */
+function BlocoPendencias({
+  agenda,
+  anotadas,
+  pendentes,
+  feitas,
+  resolver,
+  receber,
+  notas,
+  pedidos,
+  central,
+  conferencia,
+  foraDoExtrato,
+  verPedido,
+  verPedidosDe,
+  verItens,
+  verNotas,
+  irPara,
+}: {
+  agenda: ItemAgenda[];
+  /** todas as anotadas e as que ainda esperam alguém */
+  anotadas: Anotada[];
+  pendentes: Anotada[];
+  feitas: ReturnType<typeof usePendenciasFeitas>;
+  resolver: AResolverDados;
+  receber: AReceberDados;
+  notas: Nota[];
+  pedidos: Pedido[];
+  central: Central;
+  conferencia: Conferencia | null;
+  foraDoExtrato: ForaDoExtrato[];
+  verPedido: (id: string) => void;
+  verPedidosDe: (situacao: string) => void;
+  verItens: (chave: string) => void;
+  verNotas: (filtro: string, status?: StatusFiltro) => void;
+  irPara: (a: Aba) => void;
+}) {
+  const funil = useFunil();
+  const status = useStatusDasNotas({ notas, pedidos, central, conferencia, foraDoExtrato, receber });
+  const hoje = hojeBrasilia();
+  const lista = useMemo(() => {
+    const falta = (pd: Pedido) => central.pedidos.get(pd.id)?.falta ?? pd.total;
+    const quantos = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+    const nomes = (l: { orgao: string }[]) => [...new Set(l.map((x) => x.orgao))].join(', ');
+    // cobrar é a nota que passou do prazo: a que saiu ontem ainda não
+    const atrasadas = receber.cobrar.flatMap((g) => g.notas).filter((l) => l.atrasada);
+    const devedores = new Set(atrasadas.map((l) => l.cnpj)).size;
+    // o que o órgão escreveu e uma pendência anotada já trata não aparece duas vezes
+    const tratados = new Set(pendentes.flatMap((p) => p.sobre || []));
+    const cobrados = resolver.cobrados.filter((pd) => !tratados.has(pd.id));
+    const notasPendentes = [...status.values()].filter((s) => s?.id === 'pendente').length;
+    const emails = resolver.verificar.filter((a) => !resolver.vistos.has(a.id)).length;
+    const contas = [
+      resolver.empenhos.length > 0 && {
+        id: 'empenhos',
+        quando: 'ja',
+        titulo: `Abrir ${quantos(resolver.empenhos.length, 'empenho que chegou', 'empenhos que chegaram')} e ainda não ${resolver.empenhos.length === 1 ? 'virou pedido' : 'viraram pedidos'}`,
+        abrir: 'resolver',
+      },
+      cobrados.length > 0 && {
+        id: 'cobrados',
+        quando: 'ja',
+        titulo: `Responder ao órgão em ${quantos(cobrados.length, 'pedido', 'pedidos')}`,
+        orgao: nomes(cobrados),
+        detalhe: 'ele escreveu cobrando a entrega',
+        abrir: 'cobrados',
+      },
+      atrasadas.length > 0 && {
+        id: 'cobrar',
+        quando: 'ja',
+        titulo: `Cobrar ${quantos(atrasadas.length, 'nota', 'notas')} com mais de ${DIAS_PARA_PAGAR} dias`,
+        detalhe: `${quantos(devedores, 'órgão', 'órgãos')}; a mais antiga espera há ${Math.max(...atrasadas.map((l) => l.dias))} dias`,
+        valor: soma(atrasadas, (l) => l.valor),
+        abrir: 'receber',
+      },
+      notasPendentes > 0 && {
+        id: 'notas',
+        quando: 'sem-data',
+        titulo: `Acertar ${quantos(notasPendentes, 'nota pendente', 'notas pendentes')}`,
+        detalhe: 'falta resolver a entrega, saber se ela vale ou lançar no Conta Azul',
+        abrir: 'notas',
+      },
+      resolver.antigos.length > 0 && {
+        id: 'antigos',
+        quando: 'sem-data',
+        titulo: `Dizer como ${resolver.antigos.length === 1 ? 'ficou 1 pedido antigo' : `ficaram ${resolver.antigos.length} pedidos antigos`} sem nota`,
+        orgao: nomes(resolver.antigos),
+        valor: soma(resolver.antigos, falta),
+        abrir: 'conferir',
+      },
+      emails > 0 && { id: 'emails', quando: 'sem-data', titulo: `Ver ${quantos(emails, 'e-mail de órgão', 'e-mails de órgãos')}`, abrir: 'resolver' },
+    ].filter(Boolean);
+    return montarPendencias({ agenda, anotadas: pendentes, abertos: resolver.abertos, falta, contas, funil }, hoje) as LinhaPendente[];
+  }, [agenda, pendentes, resolver, receber, status, central, funil, hoje]);
+  const rolar = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return (
+    <Pendencias
+      lista={lista}
+      anotadas={anotadas}
+      feitas={feitas}
+      hoje={hoje}
+      verPedido={verPedido}
+      verItens={verItens}
+      irPara={irPara}
+      abrir={{
+        entregar: () => verPedidosDe('aberto'),
+        cobrados: () => rolar('cobrados-pelo-orgao'),
+        receber: () => rolar('a-receber'),
+        resolver: () => rolar('a-resolver'),
+        conferir: () => verPedidosDe('conferir'),
+        notas: () => verNotas('', 'pendente'),
+        funil: () => window.location.assign(`${ROUTES.consultaCnpj}#problematico`),
+      }}
+    />
+  );
+}
+
 // ---------------------------------------------------------------- Agenda
 
 interface ItemAgenda {
   data: string;
   dia: string;
-  tipo: 'prazo' | 'disputa' | 'entrega' | 'ata';
+  tipo: 'prazo' | 'disputa' | 'entrega' | 'ata' | 'tarefa';
   titulo: string;
   detalhe: string;
   orgao: string;
@@ -3796,6 +3987,7 @@ const TIPO_AGENDA: Record<ItemAgenda['tipo'], [string, string]> = {
   disputa: ['Disputa', 'bg-sky-100 text-sky-900'],
   entrega: ['Entrega', 'bg-amber-100 text-amber-900'],
   ata: ['Ata vence', 'bg-violet-100 text-violet-800'],
+  tarefa: ['Pendência', 'bg-emerald-100 text-emerald-900'],
 };
 const DIAS_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 const hojeBrasilia = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -3863,9 +4055,9 @@ function Agenda({
           <a href={`${ROUTES.privado}#planilha-de-custos`} className="font-bold text-[#0369B3] underline">
             planilhas de custo
           </a>{' '}
-          que você criou, os prazos e disputas que os portais avisam por e-mail, as entregas dos pedidos sem nota e as atas que vencem com saldo. Nos dias
-          úteis, de manhã, chega no Telegram o que é de hoje e de amanhã (na sexta, até segunda) e, na segunda-feira, as atas que vencem em até 60 dias com
-          saldo.
+          que você criou, os prazos e disputas que os portais avisam por e-mail, as entregas dos pedidos sem nota, as pendências anotadas e as atas que vencem
+          com saldo. Nos dias úteis, de manhã, chega no Telegram o que é de hoje e de amanhã (na sexta, até segunda) e, na segunda-feira, as atas que vencem em
+          até 60 dias com saldo.
         </p>
         {semData > 0 && (
           <p className="mt-2 text-[15px] text-amber-900">
@@ -3960,6 +4152,18 @@ function Agenda({
                         <button type="button" onClick={() => verItens(e.chave)} className="font-bold text-[#0369B3] underline cursor-pointer">
                           Ver os itens
                         </button>
+                      )}
+                      {e.tipo === 'tarefa' && (
+                        <>
+                          {e.link && (
+                            <a href={e.link} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0369B3] underline">
+                              Abrir
+                            </a>
+                          )}
+                          <button type="button" onClick={() => irPara('painel')} className="font-bold text-[#0369B3] underline cursor-pointer">
+                            Dar por feita no Painel
+                          </button>
+                        </>
                       )}
                       {(e.tipo === 'prazo' || e.tipo === 'disputa') && (
                         <>
@@ -4645,6 +4849,7 @@ const SITUACAO_DISPUTA: Record<Disputa['situacao'], [string, string]> = {
   sessao: ['Disputa marcada', 'bg-sky-100 text-sky-900'],
   andamento: ['Em andamento', 'bg-amber-100 text-amber-900'],
   ganhou: ['Ganhou (virou ata)', 'bg-emerald-100 text-emerald-800'],
+  encerrado: ['Finalizado', 'bg-slate-100 text-slate-600'],
   parado: ['Sem aviso há 3 meses', 'bg-slate-100 text-slate-600'],
 };
 
@@ -4714,7 +4919,7 @@ function EmDisputa({ disputas, listas, verItens }: { disputas: Disputa[]; listas
                       Prazo até {dataHora(d.prazo)} (faltam {quantoFalta(d.prazo)})
                     </p>
                   )}
-                  {!d.prazo && d.sessao && <p className="mt-1 text-sm font-bold text-sky-800">Disputa em {dataHora(d.sessao)}</p>}
+                  {!d.prazo && d.sessao && <p className="mt-1 text-sm font-bold text-sky-800">{quandoSera(d)}</p>}
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                   {d.link && (
@@ -4917,7 +5122,7 @@ function AResolver({
   const jaVistos = r.verificar.filter((a) => r.vistos.has(a.id));
   const atualizado = listas.alertas.dados?.atualizadoEm;
   return (
-    <section aria-label="A resolver" className="space-y-6">
+    <section aria-label="A resolver" id="a-resolver" className="space-y-6">
       <div className={cartao}>
         <h2 className="text-xl font-bold font-display text-[#0F2053]">
           Pedidos para entregar e faturar <span className="text-slate-500 font-semibold">· {r.abertos.length + r.empenhos.length}</span>

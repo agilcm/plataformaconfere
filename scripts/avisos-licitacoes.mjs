@@ -1,7 +1,7 @@
 // Avisos da Licitações Ágil pelo Telegram (workflow "Avisos das licitações", dias úteis de manhã):
 //   todo dia útil   a agenda: as disputas e os prazos de hoje e o que tem data de amanhã até o próximo dia útil (disputa,
-//                   prazo do portal, entrega de pedido, ata que vence), mais quantas entregas estão atrasadas
-//   segunda-feira   o resumo da semana (o que o órgão está cobrando, quem está devendo, pedidos para entregar, licitações a
+//                   prazo do portal, entrega de pedido, ata que vence, pendência anotada), mais quantas entregas estão atrasadas
+//   segunda-feira   o resumo da semana (as pendências anotadas, o que o órgão está cobrando, quem está devendo, pedidos para entregar, licitações a
 //                   concorrer e disputas sem o resultado) e as atas que vencem em até 60 dias e ainda têm saldo, para ligar para o órgão antes de perder
 // Lê do site o que a central usa: privado/leitura.json (público) e as listas cifradas (notas, pedidos, planilha de
 // controle, alertas), que abre com a senha das listas (segredo PRIVADO_SENHA). As disputas das planilhas de custo criadas vêm
@@ -25,6 +25,7 @@ import { comOQueAEquipeDisse, pagamentosDaEquipe } from '../src/lib/privado/paga
 import { completarRef } from '../src/lib/privado/notas.js';
 import { participacoes } from '../src/lib/privado/participacoes.js';
 import { juntarResolvidos, pedidosResolvidos } from '../src/lib/privado/pedidosResolvidos.js';
+import { linhasDaSemana, pendenciasAbertas, pendenciasFeitas } from '../src/lib/privado/pendencias.js';
 import { montarDisputas } from '../src/lib/privado/portal.js';
 import { meusEditais } from './meus-editais.mjs';
 import { esc, telegram } from './telegram.mjs';
@@ -91,10 +92,15 @@ export function textoVespera(eventos, atrasadas, hoje) {
 /**
  * Resumo da semana: o que está esperando alguém da equipe, ou '' se não houver nada. O mesmo recado do órgão para várias ordens é
  * uma linha só, como no Painel.
- * @param {{ cobrados?: any[], recados?: Map<string, any[]>, entregar?: ReturnType<typeof pedidosParaEntregar>, concorrer?: ReturnType<typeof montarConcorrer>, receber?: ReturnType<typeof aReceber>, cobradas?: ReturnType<typeof cobrancasPorNota> }} d
+ * @param {{ cobrados?: any[], recados?: Map<string, any[]>, entregar?: ReturnType<typeof pedidosParaEntregar>, concorrer?: ReturnType<typeof montarConcorrer>, receber?: ReturnType<typeof aReceber>, cobradas?: ReturnType<typeof cobrancasPorNota>, pendencias?: ReturnType<typeof linhasDaSemana> }} d
  */
-export function textoSemana({ cobrados = [], recados = new Map(), entregar, concorrer, receber, cobradas = new Map() } = {}) {
+export function textoSemana({ cobrados = [], recados = new Map(), entregar, concorrer, receber, cobradas = new Map(), pendencias = [] } = {}) {
   const linhas = [];
+  if (pendencias.length) {
+    linhas.push('', '<b>Pendências da semana</b>');
+    for (const p of pendencias.slice(0, 12)) linhas.push(`• ${p.quando ? `<b>${esc(p.quando)}</b>: ` : ''}${esc(p.texto)}`);
+    if (pendencias.length > 12) linhas.push(`• e mais ${pendencias.length - 12} no Painel`);
+  }
   const porRecado = new Map();
   for (const pd of cobrados) {
     const r = recados.get(pd.id)[0];
@@ -180,8 +186,8 @@ async function main() {
   const chave = await chaveDaSenha(process.env.PRIVADO_SENHA);
   const leitura = JSON.parse(new TextDecoder().decode(await baixar('privado/leitura.json')));
   const processos = leitura.resultado?.processos || [];
-  const [listaNotas, pedidos, controle, alertas, extrato, emailsDeCobranca] = await Promise.all(
-    ['notas', 'pedidos', 'controle', 'alertas', 'pagamentos', 'cobrancas'].map((n) => lista(n, chave)),
+  const [listaNotas, pedidos, controle, alertas, extrato, emailsDeCobranca, anotadas] = await Promise.all(
+    ['notas', 'pedidos', 'controle', 'alertas', 'pagamentos', 'cobrancas', 'pendencias'].map((n) => lista(n, chave)),
   );
   // sem a planilha da equipe, o resto da agenda sai assim mesmo
   const editais = await meusEditais().catch((e) => console.log(`::warning::Avisos: ${e.message}`));
@@ -205,7 +211,9 @@ async function main() {
   );
   const disputas = montarDisputas(alertas?.alertas || [], processos, agora);
   const vaiEntrar = participacoes(editais);
-  const agenda = montarAgenda({ disputas, pedidos: pedidos?.pedidos || [], central, processos, participacoes: vaiEntrar }, agora);
+  const entregar = pedidosParaEntregar(pedidos?.pedidos || [], central);
+  const pendencias = pendenciasAbertas(anotadas?.pendencias, pendenciasFeitas(editais), new Set(entregar.abertos.map((pd) => pd.id)));
+  const agenda = montarAgenda({ disputas, pedidos: pedidos?.pedidos || [], central, processos, participacoes: vaiEntrar, pendencias }, agora);
   const vespera = [...deHoje(agenda, hoje, agora), ...daVespera(agenda, hoje, (d) => !diaUtil(d) && new Date(`${d}T12:00:00Z`).getUTCDay() % 6 !== 0)];
   const atrasadas = agenda.filter((e) => e.tipo === 'entrega' && e.atrasado);
   const atas = atasVencendo(processos, central);
@@ -216,7 +224,8 @@ async function main() {
     recados,
     cobradas,
     cobrados: pedidosCobrados(pedidos?.pedidos || [], recados, central, agora),
-    entregar: pedidosParaEntregar(pedidos?.pedidos || [], central),
+    entregar,
+    pendencias: linhasDaSemana(pendencias, hoje),
     concorrer: montarConcorrer(editais, disputas, agora),
     receber: aReceber({ notas, pedidos: pedidos?.pedidos || [], processos, central, pagamentos, recados }, hoje),
   };
@@ -224,7 +233,7 @@ async function main() {
   console.log(
     `Avisos: ${processos.length} licitações, ${vaiEntrar.length} em que a Ágil vai entrar, ${agenda.length} compromissos na agenda, ` +
       `${vespera.length} para avisar (hoje e véspera), ` +
-      `${atrasadas.length} entregas atrasadas, ${semana.entregar.abertos.length} pedidos para entregar, ${semana.cobrados.length} cobrados pelo órgão, ${semana.receber.notas} notas a receber (${notas.filter((n) => n.cancelado).length} canceladas fora), ${lidas.length} notas lidas (${lidas.filter((n) => n.ref?.empenho?.length).length} citam o empenho), ${cobradas.size} já cobradas (${emails.ligadas.length} e-mails ligados, ${emails.soltas.length} sem nota), ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
+      `${pendencias.length} pendências anotadas (${semana.pendencias.length} da semana), ${atrasadas.length} entregas atrasadas, ${semana.entregar.abertos.length} pedidos para entregar, ${semana.cobrados.length} cobrados pelo órgão, ${semana.receber.notas} notas a receber (${notas.filter((n) => n.cancelado).length} canceladas fora), ${lidas.length} notas lidas (${lidas.filter((n) => n.ref?.empenho?.length).length} citam o empenho), ${cobradas.size} já cobradas (${emails.ligadas.length} e-mails ligados, ${emails.soltas.length} sem nota), ${atas.filter((a) => a.dentro).length} atas vencendo em ${DIAS_ATAS} dias${semanal ? ' (aviso da semana)' : ''}.`,
   );
   if (soVer) return;
   if (args.includes('--teste')) return enviar(`✅ Teste dos avisos da Licitações Ágil: ${agenda.length} compromissos na agenda.`);

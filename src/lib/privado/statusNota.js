@@ -1,4 +1,4 @@
-// O status de cada nota na aba Notas da Licitações Ágil: "Concluído" quando ela foi paga e tem situação, processo, empenho e
+// O status de cada nota na aba Notas (e a conta das pendentes no Painel) da Licitações Ágil: "Concluído" quando ela foi paga e tem situação, processo, empenho e
 // referência; "A receber" quando só falta o órgão pagar; "Pendente" quando falta outra coisa, dizendo qual. Cancelada, anulada e
 // duplicada não contam. O que não tem como ter (a compra avulsa não tem licitação nem empenho) não é pendência. Também contam
 // como concluídas a perda, a dispensa, a nota refeita em outra (ou de pedido cancelado) que não está no extrato e a paga que só

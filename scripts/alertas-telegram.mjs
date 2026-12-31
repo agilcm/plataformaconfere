@@ -19,6 +19,13 @@ const dataHora = (iso) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
 };
 
+/** O e-mail velho, achado numa varredura (na lixeira, por exemplo), só vale mensagem se a data dele ainda vai chegar */
+const DIAS_DE_NOVIDADE = 6;
+export function valeAvisar(a, agora = new Date()) {
+  const chegou = Date.parse(a.data);
+  return Number.isNaN(chegou) || agora - chegou < DIAS_DE_NOVIDADE * 864e5 || [a.prazo, a.sessao].some((d) => d && Date.parse(d) > agora.getTime());
+}
+
 /** Texto (HTML do Telegram) dos alertas: empenho primeiro e, em cada tipo, o que tem prazo antes; '' sem alertas */
 export function mensagemDosAlertas(alertas) {
   if (!alertas.length) return '';
@@ -47,9 +54,12 @@ async function main() {
   if (!PRIVADO_SENHA || !TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) throw new Error('faltam PRIVADO_SENHA, TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID');
   const par = parDaEquipe(Buffer.from(await chaveParaTexto(await chaveDaSenha(PRIVADO_SENHA)), 'hex'));
   const alertas = arquivos.flatMap((n) => JSON.parse(gunzipSync(abrir(readFileSync(n), par)).toString('utf8')).alertas || []);
-  const texto = mensagemDosAlertas(alertas);
+  const novos = alertas.filter((a) => valeAvisar(a));
+  const texto = mensagemDosAlertas(novos);
   if (texto) await telegram(texto);
-  console.log(`Telegram: ${alertas.length} alertas enviados.`);
+  console.log(
+    `Telegram: ${novos.length} alertas enviados${novos.length < alertas.length ? ` (${alertas.length - novos.length} antigos ficaram só na central)` : ''}.`,
+  );
 }
 
 if (import.meta.url === `file://${process.argv[1]}`)

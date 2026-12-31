@@ -14,6 +14,7 @@ import {
   PREFIXO_NOTA,
 } from './privado/pagamentosDaEquipe.js';
 import { PREFIXO_PEDIDO, pedidosResolvidos } from './privado/pedidosResolvidos.js';
+import { PREFIXO_PENDENCIA, pendenciasFeitas } from './privado/pendencias.js';
 
 export const ETAPAS = [
   { id: 'interesse', nome: 'Interesse', cor: 'bg-slate-100 text-slate-700' },
@@ -148,6 +149,9 @@ export type PagamentosDaEquipe = {
   concluidas: Map<number, { em: string; por: string }>;
 };
 const SEM_PAGAMENTOS = pagamentosDaEquipe({}) as PagamentosDaEquipe;
+/** id da pendência anotada → quem deu por feita, e quando (pendencias.js) */
+export type PendenciasFeitas = Map<string, { em: string; por: string }>;
+const NADA_FEITO: PendenciasFeitas = new Map();
 let separada: {
   base: Lista | null;
   editais: Lista;
@@ -155,6 +159,7 @@ let separada: {
   semWhats: Lista;
   resolvidos: Map<string, PedidoResolvido>;
   pagamentos: PagamentosDaEquipe;
+  feitas: PendenciasFeitas;
 } = {
   base: null,
   editais: VAZIO,
@@ -162,6 +167,7 @@ let separada: {
   semWhats: VAZIO,
   resolvidos: NENHUM,
   pagamentos: SEM_PAGAMENTOS,
+  feitas: NADA_FEITO,
 };
 function separar() {
   const base = ler();
@@ -170,7 +176,7 @@ function separar() {
     const funil: Lista = {};
     const semWhats: Lista = {};
     for (const [id, m] of Object.entries(base)) {
-      if (id.startsWith(PREFIXO_PEDIDO) || ehPagamento(id)) continue;
+      if (id.startsWith(PREFIXO_PEDIDO) || id.startsWith(PREFIXO_PENDENCIA) || ehPagamento(id)) continue;
       if (id.startsWith(PREFIXO_SEM_WHATS)) semWhats[id.slice(PREFIXO_SEM_WHATS.length)] = m;
       else (id.startsWith(PREFIXO_FUNIL) ? funil : editais)[id] = m;
     }
@@ -181,6 +187,7 @@ function separar() {
       semWhats,
       resolvidos: pedidosResolvidos(base) as Map<string, PedidoResolvido>,
       pagamentos: pagamentosDaEquipe(base) as PagamentosDaEquipe,
+      feitas: pendenciasFeitas(base) as PendenciasFeitas,
     };
   }
   return separada;
@@ -229,6 +236,15 @@ export function usePagamentosDaEquipe(): PagamentosDaEquipe {
   );
 }
 
+/** As pendências anotadas que a equipe já deu por feitas */
+export function usePendenciasFeitas(): PendenciasFeitas {
+  return useSyncExternalStore(
+    assinar,
+    () => separar().feitas,
+    () => NADA_FEITO,
+  );
+}
+
 /** Grava (ou refaz) um registro da central na lista da equipe */
 function registrarDaCentral(id: string, nota: string, edital: Partial<MeuEdital['edital']>) {
   const removidos = lerRemovidos();
@@ -260,6 +276,12 @@ export function marcarNotaPaga(n: { numero: number; orgao: string; municipio?: s
     propostasAte: pagoEm,
     ...(cofre ? { cofre } : {}),
   });
+}
+
+/** Dá uma pendência anotada por feita ou, com false, desfaz. O texto dela não vai para a planilha da equipe. */
+export function marcarPendencia(id: string, feita = true) {
+  if (!feita) return removerMeuEdital(PREFIXO_PENDENCIA + id);
+  registrarDaCentral(PREFIXO_PENDENCIA + id, 'feita', { titulo: 'Pendência', objeto: 'Pendência feita' });
 }
 
 type NotaMarcada = { numero: number; orgao: string; municipio?: string };

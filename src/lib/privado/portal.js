@@ -16,9 +16,11 @@ export const EVENTOS_PORTAL = {
   deserto: 'Lote deserto',
   reabertura: 'Processo reaberto',
   sessao: 'Sessão marcada',
+  suspenso: 'Processo suspenso',
   fase: 'Lote mudou de fase',
   convocacao: 'Convocação',
   resultado: 'Resultado',
+  finalizado: 'Processo finalizado',
   aviso: 'Aviso no processo',
 };
 
@@ -46,8 +48,20 @@ function iso(data, hora = '00:00') {
   if (!m || !h) return '';
   return `${m[3]}-${m[2]}-${m[1]}T${h[1].padStart(2, '0')}:${h[2]}:00-03:00`;
 }
-/** "2026-12-21T14:16:00-03:00" → "21/12 14:16" */
-const dataCurta = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)} ${s.slice(11, 16)}` : '');
+/** Data sem hora marcada: meio-dia, como na agenda (agenda.js) */
+const SEM_HORA = '12:00';
+/** O aviso diz só o dia, sem a hora? */
+export const semHora = (s) => new RegExp(`T${SEM_HORA}:00-03:00$`).test(String(s || ''));
+/** "2026-12-21T14:16:00-03:00" → "21/12 14:16"; sem hora marcada, "21/12" */
+const dataCurta = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}${semHora(s) ? '' : ` ${s.slice(11, 16)}`}` : '');
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+/** "9 de fevereiro de 2027" → "09/02/2027"; "09/02/2027" fica como está */
+function dataPorExtenso(s) {
+  const m = /^(\d{1,2})º? de ([a-zç]+) de (\d{4})$/i.exec(String(s || '').trim());
+  if (!m) return String(s || '');
+  const mes = MESES.indexOf(m[2].toLowerCase().replace('marco', 'março')) + 1;
+  return mes ? `${m[1].padStart(2, '0')}/${String(mes).padStart(2, '0')}/${m[3]}` : '';
+}
 /** Os links do e-mail vêm codificados (https:%2F%2Fapp.ammlicita.org.br%2Flogin) */
 function decodificar(s) {
   try {
@@ -112,42 +126,50 @@ export function eventoDoPortal({ assunto = '', corpo = '', origem = '' } = {}) {
   if (!idPortal && !processo) return null;
 
   const tem = (re) => re.test(texto);
-  const evento = tem(/inten[cç][aã]o de recurs/i)
-    ? 'recurso-prazo'
-    : tem(/documentos complementares/i)
-      ? 'documentos'
-      : tem(/fase recursal|intera[cç][aã]o sobre recursos|contrarraz/i)
-        ? 'recurso'
-        : tem(/respondeu o\(a\) impugna/i)
-          ? 'impugnacao'
-          : tem(/respondeu o\(a\) esclarecimento|resposta da sua solicita/i)
-            ? 'esclarecimento'
-            : tem(/altera[cç][oõ]es na sua proposta|sua proposta para um ou mais lotes sofreu/i)
-              ? 'proposta'
-              : tem(/fracassad/i)
-                ? 'fracassado'
-                : tem(/desert[oa]/i)
-                  ? 'deserto'
-                  : tem(/reabertura|processo reaberto/i)
-                    ? 'reabertura'
-                    : tem(/remarcad|data da disputa|sess[aã]o (?:marcada|agendada|designada)/i)
-                      ? 'sessao'
-                      : tem(/mudou de fase/i)
-                        ? 'fase'
-                        : tem(/convoca/i)
-                          ? 'convocacao'
-                          : tem(/adjudica|homologa|vencedor|arrematante/i)
-                            ? 'resultado'
-                            : 'aviso';
+  const DIA = String.raw`\d{2}\/\d{2}\/\d{4}|\d{1,2}º? de [a-zç]+ de \d{4}`;
+  // "fica o certame SUSPENSO até o dia 09 de fevereiro de 2027": o dia em que ele volta
+  const volta = achar(new RegExp(String.raw`suspens[oa][^.]{0,60}? at[eé] (?:o dia )?(${DIA})`, 'i'))?.[1];
+  const evento = volta
+    ? 'suspenso'
+    : tem(/inten[cç][aã]o de recurs/i)
+      ? 'recurso-prazo'
+      : tem(/documentos complementares/i)
+        ? 'documentos'
+        : tem(/fase recursal|intera[cç][aã]o sobre recursos|contrarraz/i)
+          ? 'recurso'
+          : tem(/respondeu o\(a\) impugna/i)
+            ? 'impugnacao'
+            : tem(/respondeu o\(a\) esclarecimento|resposta da sua solicita/i)
+              ? 'esclarecimento'
+              : tem(/altera[cç][oõ]es na sua proposta|sua proposta para um ou mais lotes sofreu/i)
+                ? 'proposta'
+                : tem(/fracassad/i)
+                  ? 'fracassado'
+                  : tem(/desert[oa]/i)
+                    ? 'deserto'
+                    : tem(/reabertura|processo reaberto/i)
+                      ? 'reabertura'
+                      : tem(/remarcad|data da disputa|sess[aã]o (?:marcada|agendada|designada)/i)
+                        ? 'sessao'
+                        : tem(/mudou de fase/i)
+                          ? 'fase'
+                          : tem(/convoca/i)
+                            ? 'convocacao'
+                            : tem(/processo finalizado/i)
+                              ? 'finalizado'
+                              : tem(/adjudica|homologa|vencedor|arrematante/i)
+                                ? 'resultado'
+                                : 'aviso';
 
   const p = achar(/Prazo final:? ?(\d{2}\/\d{2}\/\d{4}) (\d{1,2}:\d{2})/i, /Data\/Hora Limite:? ?(\d{2}\/\d{2}\/\d{4}) (\d{1,2}:\d{2})/i);
   const prazo = p ? iso(p[1], p[2]) : '';
   const s = achar(
-    /remarcada para o dia (\d{2}\/\d{2}\/\d{4}),? (?:[àa]s )?(\d{1,2}[:h]\d{2})/i,
+    // "remarcada para o dia 11/02/2027 (quinta-feira), às 08h15min"
+    /remarcad[ao] para (?:o dia )?(\d{2}\/\d{2}\/\d{4})(?: ?\([^)]{3,20}\))?,? (?:[àa]s )?(\d{1,2}[:h]\d{2})/i,
     /Data da disputa[^→]*→ ?(\d{2}\/\d{2}\/\d{4}) (\d{1,2}:\d{2})/i,
-    /sess[aã]o (?:marcada|agendada|designada) para (?:o dia )?(\d{2}\/\d{2}\/\d{4}),? (?:[àa]s )?(\d{1,2}[:h]\d{2})/i,
+    /sess[aã]o (?:marcada|agendada|designada) para (?:o dia )?(\d{2}\/\d{2}\/\d{4})(?: ?\([^)]{3,20}\))?,? (?:[àa]s )?(\d{1,2}[:h]\d{2})/i,
   );
-  const sessao = s ? iso(s[1], s[2]) : '';
+  const sessao = volta ? iso(dataPorExtenso(volta), SEM_HORA) : s ? iso(s[1], s[2]) : '';
   const lotes = lista(achar(/Lote\(s\) ?:? ?([\d ,e]+?)(?:\.| Foi| mudou| →|$)/i, /Lote (\d+) foi declarado/i, /Lotes? (\d+(?:, ?\d+)*)/i)?.[1]);
   const minutos = achar(/em at[eé] (\d+) minuto/i)?.[1];
   const motivo = achar(/Motivo do fracasso:? ?([^.]{2,40})/i)?.[1]?.trim();
@@ -163,33 +185,37 @@ export function eventoDoPortal({ assunto = '', corpo = '', origem = '' } = {}) {
         : ' (com resposta do órgão)';
 
   const resumo =
-    evento === 'recurso-prazo'
-      ? `Prazo${minutos ? ` de ${minutos} min` : ''} para manifestar intenção de recurso${lotesTexto(lotes)}${prazo ? ` (até ${dataCurta(prazo)})` : ''}`
-      : evento === 'documentos'
-        ? `O órgão pediu documentos complementares${prazo ? `; anexar até ${dataCurta(prazo)}` : ''}`
-        : evento === 'recurso'
-          ? `Nova interação na fase de recurso${doOrgao}`
-          : evento === 'impugnacao'
-            ? `O órgão respondeu a impugnação${pregao ? ` do pregão ${pregao}` : ''}`
-            : evento === 'esclarecimento'
-              ? `O órgão respondeu o esclarecimento${pregao ? ` do pregão ${pregao}` : ''}`
-              : evento === 'proposta'
-                ? 'O órgão alterou a sua proposta em um ou mais lotes'
-                : evento === 'fracassado' || evento === 'deserto'
-                  ? `${lotes.length > 1 ? `Lotes ${lotes.join(', ')}` : `Lote ${lotes[0] || ''}`.trim()} declarado ${evento}${motivo ? ` (${motivo})` : ''}`
-                  : evento === 'reabertura'
-                    ? `Processo reaberto${sessao ? `; nova disputa em ${dataCurta(sessao)}` : ''}`
-                    : evento === 'sessao'
-                      ? sessao
-                        ? `Disputa marcada para ${dataCurta(sessao)}`
-                        : 'Data da disputa mudou'
-                      : evento === 'fase'
-                        ? `${lotes.length ? `Lote ${lotes.join(', ')}` : 'Lote'} mudou de fase${fase ? ` (${fase[1].trim()} → ${fase[2].trim()})` : ''}`
-                        : evento === 'convocacao'
-                          ? `Convocação no processo${prazo ? `; prazo até ${dataCurta(prazo)}` : ''}`
-                          : evento === 'resultado'
-                            ? 'Resultado publicado no processo'
-                            : 'Novo aviso no processo';
+    evento === 'suspenso'
+      ? `Processo suspenso${sessao ? ` até ${dataCurta(sessao)}, quando volta` : ''}`
+      : evento === 'recurso-prazo'
+        ? `Prazo${minutos ? ` de ${minutos} min` : ''} para manifestar intenção de recurso${lotesTexto(lotes)}${prazo ? ` (até ${dataCurta(prazo)})` : ''}`
+        : evento === 'documentos'
+          ? `O órgão pediu documentos complementares${prazo ? `; anexar até ${dataCurta(prazo)}` : ''}`
+          : evento === 'recurso'
+            ? `Nova interação na fase de recurso${doOrgao}`
+            : evento === 'impugnacao'
+              ? `O órgão respondeu a impugnação${pregao ? ` do pregão ${pregao}` : ''}`
+              : evento === 'esclarecimento'
+                ? `O órgão respondeu o esclarecimento${pregao ? ` do pregão ${pregao}` : ''}`
+                : evento === 'proposta'
+                  ? 'O órgão alterou a sua proposta em um ou mais lotes'
+                  : evento === 'fracassado' || evento === 'deserto'
+                    ? `${lotes.length > 1 ? `Lotes ${lotes.join(', ')}` : `Lote ${lotes[0] || ''}`.trim()} declarado ${evento}${motivo ? ` (${motivo})` : ''}`
+                    : evento === 'reabertura'
+                      ? `Processo reaberto${sessao ? `; nova disputa em ${dataCurta(sessao)}` : ''}`
+                      : evento === 'sessao'
+                        ? sessao
+                          ? `Disputa marcada para ${dataCurta(sessao)}`
+                          : 'Data da disputa mudou'
+                        : evento === 'fase'
+                          ? `${lotes.length ? `Lote ${lotes.join(', ')}` : 'Lote'} mudou de fase${fase ? ` (${fase[1].trim()} → ${fase[2].trim()})` : ''}`
+                          : evento === 'convocacao'
+                            ? `Convocação no processo${prazo ? `; prazo até ${dataCurta(prazo)}` : ''}`
+                            : evento === 'finalizado'
+                              ? 'Processo finalizado'
+                              : evento === 'resultado'
+                                ? 'Resultado publicado no processo'
+                                : 'Novo aviso no processo';
 
   const portal = /app2?\.ammlicita\.org\.br\/login/i.test(links)
     ? 'AMM Licita'
@@ -253,16 +279,30 @@ export function montarDisputas(alertas, processos = [], agora = new Date()) {
     ),
   }));
   const agoraIso = agora.toISOString();
+  // "volta em 09/02", sem hora: vale o dia inteiro
+  const aindaVem = (s) => (semHora(s) ? s.replace(`T${SEM_HORA}`, 'T23:59') : s);
   const lista = [...grupos.values()].map((g) => {
     g.eventos.sort((a, b) => String(b.data).localeCompare(String(a.data)));
     const ultimo = g.eventos[0];
     const prazos = g.eventos.filter((e) => e.prazo && new Date(e.prazo).toISOString() > agoraIso);
-    const sessoes = g.eventos.filter((e) => e.sessao && new Date(e.sessao).toISOString() > agoraIso);
+    const sessoes = g.eventos
+      .filter((e) => e.sessao && new Date(aindaVem(e.sessao)).toISOString() > agoraIso)
+      .sort((a, b) => String(a.sessao).localeCompare(String(b.sessao)));
     const org = chaveDoOrgao(g.orgao);
     const ganho = ganhos.find((x) => (g.idPortal && x.amm === g.idPortal) || (x.org === org && (x.nums.has(g.processo) || (g.pregao && x.nums.has(g.pregao)))));
     const dias = Math.floor((agora - new Date(ultimo.data)) / 864e5);
     // prazo aberto vem antes de tudo, mesmo num processo já ganho (outro lote, por exemplo)
-    const situacao = prazos.length ? 'prazo' : ganho ? 'ganhou' : sessoes.length ? 'sessao' : dias > 90 ? 'parado' : 'andamento';
+    const situacao = prazos.length
+      ? 'prazo'
+      : ganho
+        ? 'ganhou'
+        : sessoes.length
+          ? 'sessao'
+          : ultimo.evento === 'finalizado'
+            ? 'encerrado'
+            : dias > 90
+              ? 'parado'
+              : 'andamento';
     // o e-mail às vezes só tem o id: o processo ganho completa órgão e número
     if (ganho) {
       g.orgao ||= ganho.p.orgao;
@@ -272,14 +312,16 @@ export function montarDisputas(alertas, processos = [], agora = new Date()) {
       ...g,
       ultimo,
       prazo: prazos.map((e) => e.prazo).sort()[0] || '',
-      sessao: sessoes.map((e) => e.sessao).sort()[0] || '',
+      sessao: sessoes[0]?.sessao || '',
+      // estava suspenso, e a data é a da volta
+      volta: sessoes[0]?.evento === 'suspenso',
       ganho: ganho?.p.chave || '',
       dias,
       situacao,
       link: g.idPortal && g.portal === 'AMM Licita' ? `https://app2.ammlicita.org.br/pesquisa/${g.idPortal}` : '',
     };
   });
-  const ordem = { prazo: 0, sessao: 1, andamento: 2, ganhou: 3, parado: 4 };
+  const ordem = { prazo: 0, sessao: 1, andamento: 2, ganhou: 3, encerrado: 4, parado: 5 };
   return lista.sort(
     (a, b) =>
       ordem[a.situacao] - ordem[b.situacao] ||

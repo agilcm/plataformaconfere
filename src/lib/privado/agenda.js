@@ -4,6 +4,7 @@
 //            que já têm planilha de custos (participacoes.js)
 //   entrega  prazo de entrega de um pedido (empenho, AF, OF) ainda sem nota
 //   ata      fim da validade de uma ata que ainda tem saldo a pedir
+//   tarefa   pendência anotada que tem data (pendencias.js); a que já venceu fica só no Painel
 // Fica fora o que já passou há mais de 7 dias (a entrega continua, até a nota sair: atrasada ou, quando as notas lidas ainda não
 // chegaram ao prazo dela, em `semNota`).
 import { mesmoValor } from './montagem.js';
@@ -25,14 +26,14 @@ export function mesmaDisputa(d, e) {
 }
 
 /**
- * @param {{ disputas?: any[], pedidos?: any[], central?: any, processos?: any[], participacoes?: any[] }} fontes
- *   participacoes: licitações em que a Ágil vai entrar (participacoes.js)
+ * @param {{ disputas?: any[], pedidos?: any[], central?: any, processos?: any[], participacoes?: any[], pendencias?: any[] }} fontes
+ *   participacoes: licitações em que a Ágil vai entrar (participacoes.js); pendencias: as anotadas em aberto (pendencias.js)
  * @param {Date} [agora]
- * @returns {{ data: string, dia: string, tipo: 'prazo'|'disputa'|'entrega'|'ata', titulo: string, detalhe: string, orgao: string, processo: string, chave: string, link: string, atrasado: boolean, semNota?: boolean, participacao?: string, etapa?: string, planilha?: string, doPortal?: boolean }[]}
+ * @returns {{ data: string, dia: string, tipo: 'prazo'|'disputa'|'entrega'|'ata'|'tarefa', titulo: string, detalhe: string, orgao: string, processo: string, chave: string, link: string, atrasado: boolean, semNota?: boolean, participacao?: string, etapa?: string, planilha?: string, doPortal?: boolean }[]}
  *   semNota: a entrega passou do prazo, mas a nota pode ter saído depois da última que a central leu;
  *   participacao: o id em Meus editais, com a etapa e o link da planilha de custos; doPortal: o portal também avisou esta disputa
  */
-export function montarAgenda({ disputas = [], pedidos = [], central = null, processos = [], participacoes = [] } = {}, agora = new Date()) {
+export function montarAgenda({ disputas = [], pedidos = [], central = null, processos = [], participacoes = [], pendencias = [] } = {}, agora = new Date()) {
   const hoje = diaBrasilia(agora);
   const limite = diaBrasilia(new Date(agora.getTime() - 7 * 864e5));
   const out = [];
@@ -64,7 +65,7 @@ export function montarAgenda({ disputas = [], pedidos = [], central = null, proc
           data: e.sessao,
           dia: diaBrasilia(e.sessao),
           tipo: 'disputa',
-          titulo: 'Disputa no portal',
+          titulo: e.evento === 'suspenso' ? 'O processo volta' : 'Disputa no portal',
           detalhe: e.resumo || '',
           orgao: d.orgao || '',
           processo: d.processo || '',
@@ -136,6 +137,21 @@ export function montarAgenda({ disputas = [], pedidos = [], central = null, proc
       atrasado: false,
     });
   }
+  for (const p of pendencias) {
+    if (!p.ate || dia(p.ate) < hoje) continue;
+    por({
+      data: /^\d{2}:\d{2}$/.test(p.hora || '') ? `${dia(p.ate)}T${p.hora}:00-03:00` : quando(dia(p.ate)),
+      dia: dia(p.ate),
+      tipo: 'tarefa',
+      titulo: p.titulo,
+      detalhe: p.detalhe || '',
+      orgao: p.orgao || '',
+      processo: '',
+      chave: p.id,
+      link: p.link || '',
+      atrasado: false,
+    });
+  }
   return out.sort((a, b) => (a.atrasado === b.atrasado ? new Date(a.data) - new Date(b.data) : a.atrasado ? -1 : 1));
 }
 
@@ -162,5 +178,5 @@ export function daVespera(agenda, hoje, feriado = () => false) {
 /** O que ainda acontece hoje com data marcada: quem criou a planilha depois do aviso da véspera também é lembrado */
 export const deHoje = (agenda, hoje, agora = new Date()) =>
   agenda.filter(
-    (e) => e.dia === hoje && !e.atrasado && (e.tipo === 'disputa' || e.tipo === 'prazo') && (/T12:00:00-03:00$/.test(e.data) || new Date(e.data) > agora),
+    (e) => e.dia === hoje && !e.atrasado && ['disputa', 'prazo', 'tarefa'].includes(e.tipo) && (/T12:00:00-03:00$/.test(e.data) || new Date(e.data) > agora),
   );

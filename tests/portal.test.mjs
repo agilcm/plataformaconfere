@@ -107,6 +107,24 @@ test('portal: fase de recurso, reabertura, proposta, esclarecimento, lote fracas
       'Foi adicionado um novo aviso no processo *82/2026* da organização *Prefeitura Municipal de Vila Teste*. ### *Atualização nos dados do processo* *Data da disputa/Fim do envio de propostas: *06/10/2026 13:00:00*→*14/12/2026 09:00:00',
   });
   assert.deepEqual([datas.evento, datas.sessao], ['sessao', '2026-12-14T09:00:00-03:00']);
+
+  // o dia da semana entre a data e a hora
+  const aviso = (texto) =>
+    eventoDoPortal({
+      assunto: 'Novo Aviso No Processo 58/2027',
+      corpo: `| Foi adicionado um novo aviso no processo *58/2027* da organização *Prefeitura Municipal de Vila Teste*. |\n*Mensagem adicionada a Ata: *\n### *Mensagem do ente público*${texto}`,
+    });
+  const semana = aviso('AVISO DE SUSPENSÃO E REMARCAÇÃO DA SESSÃO PÚBLICA. Comunico que a sessão pública fica remarcada para o dia 11/02/2027 (quinta-feira), às 08h15min.');
+  assert.deepEqual([semana.evento, semana.sessao, semana.resumo], ['sessao', '2027-02-11T08:15:00-03:00', 'Disputa marcada para 11/02 08:15']);
+
+  // suspenso até um dia, mesmo que o aviso também fale de recurso e de homologação: o que importa é quando volta
+  const suspenso = aviso(
+    'AVISO DE HOMOLOGAÇÃO PARCIAL. Quanto aos demais itens, fica o certame SUSPENSO até o dia 09 de fevereiro de 2027, data em que os trabalhos serão retomados. Haverá prazo para as contrarrazões.',
+  );
+  assert.deepEqual([suspenso.evento, suspenso.sessao, suspenso.resumo], ['suspenso', '2027-02-09T12:00:00-03:00', 'Processo suspenso até 09/02, quando volta']);
+  assert.equal(aviso('O processo fica suspenso até 10/02/2027.').sessao, '2027-02-10T12:00:00-03:00');
+  assert.equal(aviso('Processo suspenso por prazo indeterminado.').evento, 'aviso');
+  assert.equal(aviso('Processo finalizado').evento, 'finalizado');
 });
 
 test('portal: código de verificação e e-mail sem processo ficam de fora', () => {
@@ -181,4 +199,18 @@ test('portal: disputas juntam os e-mails do mesmo processo, mostram o prazo aber
   assert.equal(d[2].ganho, 'cidade-ganha|123|2025');
   assert.equal(d[3].ganho, 'vila-zero|060|2026');
   assert.equal(d[4].link, '', 'Licitar Digital: sem link da pesquisa');
+});
+
+test('portal: processo suspenso volta no dia que o aviso diz (o dia inteiro), e o finalizado sai das disputas em andamento', () => {
+  const a = (o) => ({ id: Math.random().toString(16).slice(2), tipo: 'licitacao', portal: 'AMM Licita', ...o });
+  const alertas = [
+    a({ data: '2027-02-02T10:00:00Z', processo: '1/2027', orgao: 'Prefeitura Municipal de Vila A', evento: 'suspenso', sessao: '2027-02-09T12:00:00-03:00' }),
+    a({ data: '2027-02-02T10:00:00Z', processo: '2/2027', orgao: 'Prefeitura Municipal de Vila B', evento: 'finalizado' }),
+    a({ data: '2027-02-02T10:00:00Z', processo: '3/2027', orgao: 'Prefeitura Municipal de Vila C', evento: 'aviso' }),
+  ];
+  const em = (quando) => montarDisputas(alertas, [], new Date(quando)).map((d) => [d.processo, d.situacao, d.sessao, d.volta]);
+  const volta = ['1/2027', 'sessao', '2027-02-09T12:00:00-03:00', true];
+  assert.deepEqual(em('2027-02-03T09:00:00-03:00'), [volta, ['3/2027', 'andamento', '', false], ['2/2027', 'encerrado', '', false]]);
+  assert.deepEqual(em('2027-02-09T18:00:00-03:00')[0], volta, 'no dia, ainda vale depois do meio-dia');
+  assert.equal(em('2027-02-10T09:00:00-03:00')[0][1], 'andamento');
 });
