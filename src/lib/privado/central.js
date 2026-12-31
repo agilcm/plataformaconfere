@@ -1521,6 +1521,17 @@ export function pedidosParaEntregar(pedidos, central, fora = () => false) {
 }
 
 /**
+ * A situação que a aba Pedidos mostra. O faturado em parte entra em "A conferir", junto com o que não tem nota há meses (a linha
+ * diz quanto falta em nota); o que a equipe marcou "Continua em aberto" volta para "Em aberto", atrasado se o prazo passou.
+ * @param {{ situacao: string, atrasou?: boolean, resolvido?: { como: string } }} [s]  o pedido em montarCentral
+ */
+export function situacaoNaTela(s) {
+  if (s?.situacao !== 'parcial') return s?.situacao || '';
+  if (s.resolvido?.como !== 'aberto') return 'conferir';
+  return s.atrasou ? 'atrasado' : 'aberto';
+}
+
+/**
  * Os pedidos em que o órgão escreveu nos últimos meses e que ainda pedem resposta, do recado mais novo para o mais velho. O que já
  * tem nota só entra quando o recado veio depois dela.
  * @param {any[]} pedidos

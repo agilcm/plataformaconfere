@@ -18,7 +18,7 @@
 //   Itens          um item ganho por linha, com PEDIDO, Falta Pedir e SITUAÇÃO (src/lib/privado/central.js) e onde comprar
 //   Pedidos        os pedidos lidos do e-mail (AF, OF, OC, solicitação de empenho), ligados ao processo e à nota, com o que
 //                  falta faturar e o que o órgão cobrou depois; aberto, mostra onde comprar cada item: o link salvo antes da
-//                  licitação (OndeComprar.tsx). O que não tem nota há meses fica em "A conferir", para resolver à mão
+//                  licitação (OndeComprar.tsx). O que não tem nota há meses, ou só tem de uma parte, fica em "A conferir"
 //   Notas          as notas fiscais emitidas, ligadas ao processo e conferidas com o empenho
 //   Relatórios     preço inicial (estimado pelo órgão) x valor ganho: desconto por órgão, edital, tipo de produto e item,
 //                  com Excel e versão para imprimir (RelatoriosLicitacoes.tsx, src/lib/privado/descontos.js)
@@ -40,6 +40,7 @@ import {
   pedidosCobrados,
   pedidosParaEntregar,
   recadosDosPedidos,
+  situacaoNaTela,
   SITUACOES_EMPENHO,
   SITUACOES_ITEM,
 } from '../lib/privado/central.js';
@@ -4687,10 +4688,10 @@ function EmDisputa({ disputas, listas, verItens }: { disputas: Disputa[]; listas
 
 // ---------------------------------------------------------------- Pedidos
 
+/** As situações da aba Pedidos (situacaoNaTela, em central.js) */
 const SITUACAO_PEDIDO: Record<string, [string, string]> = {
   aberto: ['Em aberto', 'bg-sky-100 text-sky-900'],
   atrasado: ['Atrasado', 'bg-red-600 text-white'],
-  parcial: ['Faturado em parte', 'bg-amber-100 text-amber-900'],
   conferir: ['A conferir', 'bg-amber-100 text-amber-900'],
   faturado: ['Com nota', 'bg-emerald-100 text-emerald-800'],
   resolvido: ['Resolvido', 'bg-emerald-50 text-emerald-900'],
@@ -5000,8 +5001,8 @@ function ComoFicou({
   if (!s) return null;
   // com nota, só entra aqui quando o órgão escreveu depois (a entrega que ele diz não ter recebido)
   const resolver = ['aberto', 'atrasado', 'parcial', 'conferir'].includes(s.situacao) || (s.situacao === 'faturado' && recados.length > 0);
-  // "continua em aberto" é para o pedido parado há meses; o que já está na lista do que entregar não precisa
-  const parado = s.situacao === 'conferir' || (s.situacao === 'parcial' && !!s.antigo);
+  // "continua em aberto" é para o que está em "A conferir"; o que já está em aberto não precisa
+  const parado = situacaoNaTela(s) === 'conferir';
   if (!recados.length && !s.falta && !s.aMais?.length && !resolver && !s.resolvido) return null;
   return (
     <div className="mt-3 p-3 rounded-xl bg-white border border-slate-200 grid gap-2 text-[15px] text-slate-800">
@@ -5105,12 +5106,9 @@ function Pedidos({
   const porId = useMemo(() => new Map(pedidos.map((pd) => [pd.id, pd])), [pedidos]);
   const orgaos = useMemo(() => [...new Set(pedidos.map((pd) => pd.orgao))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [pedidos]);
   const anos = useMemo(() => [...new Set(pedidos.map((pd) => pd.data.slice(0, 4)))].filter(Boolean).sort().reverse(), [pedidos]);
-  const sit = (pd: Pedido) => central?.pedidos.get(pd.id)?.situacao || (pd.cancelado ? 'cancelado' : 'aberto');
-  // "Em aberto" junta o atrasado (que vem primeiro e em destaque); "A conferir", o antigo sem nota e o antigo faturado em parte
-  const noFiltro = (pd: Pedido, qual: string) =>
-    sit(pd) === qual ||
-    (qual === 'aberto' && sit(pd) === 'atrasado') ||
-    (qual === 'conferir' && sit(pd) === 'parcial' && !!central?.pedidos.get(pd.id)?.antigo);
+  const sit = (pd: Pedido) => situacaoNaTela(central?.pedidos.get(pd.id)) || (pd.cancelado ? 'cancelado' : 'aberto');
+  // "Em aberto" junta o atrasado, que vem primeiro e em destaque
+  const noFiltro = (pd: Pedido, qual: string) => sit(pd) === qual || (qual === 'aberto' && sit(pd) === 'atrasado');
   const lista = useMemo(() => {
     const valor: Record<string, (pd: Pedido) => string | number | null> = {
       data: (pd) => `${pd.data}#${pd.id}`,
@@ -5227,8 +5225,8 @@ function Pedidos({
       </div>
       {situacao === 'conferir' && (
         <p className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[15px] text-amber-950 max-w-4xl">
-          Estes chegaram há mais de {DIAS_PEDIDO_ANTIGO / 30} meses e não têm nota, ou têm nota só de uma parte. Abra cada um e diga se continua em aberto, se
-          foi entregue ou se foi cancelado: ele sai desta lista para a equipe toda, e dá para desfazer.
+          Aqui ficam os pedidos sem nota há mais de {DIAS_PEDIDO_ANTIGO / 30} meses e os que têm nota só de uma parte (embaixo da situação está quanto falta).
+          Abra cada um e diga se continua em aberto, se foi entregue ou se foi cancelado: ele sai desta lista para a equipe toda, e dá para desfazer.
         </p>
       )}
       <p className="mt-3 text-sm text-slate-600">
@@ -5359,7 +5357,9 @@ function Pedidos({
                       {sit(pd) === 'atrasado' && s?.prazo && (
                         <span className="block mt-0.5 text-xs font-bold text-red-700 whitespace-nowrap">venceu há {diasDesde(s.prazo)}</span>
                       )}
-                      {s?.falta != null && <span className="block text-xs text-amber-900 font-semibold whitespace-nowrap">faltam {moeda(s.falta)}</span>}
+                      {s?.falta != null && (
+                        <span className="block text-xs text-amber-900 font-semibold whitespace-nowrap">faltam {moeda(s.falta)} em nota</span>
+                      )}
                       {s?.resolvido && s.resolvido.como !== 'aberto' && (
                         <span className="block text-xs text-slate-600">{comoFoiResolvido(s.resolvido.como)}</span>
                       )}
@@ -5368,7 +5368,7 @@ function Pedidos({
                           {nomeDoPedido(porId.get(s.outro)!)}
                         </button>
                       )}
-                      {(sit(pd) === 'aberto' || sit(pd) === 'atrasado') && notaProvavelDe(pd, provaveis) && (
+                      {(sit(pd) === 'aberto' || sit(pd) === 'atrasado') && !s?.notas.length && notaProvavelDe(pd, provaveis) && (
                         <span
                           className="block text-xs text-amber-800"
                           title="A nota cita um número com um dígito diferente do empenho: o pedido deve ter sido faturado"

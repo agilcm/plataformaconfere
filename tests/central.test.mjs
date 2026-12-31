@@ -2,7 +2,7 @@
 // Dados inventados (órgãos, números e produtos de exemplo).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { avisosDaCentral, casarItens, conferirEmpenhos, estadoDaNotaNoControle, estadoDoPregao, fino, montarCentral, notasRepetidas, numeroProcesso, pacote, pedidosCobrados, pedidosParaEntregar, recadosDosPedidos, refChave, situacaoItem } from '../src/lib/privado/central.js';
+import { avisosDaCentral, casarItens, conferirEmpenhos, estadoDaNotaNoControle, estadoDoPregao, fino, montarCentral, notasRepetidas, numeroProcesso, pacote, pedidosCobrados, pedidosParaEntregar, recadosDosPedidos, refChave, situacaoItem, situacaoNaTela } from '../src/lib/privado/central.js';
 import { cancelamentoEm, dataIso, lerPedido, numero } from '../src/lib/privado/pedidos.js';
 import { juntarLotes, juntarPedido } from '../scripts/equipe.mjs';
 import { documentosDoPdf, idDoPedido } from '../scripts/pedidos.mjs';
@@ -366,6 +366,11 @@ test('pedido e nota: número trocado, entrega em partes, empenho com várias ord
   const pedida = (c) => c.processos.get(p.chave).itens.reduce((x, l) => x + l.pedido, 0);
   const faturada = (c) => c.processos.get(p.chave).itens.reduce((x, l) => x + l.faturado, 0);
   assert.ok(pedida(depois) < pedida(antes) && pedida(depois) === faturada(depois) && faturada(depois) === faturada(antes));
+  // na aba Pedidos, o faturado em parte é "A conferir"; marcado "Continua em aberto", volta para "Em aberto" (atrasado, se o prazo passou)
+  const comMarca = (pd) => situacaoNaTela(montarCentral([p], [parte], [pd], HOJE, null, new Map([['ep', { como: 'aberto' }]]), '2026-12-01').pedidos.get('ep'));
+  assert.equal(situacaoNaTela(antes.pedidos.get('ep')), 'conferir');
+  assert.deepEqual([comMarca(emParte), comMarca({ ...emParte, prazo: { texto: '', ate: '2026-09-25' } })], ['aberto', 'atrasado']);
+  assert.deepEqual([depois, abertos].map((c) => [...c.pedidos.values()].map(situacaoNaTela)), [['cancelado'], ['aberto', 'atrasado']]);
 });
 
 test('cobranças do órgão no pedido: a mesma conversa, o número da ordem no texto e o recado do lote', () => {
