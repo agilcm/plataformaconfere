@@ -373,6 +373,39 @@ test('pedido e nota: número trocado, entrega em partes, empenho com várias ord
   assert.deepEqual([depois, abertos].map((c) => [...c.pedidos.values()].map(situacaoNaTela)), [['cancelado'], ['aberto', 'atrasado']]);
 });
 
+test('nota sem empenho que traz tudo o que falta de um pedido faturado em parte completa o pedido, mesmo com outro produto junto', () => {
+  const linhas = [item('ADOÇANTE ASPECTO FÍSICO: LÍQUIDO, FRASCO DE 100 ML', 3, 6.3), item('BISCOITO SALGADO, PACOTE DE 400 G', 40, 5)];
+  const p = proc('pm-vila|33|2026', { itens: linhas.map((i) => ({ descricao: i.descricao, quantidade: 100, unitario: i.unitario, subtotal: 100 * i.unitario })) });
+  const pd = {
+    id: 'of',
+    orgao: 'Prefeitura Municipal de Vila Exemplo',
+    cnpj: '11.111.111/0001-11',
+    cidade: 'Vila Exemplo-MG',
+    documento: { tipo: 'OF', numero: '40010' },
+    data: '2026-08-10',
+    processo: '33/2026',
+    empenho: ['510/2026'],
+    itens: linhas,
+    total: 218.9,
+  };
+  const biscoito = nota(70, [linhas[1]], { emissao: '2026-09-01' });
+  const resto = (numero, quantidade = 3, empenho = []) =>
+    nota(numero, [item('MARGARINA COM SAL 1 KG', 5, 9), item('ADOC.LIQ.BOM DIA 100ML FR', quantidade, 6.3)], {
+      emissao: '2026-08-20',
+      ref: { processo: [], empenho, ordem: [], solicitacao: [], pregao: [], parcial: false },
+    });
+  const como = (...notas) => {
+    const s = montarCentral([p], notas, [pd], HOJE).pedidos.get('of');
+    return [s.situacao, [...s.notas].sort()];
+  };
+  assert.deepEqual(como(biscoito), ['parcial', [70]]);
+  assert.deepEqual(como(biscoito, resto(71)), ['faturado', [70, 71]]);
+  // outra quantidade, outro empenho citado ou duas notas que servem: fica para a equipe dizer
+  assert.deepEqual(como(biscoito, resto(71, 2)), ['parcial', [70]]);
+  assert.deepEqual(como(biscoito, resto(71, 3, ['999/2026'])), ['parcial', [70]]);
+  assert.deepEqual(como(biscoito, resto(71), resto(72)), ['parcial', [70]]);
+});
+
 test('cobranças do órgão no pedido: a mesma conversa, o número da ordem no texto e o recado do lote', () => {
   const pd = {
     id: 'a',

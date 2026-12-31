@@ -96,7 +96,10 @@ export function parecido(a, b) {
 const PARADAS = new Set(
   'DE DA DO DAS DOS E EM COM PARA A O AS OS NO NA NOS NAS UM UMA C X UN UND UNID UNIDADE UNIDADES CX CAIXA PCT PACOTE PC PCS FD FARDO KIT'.split(' '),
 );
-/** Palavras da descrição, separando o que o PDF colou ("TAM MShort" → TAM M SHORT; "AAAcondicionadas" → AA ACONDICIONADAS) */
+/**
+ * Palavras da descrição, separando o que o PDF colou ("TAM MShort" → TAM M SHORT; "AAAcondicionadas" → AA ACONDICIONADAS) e o
+ * que a nota abreviou com ponto ("ADOC.LIQ." → ADOC LIQ)
+ */
 export const palavrasFinas = (s) =>
   memo(FINAS, s, () =>
     semAcento(s)
@@ -104,6 +107,7 @@ export const palavrasFinas = (s) =>
       .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
       .toUpperCase()
       .replace(/(\d),(\d)/g, '$1.$2')
+      .replace(/([A-Z])\.(?=[A-Z])/g, '$1 ')
       .split(/[^A-Z0-9.]+/)
       .map((w) => w.replace(/^\.+|\.+$/g, ''))
       .filter((w) => w && !PARADAS.has(w)),
@@ -532,7 +536,8 @@ function restantePorPreco(pd, notas) {
  *   4. a nota não cita nada e tem o mesmo valor, quando há tantos pedidos quanto notas desse valor;
  *   5. tudo o que a nota traz (a mesma quantidade e o mesmo preço) é de um pedido só, que ainda não faturou essas linhas;
  *   6. pela sequência: notas seguidas do mesmo órgão costumam ser do mesmo e-mail, e a que ficou sem pedido é a do pedido desse
- *      e-mail que falta na sequência (o mesmo valor ou as mesmas linhas).
+ *      e-mail que falta na sequência (o mesmo valor ou as mesmas linhas);
+ *   7. a nota sem empenho nem ordem que traz tudo o que falta de um pedido faturado em parte, mesmo junto de outro produto.
  * @param {any[]} ativos      pedidos que valem
  * @param {any[]} notas       notas que contam
  * @param {any[]} cancelados  pedidos cancelados: a nota emitida para eles também se acha pelo valor e pelos itens
@@ -778,6 +783,29 @@ function ligarPedidosENotas(ativos, notas, cancelados = []) {
       l.aMais = [...(l.aMais || []), x.n.numero];
     }
   }
+  // 7. pelo que falta: a nota não cita nada e tem, com a mesma quantidade e o mesmo preço, cada linha que falta do pedido
+  const trazTudo = (x, linhas) => {
+    const livres = [...(x.n.itens || [])];
+    return linhas.every((j) => {
+      const k = livres.findIndex((i) => mesmaLinha(i, j));
+      return k >= 0 && !!livres.splice(k, 1);
+    });
+  };
+  const completam = [];
+  for (const y of P) {
+    const valor = falta(y);
+    if (!ligacao.has(y.pd.id) || valor <= 0.021) continue;
+    const linhas = restantePorPreco(y.pd, doPedido.get(y.pd.id))
+      .filter((l) => l.resta > 0.001)
+      .map((l) => ({ ...l.it, quantidade: l.resta }));
+    // só quando a conta das linhas fecha com o valor que falta
+    const soma = somar(linhas, (l) => l.quantidade * l.unitario);
+    if (!linhas.length || !perto(soma, valor, Math.max(0.05, valor * 0.02))) continue;
+    const cand = semPedido().filter((x) => !citadosDe(x.n).length && serve(x, y) && diasEntre(y.pd.data, x.n.emissao) <= 150 && trazTudo(x, linhas));
+    if (cand.length === 1) completam.push([cand[0], y]);
+  }
+  // a nota que serve para dois pedidos fica para a equipe dizer
+  for (const [x, y] of completam) if (completam.filter(([o]) => o === x).length === 1) ligar(x, y, { pelosItens: true });
   return { pedidoDaNota, ligacao };
 }
 
