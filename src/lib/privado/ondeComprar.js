@@ -4,6 +4,7 @@
 // Puro, para rodar igual no navegador e nos testes.
 import { textoCerto } from '../planilhaLeitura.js';
 import { norm, tokens } from '../termoReferencia.js';
+import { porcentagem, TAXAS_PADRAO, taxasDaPlanilha, taxasIguais } from './taxas.js';
 
 const limpa = (s) =>
   String(s ?? '')
@@ -250,7 +251,17 @@ export function pesquisasDaPlanilha(abas, origem) {
     const topo = aba.linhas.slice(0, c.linha);
     const ident = identificarAba(origem.arquivo, aba.nome, topo);
     const disputa = disputaDaPlanilha(topo);
-    out.push({ ...origem, aba: aba.nome, data: dataDaPesquisa(ident, origem.modificado), ident, ...(disputa ? { disputa } : {}), itens });
+    // as porcentagens só vão junto quando a pessoa trocou: sem elas, valem as de sempre
+    const taxas = taxasDaPlanilha(aba.linhas);
+    out.push({
+      ...origem,
+      aba: aba.nome,
+      data: dataDaPesquisa(ident, origem.modificado),
+      ident,
+      ...(disputa ? { disputa } : {}),
+      ...(taxas && !taxasIguais(taxas, TAXAS_PADRAO) ? { taxas } : {}),
+      itens,
+    });
   }
   return out;
 }
@@ -467,6 +478,7 @@ export function comOrigem(linha, a, extra = {}) {
     data: desde ? desde.data : a.data,
     ate: desde ? desde.ate : semDataPropria(a),
     modificado: a.modificado,
+    ...(a.taxas ? { taxas: a.taxas } : {}),
     ...extra,
   };
 }
@@ -584,24 +596,24 @@ export function pesquisaDoItem(descricao, indice, unidade = '') {
 
 // ---------------------------------------------------------------- na hora do pedido: a conta e a lista de compras
 
-/** As contas da planilha de custos: 20% de despesas (frete, DIFAL e outras) sobre a compra e 6% de imposto sobre a venda. */
-export const DESPESAS = 0.2;
-export const IMPOSTO = 0.06;
-
 /**
- * A conta de uma compra para um preço já ganho (como na planilha de custos).
+ * A conta de uma compra para um preço já ganho, como na planilha de custos: as despesas (frete, DIFAL e outras) sobre a compra e o
+ * imposto sobre a venda.
  * @param {number | null | undefined} preco  preço unitário ganho
  * @param {number | null | undefined} compra  quanto custa comprar uma unidade
- * @returns {{ custo: number | null, margem: number | null, ate10: number, empata: number } | null}
- *   custo com despesas e imposto; margem (0 a 1); até quanto pagar para lucrar 10% e para empatar
+ * @param {import('./taxas.js').Taxas | null} [taxas]  as porcentagens da planilha daquele pregão; sem elas, as de sempre
+ * @returns {{ custo: number | null, margem: number | null, ate: number, empata: number, taxas: import('./taxas.js').Taxas } | null}
+ *   custo com despesas e imposto; margem (0 a 1); até quanto pagar para ter o lucro da planilha e para empatar
  */
-export function contaDaCompra(preco, compra) {
+export function contaDaCompra(preco, compra, taxas) {
   if (!(preco > 0)) return null;
+  const t = taxas || TAXAS_PADRAO;
+  const [despesas, imposto] = [t.despesas / 100, t.imposto / 100];
   // arredonda para baixo: pagar o teto ainda dá a margem prometida (centavos; item de centavos, 4 casas)
   const casas = preco < 1 ? 1e4 : 100;
-  const teto = (lucro) => Math.floor(((preco * (1 - IMPOSTO - lucro)) / (1 + DESPESAS)) * casas + 1e-6) / casas;
-  const custo = compra > 0 ? compra * (1 + DESPESAS) + preco * IMPOSTO : null;
-  return { custo, margem: custo == null ? null : (preco - custo) / preco, ate10: teto(0.1), empata: teto(0) };
+  const teto = (lucro) => Math.max(0, Math.floor(((preco * (1 - imposto - lucro)) / (1 + despesas)) * casas + 1e-6) / casas);
+  const custo = compra > 0 ? compra * (1 + despesas) + preco * imposto : null;
+  return { custo, margem: custo == null ? null : (preco - custo) / preco, ate: teto(t.lucro / 100), empata: teto(0), taxas: t };
 }
 
 /**
@@ -634,21 +646,28 @@ export function comprasDoPedido(pedido, ligados, processos, compras) {
   });
 }
 
-/** Quanto custa atender o pedido e quanto sobra, só com os itens que têm valor de compra pesquisado. */
+/** As porcentagens que as contas têm em comum; null: os itens vieram de planilhas com porcentagens diferentes */
+const emComum = (todas) => (todas.every((t) => taxasIguais(t, todas[0])) ? todas[0] || TAXAS_PADRAO : null);
+/** As porcentagens de um pedido (ver emComum) */
+export const taxasDoPedido = (linhas) => emComum(linhas.filter((l) => l.preco > 0).map((l) => l.pesquisa?.taxas || TAXAS_PADRAO));
+
+/** Quanto custa atender o pedido e quanto sobra, só com os itens que têm valor de compra pesquisado (`taxas`: ver emComum). */
 export function totalDaCompra(linhas) {
   const t = { itens: linhas.length, comLink: 0, comValor: 0, compra: 0, custo: 0, venda: 0, lucro: 0 };
+  const usadas = [];
   for (const l of linhas) {
     if (l.pesquisa?.link) t.comLink++;
-    const c = contaDaCompra(l.preco, l.pesquisa?.compra);
+    const c = contaDaCompra(l.preco, l.pesquisa?.compra, l.pesquisa?.taxas);
     if (!l.quantidade || c?.custo == null) continue;
     t.comValor++;
     t.compra += l.quantidade * l.pesquisa.compra;
     t.custo += l.quantidade * c.custo;
     t.venda += l.quantidade * l.preco;
+    usadas.push(c.taxas);
   }
   for (const k of ['compra', 'custo', 'venda']) t[k] = Math.round(t[k] * 100) / 100;
   t.lucro = Math.round((t.venda - t.custo) * 100) / 100;
-  return t;
+  return { ...t, taxas: emComum(usadas) };
 }
 
 /** @type {[RegExp, string][]} */
@@ -696,7 +715,7 @@ export function textoDaCompra(titulo, linhas) {
   const partes = [`COMPRAR · ${titulo}`];
   linhas.forEach((l, i) => {
     const q = l.pesquisa;
-    const conta = contaDaCompra(l.preco, q?.compra);
+    const conta = contaDaCompra(l.preco, q?.compra, q?.taxas);
     const qtd = l.quantidade == null ? '' : `${l.quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${l.un || 'un'}`.trim();
     const desc = limpa(l.descricao);
     partes.push(
@@ -704,7 +723,9 @@ export function textoDaCompra(titulo, linhas) {
         `${i + 1}) ${[qtd, desc.length > 140 ? `${desc.slice(0, 137)}...` : desc].filter(Boolean).join(' · ')}`,
         [q?.marca && `Marca: ${q.marca}`, q?.modelo && `Modelo: ${q.modelo}`].filter(Boolean).join(' · '),
         q?.referencia && q.referencia !== q.link ? `${q.link ? 'Anúncio' : 'Onde'}: ${q.referencia}` : '',
-        [q?.compra ? `Pesquisado por ${reais(q.compra)}` : '', conta ? `pagar até ${reais(conta.ate10)} (lucro de 10%)` : ''].filter(Boolean).join(' · '),
+        [q?.compra ? `Pesquisado por ${reais(q.compra)}` : '', conta ? `pagar até ${reais(conta.ate)} (lucro de ${porcentagem(conta.taxas.lucro)})` : '']
+          .filter(Boolean)
+          .join(' · '),
         q?.link || (q ? '' : 'Sem link salvo'),
       ]
         .filter(Boolean)

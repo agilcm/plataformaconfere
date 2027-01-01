@@ -12,6 +12,7 @@ import { slug } from '../lib/privado/plano.js';
 import { detalheDaCompra, itensDaCompra, linkNoPncp, linkNoPortal, procurarNoPncp } from '../lib/privado/pncpDoPregao.js';
 import { orgaoCurto } from '../lib/privado/planilhaCustos.js';
 import { dataBR } from '../lib/privado/relatorios.js';
+import type { TaxasDigitadas } from './Porcentagens.tsx';
 
 export interface Linha extends ItemTermo {
   id: number;
@@ -66,6 +67,8 @@ export interface Trabalho {
   recusadas: string[];
   total: null | { bate: boolean; declarado: number; soma: number; fonte?: 'pncp' };
   nomeLivre: string | null;
+  /** custo, lucro e imposto desta planilha, como a pessoa digitou */
+  taxas: TaxasDigitadas;
   /** a planilha criada; `agenda` é o que já foi para a agenda das licitações */
   criado: { nome: string; link: string; agenda?: string } | null;
 }

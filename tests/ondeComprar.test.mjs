@@ -348,7 +348,7 @@ test('a conta: 20% de despesas, 6% de imposto; pagar 70% do preço dá 10% de lu
   const c = contaDaCompra(100, 70);
   assert.equal(c.custo, 90);
   assert.ok(Math.abs(c.margem - 0.1) < 1e-9);
-  assert.deepEqual([c.ate10, c.empata], [70, 78.33]);
+  assert.deepEqual([c.ate, c.empata], [70, 78.33]);
   assert.equal(contaDaCompra(100, null).custo, null, 'sem compra ainda diz até quanto pagar');
   assert.equal(contaDaCompra(null, 10), null);
 });

@@ -1,10 +1,16 @@
 // Planilha de custos no molde da Ágil (uma aba): colunas A–X da exportação da plataforma + cálculo de custo, com as
-// mesmas fórmulas, a coluna VALOR GANHO (preenchida depois da disputa) e os parâmetros em Z2–AG2 (despesas 20%, margem
-// 10%, Simples 6%, markup 1). Sai como .xlsx; o Drive converte em Planilha Google ao enviar.
+// mesmas fórmulas, a coluna VALOR GANHO (preenchida depois da disputa) e os parâmetros em Z2–AG2 (despesas, lucro e imposto, que a
+// pessoa escolhe antes de criar: taxas.js; e o markup 1). As fórmulas e os títulos das colunas apontam para essas células: trocar o
+// número ali refaz a planilha inteira. Sai como .xlsx; o Drive converte em Planilha Google ao enviar.
 import { ESTILO_LINK, ESTILOS, esc, letra, relsDosLinks, zipar } from '../xlsx.js';
 import { quandoPesquisou } from './ondeComprar.js';
+import { porcentagem, TAXAS_PADRAO } from './taxas.js';
 
-export const CABECALHO = [
+/** Onde fica cada porcentagem na planilha */
+export const CELULA_DA_TAXA = { despesas: 'AA2', lucro: 'AC2', imposto: 'AE2' };
+/** Título com a porcentagem dentro: o texto antes dela, qual é e o texto depois (o "%" já vem nela) */
+const comTaxa = (antes, taxa, depois) => ({ antes, taxa, depois });
+const CABECALHO = [
   'Número do lote',
   'Descrição do Lote',
   'Descrição do item',
@@ -20,10 +26,10 @@ export const CABECALHO = [
   'VALOR GANHO',
   'QUANT.',
   'VALOR DE COMPRA',
-  '20% Despesas adicionais \n(frete, Difal e outras)',
+  comTaxa('', 'despesas', ' Despesas adicionais \n(frete, Difal e outras)'),
   'Custo compra unitário',
-  'Valor de venda para lucrar 10%',
-  '06% imposto sobre valor de venda',
+  comTaxa('Valor de venda para lucrar ', 'lucro', ''),
+  comTaxa('', 'imposto', ' imposto sobre valor de venda'),
   'CUSTO TOTAL UNIDADE',
   'lucro por unidade',
   'Venda Total',
@@ -31,20 +37,20 @@ export const CABECALHO = [
   'Lucro Item',
 ];
 // Z2:AG2, como na planilha original
-const PARAMETROS = ['Despesas adicionais (%)', 20, 'Margem de lucro pretendida (%)', 10, 'Simples Nacional  (%)', 6, 'Markup', 1];
+const parametros = (t) => ['Despesas adicionais (%)', t.despesas, 'Margem de lucro pretendida (%)', t.lucro, 'Simples Nacional  (%)', t.imposto, 'Markup', 1];
 const LARGURAS = [8, 30, 50, 10, 10, 13, 12, 16, 16, 16, 40, 13, 13, 8, 14, 14, 14, 14, 14, 14, 13, 14, 14, 13];
 /** Onde ficam os parâmetros (coluna Z) e as colunas a mais (AI em diante; Y e AH vazias). */
 const COL_PARAMETROS = 25;
 const COL_EXTRAS = 34;
 
-/** Fórmulas da linha r (colunas L–X), iguais às da planilha de custos. */
+/** Fórmulas da linha r (colunas L–X), iguais às da planilha de custos, com as porcentagens das células AA2, AC2 e AE2. */
 export const formulas = (r) => ({
   L: `IF(R${r}>0,R${r}*1.05,R${r})`,
   N: `D${r}`,
   P: `O${r}*($AA$2/100)`,
   Q: `P${r}+O${r}`,
-  R: `Q${r}/0.84`,
-  S: `R${r}*6%`,
+  R: `Q${r}/(1-($AC$2+$AE$2)/100)`,
+  S: `R${r}*($AE$2/100)`,
   T: `Q${r}+S${r}`,
   U: `R${r}-Q${r}-S${r}`,
   V: `N${r}*L${r}`,
@@ -108,7 +114,7 @@ export function nomePlanilha({ orgao, processo, data, pregao, modalidade }) {
 
 /**
  * Monta o .xlsx.
- * @param {{ orgao: string, processo: string, data: string, hora?: string, pregao?: string, modalidade?: string, idPortal?: string, itens: any[], comContratos?: boolean, destacarVazios?: boolean }} o
+ * @param {{ orgao: string, processo: string, data: string, hora?: string, pregao?: string, modalidade?: string, idPortal?: string, itens: any[], comContratos?: boolean, destacarVazios?: boolean, taxas?: import('./taxas.js').Taxas }} o
  *   itens: { numero (do lote, quando a disputa é por lote), itemDoLote?, produto, especificacao, descricao, quantidade, unidade, valorTermo,
  *            base?: { marca, modelo, referencia, link, compra, compraEhLance, arquivo, aba, data },
  *            contrato?: { valorUnitario, municipio, orgao, data, fornecedor, link } }
@@ -125,6 +131,7 @@ export function criarPlanilhaCustos({
   itens,
   comContratos = false,
   destacarVazios = false,
+  taxas = TAXAS_PADRAO,
 }) {
   const d = String(data || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   const dataBR = d ? `${d[3]}/${d[2]}/${d[1]}${hora ? ` às ${hora}` : ''}` : String(data || '');
@@ -145,12 +152,20 @@ export function criarPlanilhaCustos({
   const colItemDoLote = extras.indexOf('Nº do item no lote');
   const colExtra = (i) => letra(COL_EXTRAS + i);
 
+  const params = parametros(taxas);
   const linhas = [];
   const links = [];
   const cel = (ref, conteudo, estilo) => `<c r="${ref}"${estilo != null ? ` s="${estilo}"` : ''}${conteudo}</c>`;
   const texto = (ref, v, estilo) => (v == null || v === '' ? '' : cel(ref, ` t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is>`, estilo));
   const numero = (ref, v, estilo) => (typeof v === 'number' && Number.isFinite(v) ? cel(ref, `><v>${v}</v>`, estilo) : texto(ref, v, estilo));
   const formula = (ref, f, estilo) => cel(ref, `><f>${esc(f)}</f>`, estilo);
+  // título com porcentagem: fórmula, para acompanhar a célula dela, e já com o texto pronto para quem abre sem recalcular
+  const titulo = (ref, h) => {
+    if (typeof h === 'string') return texto(ref, h, 1);
+    const [celula, v] = [CELULA_DA_TAXA[h.taxa], taxas[h.taxa]];
+    const pedacos = [h.antes && `"${h.antes}"`, celula, `"%${h.depois.replace(/\n/g, '"&CHAR(10)&"')}"`].filter(Boolean);
+    return cel(ref, ` t="str"><f>${esc(pedacos.join('&'))}</f><v>${esc(`${h.antes}${porcentagem(v)}${h.depois}`)}</v>`, 1);
+  };
   // link de verdade na célula (não a fórmula HYPERLINK, que no Excel só aceita 255 letras: link de anúncio passa disso)
   const link = (ref, endereco, mostrar) => {
     const url = enderecoSeguro(endereco);
@@ -160,6 +175,7 @@ export function criarPlanilhaCustos({
   // célula vazia pintada de amarelo: é o que a pessoa preenche (marca, link e valor de compra)
   const aPreencher = (ref, estilo) => (destacarVazios ? `<c r="${ref}" s="${estilo}"/>` : '');
 
+  const avisoDasTaxas = texto('Z1', 'Porcentagens desta planilha: troque os números aqui embaixo (sem o sinal de %) e todas as contas se refazem.');
   // linha 1 como na planilha de cotação: ID do portal, processo e pregão, data (é por ela que a central sabe de qual
   // pregão é a pesquisa; src/lib/privado/ondeComprar.js, identificarAba)
   linhas.push(
@@ -171,12 +187,12 @@ export function criarPlanilhaCustos({
                 'Preencha as células amarelas: Marca, referencia (o link do produto) e VALOR DE COMPRA. As contas são automáticas. Depois da disputa, anote o VALOR GANHO.',
               )
             : ''
-        }</row>`
-      : `<row r="1">${texto('A1', `Processo: ${processo}`)}${texto('B1', `Data da disputa: ${dataBR}`)}${texto('C1', `Órgão: ${orgao}`)}</row>`,
+        }${avisoDasTaxas}</row>`
+      : `<row r="1">${texto('A1', `Processo: ${processo}`)}${texto('B1', `Data da disputa: ${dataBR}`)}${texto('C1', `Órgão: ${orgao}`)}${avisoDasTaxas}</row>`,
   );
   linhas.push(
-    `<row r="2">${CABECALHO.map((h, i) => texto(`${letra(i)}2`, h, 1)).join('')}` +
-      PARAMETROS.map((v, i) => numero(`${letra(COL_PARAMETROS + i)}2`, v, typeof v === 'number' ? 5 : 1)).join('') +
+    `<row r="2">${CABECALHO.map((h, i) => titulo(`${letra(i)}2`, h)).join('')}` +
+      params.map((v, i) => numero(`${letra(COL_PARAMETROS + i)}2`, v, typeof v === 'number' ? 5 : 1)).join('') +
       extras.map((h, i) => texto(`${colExtra(i)}2`, h, 1)).join('') +
       '</row>',
   );
@@ -225,7 +241,7 @@ export function criarPlanilhaCustos({
 
   const larguras = [
     ...LARGURAS.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`),
-    `<col min="${COL_PARAMETROS + 1}" max="${COL_PARAMETROS + PARAMETROS.length}" width="14" customWidth="1"/>`,
+    `<col min="${COL_PARAMETROS + 1}" max="${COL_PARAMETROS + params.length}" width="14" customWidth="1"/>`,
     ...extras.map((_, i) => `<col min="${COL_EXTRAS + 1 + i}" max="${COL_EXTRAS + 1 + i}" width="${i === 0 ? 40 : 22}" customWidth="1"/>`),
   ];
   const ns = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';

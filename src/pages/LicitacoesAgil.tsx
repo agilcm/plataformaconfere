@@ -107,6 +107,7 @@ import {
 import type { Pesquisa } from '../lib/privado/cotacao.ts';
 import { comprasDoPedido, contaDaCompra, lojaDoLink, ondeComprar, quandoPesquisou } from '../lib/privado/ondeComprar.js';
 import { chaveDoItem, desconto, lucroPrevisto, porcento } from '../lib/privado/descontos.js';
+import { porcentagem, TAXAS_PADRAO, type Taxas } from '../lib/privado/taxas.js';
 
 type Situacao = 'homologado' | 'em-processo';
 interface Item {
@@ -470,6 +471,8 @@ interface CustoItem {
   ate?: boolean;
   /** custo estimado: a compra pesquisada antes da licitação (o custo soma as despesas e o imposto da planilha de custos) */
   compra?: number;
+  /** as porcentagens da planilha daquele pregão, quando não são as de sempre */
+  taxas?: Taxas;
 }
 interface CustosDados {
   versao: number;
@@ -4703,7 +4706,7 @@ function ValeAPena({ processos, notas, central, pagamentos }: { processos: Proce
 // ---------------------------------------------------------------- Custos, margem e reequilíbrio
 
 /** Como sai o custo de quem não tem custo digitado (as mesmas contas da planilha de cotação) */
-const COMO_ESTIMA = 'a compra pesquisada antes da licitação + 20% de despesas + 6% de imposto';
+const COMO_ESTIMA = `a compra pesquisada antes da licitação + as despesas e o imposto da planilha daquele pregão (no padrão, ${porcentagem(TAXAS_PADRAO.despesas)} e ${porcentagem(TAXAS_PADRAO.imposto)})`;
 /** O custo digitado na planilha "Custos dos itens ganhos"; sem ele, o estimado pela compra pesquisada antes da licitação */
 function custosComPesquisa(processos: Processo[], digitados: MapaCustos, compras: MapaCompras): MapaCustos {
   const out: MapaCustos = new Map(digitados);
@@ -4712,12 +4715,13 @@ function custosComPesquisa(processos: Processo[], digitados: MapaCustos, compras
       const chave = chaveDoItem(p, it);
       const q = compras.get(chave);
       if (out.has(chave) || q?.compra == null) continue;
-      const custo = contaDaCompra(it.unitario, q.compra)?.custo;
+      const custo = contaDaCompra(it.unitario, q.compra, q.taxas)?.custo;
       if (custo != null)
         out.set(chave, {
           chave,
           custo: Math.round(custo * 10000) / 10000,
           compra: q.compra,
+          taxas: q.taxas,
           data: q.data,
           ate: q.ate,
           fornecedor: q.link ? lojaDoLink(q.link) : q.referencia,
@@ -4747,12 +4751,13 @@ function CustoDoItem({ custo, unitario }: { custo?: CustoItem; unitario: number 
   if (!custo || !unitario) return null;
   const m = (unitario - custo.custo) / unitario;
   const estimado = custo.compra != null;
+  const taxas = custo.taxas || TAXAS_PADRAO;
   return (
     <span
       className={`block text-xs ${m < 0 ? 'text-red-700 font-bold' : 'text-slate-500'}`}
       title={
         estimado
-          ? `Estimado: compra de ${moeda(custo.compra)}${custo.fornecedor ? ` (${custo.fornecedor})` : ''}, pesquisada${custo.data ? ` ${quandoPesquisou(custo, true)}` : ''}, + 20% de despesas + 6% de imposto`
+          ? `Estimado: compra de ${moeda(custo.compra)}${custo.fornecedor ? ` (${custo.fornecedor})` : ''}, pesquisada${custo.data ? ` ${quandoPesquisou(custo, true)}` : ''}, + ${porcentagem(taxas.despesas)} de despesas + ${porcentagem(taxas.imposto)} de imposto`
           : custo.fornecedor
             ? `Fornecedor: ${custo.fornecedor}`
             : undefined

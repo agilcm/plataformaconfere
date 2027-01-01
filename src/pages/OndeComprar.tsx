@@ -18,10 +18,12 @@ import {
   ordemDaData,
   pesquisaDoItem,
   quandoPesquisou,
+  taxasDoPedido,
   textoDaCompra,
   totalDaCompra,
 } from '../lib/privado/ondeComprar.js';
 import { dataBR } from '../lib/privado/relatorios.js';
+import { porcentagem } from '../lib/privado/taxas.js';
 import { baixarXlsx } from '../lib/xlsx.js';
 import { useClientesCifrados, type EstadoCofre } from './prospeccaoUi.tsx';
 
@@ -204,7 +206,7 @@ function OutraPesquisa({ q, descricao }: { q: Pesquisa; descricao?: boolean }) {
 /** Onde comprar um item do pedido */
 function OndeComprarItem({ l, pesquisas }: { l: LinhaCompra; pesquisas: PesquisasDaAgil }) {
   const q = l.pesquisa;
-  const conta = contaDaCompra(l.preco, q?.compra);
+  const conta = contaDaCompra(l.preco, q?.compra, q?.taxas);
   const outras = useMemo(() => (pesquisas.pronto ? outrasPesquisas(l, pesquisas.indice) : null), [l, pesquisas.pronto, pesquisas.indice]);
   if (!pesquisas.pronto) return <p className="text-sm text-slate-500 animate-pulse">Procurando o link que você salvou…</p>;
   const procurar = (
@@ -256,7 +258,7 @@ function OndeComprarItem({ l, pesquisas }: { l: LinhaCompra; pesquisas: Pesquisa
       )}
       {conta && (
         <p>
-          Pague até <strong className="text-emerald-800">{real(conta.ate10)}</strong> cada para lucrar 10%
+          Pague até <strong className="text-emerald-800">{real(conta.ate)}</strong> cada para lucrar {porcentagem(conta.taxas.lucro)}
           <span className="text-slate-500"> (acima de {real(conta.empata)} dá prejuízo)</span>
           {q?.compra != null && l.quantidade != null && l.quantidade !== 1 && (
             <>
@@ -293,6 +295,7 @@ function OndeComprarItem({ l, pesquisas }: { l: LinhaCompra; pesquisas: Pesquisa
 
 /** A lista de compras em Excel, com os links */
 function baixarLista(titulo: string, linhas: LinhaCompra[]) {
+  const comuns = taxasDoPedido(linhas);
   baixarXlsx(
     `lista de compras - ${titulo}`
       .normalize('NFD')
@@ -312,7 +315,7 @@ function baixarLista(titulo: string, linhas: LinhaCompra[]) {
           { titulo: 'Fornecedor ou referência', largura: 26 },
           { titulo: 'Valor pesquisado', largura: 16, tipo: 'moeda' },
           { titulo: 'Pesquisado em', largura: 14 },
-          { titulo: 'Pagar até (lucro de 10%)', largura: 16, tipo: 'moeda' },
+          { titulo: comuns ? `Pagar até (lucro de ${porcentagem(comuns.lucro)})` : 'Pagar até (com o lucro da planilha)', largura: 16, tipo: 'moeda' },
           { titulo: 'Acima disso dá prejuízo', largura: 16, tipo: 'moeda' },
           { titulo: 'Total da compra', largura: 16, tipo: 'moeda' },
           { titulo: 'Preço ganho', largura: 14, tipo: 'moeda' },
@@ -320,7 +323,7 @@ function baixarLista(titulo: string, linhas: LinhaCompra[]) {
         ],
         linhas: linhas.map((l) => {
           const q = l.pesquisa;
-          const c = contaDaCompra(l.preco, q?.compra);
+          const c = contaDaCompra(l.preco, q?.compra, q?.taxas);
           return [
             l.descricao,
             l.quantidade,
@@ -331,7 +334,7 @@ function baixarLista(titulo: string, linhas: LinhaCompra[]) {
             q?.referencia || '',
             q?.compra ?? null,
             quandoPesquisou(q),
-            c?.ate10 ?? null,
+            c?.ate ?? null,
             c?.empata ?? null,
             q?.compra != null && l.quantidade != null ? Math.round(q.compra * l.quantidade * 100) / 100 : null,
             l.preco,
@@ -394,8 +397,11 @@ export function ComprasDoPedido({
             {t.comValor > 0 && (
               <>
                 {t.comValor === t.itens ? 'Comprar tudo' : `Comprar ${t.comValor} de ${t.itens} itens`} pelo valor pesquisado: <strong>{real(t.compra)}</strong>
-                . Com 20% de despesas e 6% de imposto, {t.lucro >= 0 ? 'sobra' : 'falta'}{' '}
-                <strong className={t.lucro >= 0 ? 'text-emerald-800' : 'text-red-700'}>{real(Math.abs(t.lucro))}</strong>
+                .{' '}
+                {t.taxas
+                  ? `Com ${porcentagem(t.taxas.despesas)} de despesas e ${porcentagem(t.taxas.imposto)} de imposto`
+                  : 'Com as despesas e o imposto de cada planilha'}
+                , {t.lucro >= 0 ? 'sobra' : 'falta'} <strong className={t.lucro >= 0 ? 'text-emerald-800' : 'text-red-700'}>{real(Math.abs(t.lucro))}</strong>
                 {t.venda > 0 && ` (${(Math.round((t.lucro / t.venda) * 1000) / 10).toLocaleString('pt-BR')}% da venda)`}.
               </>
             )}

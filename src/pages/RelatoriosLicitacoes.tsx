@@ -7,6 +7,7 @@ import { Icon } from '../components/ui.tsx';
 import { baixarXlsx } from '../lib/xlsx.js';
 import { anosDe, filtrar, linhasDeEditais, linhasDeItens, porCategoria, porcento, porOrgao, TIPOS_ORGAO, totais } from '../lib/privado/descontos.js';
 import { dataBR } from '../lib/privado/relatorios.js';
+import { porcentagem, TAXAS_PADRAO } from '../lib/privado/taxas.js';
 
 interface ItemRel {
   lote?: string | number | null;
@@ -55,8 +56,7 @@ const botao =
 const cartao = 'p-4 sm:p-5 rounded-2xl bg-white border border-slate-200';
 const seletor = 'px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-[15px] text-slate-700 focus:outline-none focus:border-[#0478CA] max-w-[18rem]';
 const campoBusca = 'w-full pl-11 pr-4 py-2.5 rounded-xl border border-slate-300 text-base bg-white focus:outline-none focus:border-[#0478CA]';
-const COMO_LUCRO =
-  'Lucro previsto: o que foi ganho menos a compra que você pesquisou antes da licitação (ou o custo digitado), com 20% de despesas e 6% de imposto, só nos itens que têm esse valor.';
+const COMO_LUCRO = `Lucro previsto: o que foi ganho menos a compra que você pesquisou antes da licitação (ou o custo digitado), com as despesas e o imposto da planilha daquele pregão (no padrão, ${porcentagem(TAXAS_PADRAO.despesas)} e ${porcentagem(TAXAS_PADRAO.imposto)}), só nos itens que têm esse valor.`;
 /** Ganho mínimo para um órgão entrar nos destaques (um edital de R$ 70 não diz muito sobre a margem) */
 const MINIMO_DESTAQUE = 1000;
 

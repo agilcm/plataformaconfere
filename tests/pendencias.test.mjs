@@ -60,6 +60,32 @@ test('pendências: o que venceu, o que vence na semana, no mês e o que não tem
   assert.deepEqual(montarPendencias({}, hoje), []);
 });
 
+test('pendências: o lembrete da mesma guia não vira outra linha; guia diferente, outro vencimento ou outro valor, sim', () => {
+  const orgao = 'Contabilidade Exemplo';
+  const guia = { id: 'g1', titulo: 'Pagar a guia do Imposto XY de entrada', ate: '2027-03-15', orgao, detalhe: 'primeiro aviso' };
+  const lembrete = { id: 'g2', titulo: 'Pagar a guia de imposto XY Entrada', ate: '2027-03-15', orgao, detalhe: 'ainda não foi aberta' };
+  const outras = [
+    { id: 'g3', titulo: 'Pagar a guia do Imposto XY', ate: '2027-03-15', orgao },
+    { id: 'g4', titulo: 'Pagar a guia do Imposto XY de entrada', ate: '2027-04-15', orgao },
+    { id: 'g5', titulo: 'Pagar a guia do Imposto XY de entrada', ate: '2027-03-15', orgao: 'Outro remetente' },
+    { id: 'g6', titulo: 'Pagar a guia do Imposto XY de entrada', ate: '2027-03-15', orgao, valor: 80 },
+  ];
+  const ids = (l) => l.map((p) => p.id);
+  assert.deepEqual(ids(pendenciasAbertas([guia, lembrete, ...outras])), ['g2', 'g3', 'g4', 'g5', 'g6'], 'fica o aviso mais novo');
+  // quem marca uma como feita resolve o lembrete também, antes ou depois dele
+  const feita = (id) => new Map([[id, { em: '', por: '' }]]);
+  assert.deepEqual(ids(pendenciasAbertas([guia, lembrete], feita('g1'))), []);
+  assert.deepEqual(ids(pendenciasAbertas([guia, lembrete], feita('g2'))), []);
+  assert.deepEqual(ids(pendenciasAbertas([guia, ...outras], feita('g1'))), ['g3', 'g4', 'g5', 'g6']);
+  // sem data, a que voltou meses depois é outra: aparece, mesmo com a antiga feita
+  const semData = [
+    { id: 's1', titulo: 'Renovar o plano', orgao },
+    { id: 's2', titulo: 'Renovar o plano', orgao },
+  ];
+  assert.deepEqual(ids(pendenciasAbertas(semData)), ['s2']);
+  assert.deepEqual(ids(pendenciasAbertas(semData, feita('s1'))), ['s2']);
+});
+
 test('pendências: entregas do mesmo órgão e prazo numa linha, e a anotada que dá a data de um pedido', () => {
   const abertos = [
     pedido('0000000000000001', '10'),

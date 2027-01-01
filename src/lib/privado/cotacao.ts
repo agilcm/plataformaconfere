@@ -11,6 +11,7 @@ import { cotacoesDe } from './baseCustos.js';
 import { abrirJson, chaveDaSessao, fecharJson } from './cofreDaSessao.ts';
 import { juntarPesquisas, pesquisasDaPlanilha } from './ondeComprar.js';
 import { baixar, exportar, listarFilhos, PASTA, PLANILHA_GOOGLE, procurarArquivos, XLSX, type ArquivoDrive } from './drive.ts';
+import type { Taxas } from './taxas.js';
 
 /** O que foi pesquisado para um item (link, fornecedor, marca, valor de compra) e a planilha de onde veio. */
 export interface Pesquisa {
@@ -40,6 +41,8 @@ export interface Pesquisa {
   modificado?: string;
   /** por que a aba é deste pregão ("ID do portal", "processo"...) */
   como?: string;
+  /** custo, lucro e imposto da planilha, quando não são os de sempre (taxas.js) */
+  taxas?: Taxas;
 }
 
 /** Uma aba de cotação: de qual pregão é (ident), quando foi pesquisada e os itens. */
@@ -52,7 +55,11 @@ export interface AbaPesquisada {
   data: string;
   ident: { ids: string[]; idsSoltos: string[]; processos: string[]; pregoes: string[]; numeros: string[]; datas: string[]; texto: string };
   /** `desde`: a linha repete a compra de uma planilha mais antiga (a planilha criada já vem preenchida): a data é a dela */
-  itens: (Omit<Pesquisa, 'arquivo' | 'arquivoId' | 'arquivoLink' | 'aba' | 'data' | 'modificado' | 'como'> & { desde?: { data: string; ate: boolean } })[];
+  itens: (Omit<Pesquisa, 'arquivo' | 'arquivoId' | 'arquivoLink' | 'aba' | 'data' | 'modificado' | 'como' | 'taxas'> & {
+    desde?: { data: string; ate: boolean };
+  })[];
+  /** custo, lucro e imposto da planilha, quando não são os de sempre (taxas.js) */
+  taxas?: Taxas;
   /** a licitação, quando a planilha foi criada no site (primeira linha) */
   disputa?: { orgao: string; modalidade: string; pregao: string; processo: string; idPortal: string; data: string; hora: string };
 }

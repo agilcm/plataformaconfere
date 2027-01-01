@@ -28,16 +28,33 @@ export const pendenciasFeitas = (editais) =>
       .map(([id, m]) => [id.slice(PREFIXO_PENDENCIA.length), { em: m.atualizadoEm || '', por: m.por || '' }]),
   );
 
+const simples = (s) =>
+  String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+/** O mesmo vencimento, o mesmo remetente, o mesmo valor e as mesmas palavras no título ("guia do ICMS" = "guia de ICMS") */
+const assinatura = (p) => {
+  const titulo = (simples(p.titulo).match(/[a-z0-9]+/g) || []).filter((w) => !/^(a|o|as|os|e|de|do|da|dos|das|em|no|na|para|por)$/.test(w));
+  return [dia(p.ate), simples(p.orgao).trim(), Number(p.valor) || 0, [...new Set(titulo)].sort().join(' ')].join('|');
+};
+
 /**
  * As anotadas que ainda esperam alguém: sem as feitas (no site ou num lote mais novo) e sem as que só falam de pedidos que já
- * saíram da lista de entregas.
+ * saíram da lista de entregas. A mesma pendência anotada duas vezes (o lembrete da guia chega noutro e-mail) é uma linha só, a do
+ * aviso mais novo, e, com data, quem marca uma como feita resolve as duas.
  * @param {{ id: string, titulo?: string, feita?: string, pedidos?: string[] }[]} anotadas
  * @param {Map<string, any>} [feitas]   pendenciasFeitas
  * @param {Set<string> | null} [abertos]  ids dos pedidos para entregar; null: ainda não se sabe
  */
 export function pendenciasAbertas(anotadas, feitas = new Map(), abertos = null) {
-  return (anotadas || [])
-    .filter((p) => p?.id && p.titulo && !p.feita && !feitas.has(p.id))
+  const todas = (anotadas || []).filter((p) => p?.id && p.titulo && !p.feita);
+  const prontas = new Set(todas.filter((p) => dia(p.ate) && feitas.has(p.id)).map(assinatura));
+  const porFazer = todas.filter((p) => !feitas.has(p.id) && !prontas.has(assinatura(p)));
+  // os lotes vêm do mais antigo para o mais novo: de cada uma fica o último aviso
+  const ultimo = new Map(porFazer.map((p) => [assinatura(p), p.id]));
+  return porFazer
+    .filter((p) => ultimo.get(assinatura(p)) === p.id)
     .map((p) => (p.pedidos?.length && abertos ? { ...p, pedidos: p.pedidos.filter((id) => abertos.has(id)) } : p))
     .filter((p) => !p.pedidos || p.pedidos.length > 0);
 }

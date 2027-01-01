@@ -6,6 +6,7 @@
 import { conferirTotal, semDisputa } from './dadosPregao.js';
 import { cidadeDe } from './ondeComprar.js';
 import { dadosDaCompra, idDaCompra } from './pncpDoPregao.js';
+import { taxasDigitadas } from './taxas.js';
 import { juntarListas, mesmoItem, separarLotes } from './termoItens.js';
 
 export const DADOS_VAZIOS = { orgao: '', cnpj: '', modalidade: '', pregao: '', processo: '', data: '', hora: '', portal: '', idPortal: '', gov: '' };
@@ -22,6 +23,7 @@ export const TRABALHO_NOVO = {
   recusadas: [], // licitações do PNCP que a pessoa disse que não são esta: "cnpj/ano/seq"
   total: null, // a soma dos itens bate com o total do documento (ou com o do PNCP)?
   nomeLivre: null,
+  taxas: taxasDigitadas(), // custo, lucro e imposto como a pessoa digitou: cada planilha nova começa do padrão
   criado: null,
 };
 

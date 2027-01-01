@@ -30,13 +30,15 @@ import {
 } from '../lib/privado/montagem.js';
 import { buscaDoProduto, contaDaCompra, indexarPesquisas, lojaDoLink, pesquisaDoItem, quandoPesquisou } from '../lib/privado/ondeComprar.js';
 import { editalDaPlanilha } from '../lib/privado/participacoes.js';
-import { criarPlanilhaCustos, nomePlanilha } from '../lib/privado/planilhaCustos.js';
+import { CELULA_DA_TAXA, criarPlanilhaCustos, nomePlanilha } from '../lib/privado/planilhaCustos.js';
 import { dataBR } from '../lib/privado/relatorios.js';
 import { avisosDosItens, numBr } from '../lib/privado/termoItens.js';
 import { semDisputa } from '../lib/privado/dadosPregao.js';
 import { usePesquisas } from './OndeComprar.tsx';
 import { useEquipeDoLogin } from './prospeccaoUi.tsx';
+import { conferirTaxas, porcentagem, TAXAS_PADRAO, type Taxas } from '../lib/privado/taxas.js';
 import { Arquivos, DadosDoPregao, card, moeda, primario, secundario, usePncp, type Linha, type Trabalho } from './PlanilhaCustosDados.tsx';
+import Porcentagens, { irParaTaxa, PorcentagensEmLinha } from './Porcentagens.tsx';
 
 type Filtro = 'todos' | 'falta' | 'pesquisado' | 'parecido' | 'lucro' | 'semqtd';
 
@@ -52,8 +54,10 @@ const situacao = (it: Linha): 'pesquisado' | 'parecido' | 'falta' => (it.base ? 
 /** Pesquisa de mais de seis meses: o link ajuda, mas o preço deve ter mudado */
 const antiga = (q: Pesquisa) => !!q.data && Date.now() - Date.parse(q.data) > 183 * 864e5;
 const conferir = (q: Pesquisa) => (antiga(q) ? 'pesquisa antiga: confira o preço' : q.ate ? 'a planilha não diz a data: confira o preço' : '');
-/** Vendendo pelo valor de referência, quanto sobra com a compra pesquisada (20% de despesas e 6% de imposto) */
-const margemNaReferencia = (it: Linha) => contaDaCompra(it.valorUnit, it.base?.compra)?.margem ?? null;
+/** Vendendo pelo valor de referência, quanto sobra com a compra pesquisada, depois das despesas e do imposto desta planilha */
+const margemNaReferencia = (it: Linha, taxas: Taxas) => contaDaCompra(it.valorUnit, it.base?.compra, taxas)?.margem ?? null;
+/** Sobra pelo menos o lucro que a pessoa quer (a folga é do arredondamento da conta) */
+const daOLucro = (margem: number | null, taxas: Taxas) => margem != null && margem >= taxas.lucro / 100 - 1e-9;
 
 /** A pesquisa mais recente de cada item: a mesma descrição entra na planilha, a parecida fica para a pessoa decidir. */
 const comPesquisas = (lista: Linha[], indice: any[]): Linha[] =>
@@ -124,6 +128,9 @@ export default function PlanilhaCustosArea() {
   const [filtro, setFiltro] = useState<Filtro>('todos');
   /** baixou em Excel este pregão: mostra para onde a licitação foi */
   const [excel, setExcel] = useState(false);
+  const conferidas = useMemo(() => conferirTaxas(trab.taxas), [trab.taxas]);
+  // enquanto falta acertar uma porcentagem, as contas da lista ficam no padrão (e a planilha não é criada)
+  const taxas: Taxas = conferidas.taxas || TAXAS_PADRAO;
 
   const nomeSugerido = nomePlanilha(dados);
   const nome = (nomeLivre ?? nomeSugerido).trim();
@@ -138,21 +145,25 @@ export default function PlanilhaCustosArea() {
       pesquisado: itens.filter((i) => situacao(i) === 'pesquisado').length,
       parecido: itens.filter((i) => situacao(i) === 'parecido').length,
       falta: itens.filter((i) => situacao(i) === 'falta').length,
-      lucro: itens.filter((i) => (margemNaReferencia(i) ?? -1) >= 0.1).length,
+      lucro: itens.filter((i) => daOLucro(margemNaReferencia(i, taxas), taxas)).length,
       semqtd: itens.filter((i) => i.quantidade == null).length,
       link: itens.filter((i) => i.base?.link).length,
       valor: itens.filter((i) => i.base?.compra != null).length,
     }),
-    [itens],
+    [itens, taxas],
   );
   const visiveis = useMemo(
     () =>
       itens.filter(
         (i) =>
           filtro === 'todos' ||
-          (filtro === 'semqtd' ? i.quantidade == null : filtro === 'lucro' ? (margemNaReferencia(i) ?? -1) >= 0.1 : temPesquisas && situacao(i) === filtro),
+          (filtro === 'semqtd'
+            ? i.quantidade == null
+            : filtro === 'lucro'
+              ? daOLucro(margemNaReferencia(i, taxas), taxas)
+              : temPesquisas && situacao(i) === filtro),
       ),
-    [itens, filtro, temPesquisas],
+    [itens, filtro, temPesquisas, taxas],
   );
   const etapa = criado ? 3 : itens.length ? 2 : 1;
 
@@ -333,6 +344,11 @@ export default function PlanilhaCustosArea() {
       return false;
     }
     setAviso('');
+    // o que falta acertar está escrito em vermelho embaixo dos campos
+    if (conferidas.erro) {
+      irParaTaxa(conferidas.campo);
+      return false;
+    }
     return true;
   };
 
@@ -349,7 +365,7 @@ export default function PlanilhaCustosArea() {
         setOcupado('');
       }
     }
-    const bytes = criarPlanilhaCustos({ ...dados, itens: linhasDaPlanilha(lista), destacarVazios: true }) as Uint8Array;
+    const bytes = criarPlanilhaCustos({ ...dados, itens: linhasDaPlanilha(lista), destacarVazios: true, taxas }) as Uint8Array;
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const a = document.createElement('a');
     a.href = url;
@@ -382,7 +398,7 @@ export default function PlanilhaCustosArea() {
       setOcupado(`Abrindo a pasta "${PASTA_COTACOES_NOME}"`);
       const pasta = await pastaFilha(PASTA_COTACOES_NOME, PASTA_PLANILHAS_ID);
       setOcupado('Criando a planilha no Google Drive');
-      const bytes = criarPlanilhaCustos({ ...dados, itens: linhasDaPlanilha(lista), destacarVazios: true }) as Uint8Array;
+      const bytes = criarPlanilhaCustos({ ...dados, itens: linhasDaPlanilha(lista), destacarVazios: true, taxas }) as Uint8Array;
       const f = await enviarComoPlanilhaGoogle({
         nome,
         pai: pasta.id,
@@ -428,13 +444,13 @@ export default function PlanilhaCustosArea() {
     ['todos', 'Todos', contagem.todos, true],
     ['falta', 'Falta pesquisar', contagem.falta, temPesquisas],
     ['pesquisado', 'Já pesquisados', contagem.pesquisado, temPesquisas],
-    ['lucro', 'Dão 10% ou mais na referência', contagem.lucro, contagem.lucro > 0],
+    ['lucro', `Dão ${porcentagem(taxas.lucro)} ou mais na referência`, contagem.lucro, contagem.lucro > 0],
     ['parecido', 'Parecidos', contagem.parecido, temPesquisas && contagem.parecido > 0],
     ['semqtd', 'Sem quantidade', contagem.semqtd, contagem.semqtd > 0],
   ];
 
   return (
-    <div className={`py-8 sm:py-12 ${itens.length ? 'pb-28' : ''}`}>
+    <div className={`py-8 sm:py-12 ${itens.length ? 'pb-40 sm:pb-28' : ''}`}>
       <Container className="!max-w-[90rem]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -618,7 +634,7 @@ export default function PlanilhaCustosArea() {
                             onBlur={() => procurarDeNovo(it.id)}
                             placeholder="Descrição do item"
                           />
-                          <JaPesquisado it={it} usar={(q) => usar(it.id, q)} naoUsar={() => naoUsar(it.id)} mostrar={temPesquisas} />
+                          <JaPesquisado it={it} taxas={taxas} usar={(q) => usar(it.id, q)} naoUsar={() => naoUsar(it.id)} mostrar={temPesquisas} />
                         </td>
                         <td className="py-1 pr-2">
                           <input aria-label="Unidade" className={celula} value={it.unidade} onChange={(e) => mudar(it.id, 'unidade', e.target.value)} />
@@ -693,9 +709,10 @@ export default function PlanilhaCustosArea() {
             <>
               <p className="mt-1 text-[15px] text-slate-600 max-w-4xl">
                 Ela vai para o Google Drive, em <strong>PLANILHAS PARA LICITAÇÕES › {PASTA_COTACOES_NOME}</strong>, no mesmo modelo das suas cotações. Na
-                planilha, <span className="px-1.5 rounded bg-[#FFF2CC] text-slate-800">o amarelo</span> é o que falta pesquisar: Marca, referencia (o link do
-                produto) e VALOR DE COMPRA. As contas de despesas, imposto, lance e lucro já vêm prontas.
+                planilha, <span className="px-1.5 rounded bg-[#FFF2CC] text-slate-800 whitespace-nowrap">o amarelo</span> é o que falta pesquisar: Marca,
+                referencia (o link do produto) e VALOR DE COMPRA. As contas de custo, lucro, imposto e lance já vêm prontas, com as porcentagens abaixo.
               </p>
+              <Porcentagens valor={trab.taxas} mudar={(v) => setTrab((t) => ({ ...t, taxas: v }))} />
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" onClick={criarGoogle} disabled={!!ocupado || !itens.length} className={primario}>
                   <Icon name="sheet" className="w-5 h-5" />
@@ -741,6 +758,11 @@ export default function PlanilhaCustosArea() {
                   : Marca, referencia (cole o link do produto) e VALOR DE COMPRA.
                 </li>
                 <li>
+                  As contas saíram com custo de {porcentagem(taxas.despesas)}, lucro de {porcentagem(taxas.lucro)} e imposto de {porcentagem(taxas.imposto)}.
+                  Para mudar, troque os números das células {CELULA_DA_TAXA.despesas}, {CELULA_DA_TAXA.lucro} e {CELULA_DA_TAXA.imposto} da própria planilha, à
+                  direita: tudo se refaz sozinho.
+                </li>
+                <li>
                   Ganhou e o pedido chegou, mesmo meses depois? O link que você salvou aparece ao lado de cada item, em{' '}
                   <a href={`${ROUTES.privado}#licitacoes-agil`} className="font-bold underline">
                     Licitações Ágil › Pedidos
@@ -784,24 +806,27 @@ export default function PlanilhaCustosArea() {
       {itens.length > 0 && (
         <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,32,83,0.08)]">
           <Container className="!max-w-[90rem] py-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-slate-700 min-w-0" aria-live="polite">
-              {ocupado ? (
-                <span className="animate-pulse">{ocupado}…</span>
-              ) : criado ? (
-                <>
-                  <strong className="text-emerald-800">Planilha criada</strong> · {criado.nome}
-                </>
-              ) : (
-                <>
-                  <strong className="text-[#0F2053]">{nome || 'Falta o número do pregão'}</strong>
-                  <span className="hidden sm:inline">
-                    {' '}
-                    · {itens.length.toLocaleString('pt-BR')} {itens.length === 1 ? 'item' : 'itens'}
-                    {contagem.pesquisado ? ` · ${contagem.pesquisado.toLocaleString('pt-BR')} já pesquisados` : ''}
-                  </span>
-                </>
-              )}
-            </p>
+            <div className="text-sm min-w-0">
+              <p className="text-slate-700" aria-live="polite">
+                {ocupado ? (
+                  <span className="animate-pulse">{ocupado}…</span>
+                ) : criado ? (
+                  <>
+                    <strong className="text-emerald-800">Planilha criada</strong> · {criado.nome}
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-[#0F2053]">{nome || 'Falta o número do pregão'}</strong>
+                    <span className="hidden sm:inline">
+                      {' '}
+                      · {itens.length.toLocaleString('pt-BR')} {itens.length === 1 ? 'item' : 'itens'}
+                      {contagem.pesquisado ? ` · ${contagem.pesquisado.toLocaleString('pt-BR')} já pesquisados` : ''}
+                    </span>
+                  </>
+                )}
+              </p>
+              {!criado && !ocupado && <PorcentagensEmLinha taxas={conferidas.taxas} />}
+            </div>
             <div className="flex gap-2 shrink-0">
               {criado ? (
                 <>
@@ -883,10 +908,10 @@ function Situacao({ s }: { s: 'pesquisado' | 'parecido' | 'falta' }) {
 }
 
 /** Embaixo da descrição: a pesquisa que vai na planilha, as parecidas para escolher ou, sem nada, a busca na internet. */
-function JaPesquisado({ it, usar, naoUsar, mostrar }: { it: Linha; usar: (q: Pesquisa) => void; naoUsar: () => void; mostrar: boolean }) {
+function JaPesquisado({ it, taxas, usar, naoUsar, mostrar }: { it: Linha; taxas: Taxas; usar: (q: Pesquisa) => void; naoUsar: () => void; mostrar: boolean }) {
   const [todas, setTodas] = useState(false);
   const q = it.base;
-  const margem = margemNaReferencia(it);
+  const margem = margemNaReferencia(it, taxas);
   const origem = (x: Pesquisa) => `${x.arquivo.replace(/\.xlsx?$/i, '')}${x.data ? `, ${quandoPesquisou(x)}` : ''}`;
   const lista = todas ? it.parecidas : it.parecidas.slice(0, 1);
   if (!q && !it.parecidas.length)
@@ -922,7 +947,7 @@ function JaPesquisado({ it, usar, naoUsar, mostrar }: { it: Linha; usar: (q: Pes
         </p>
       )}
       {q && margem != null && (
-        <p className={margem >= 0.1 ? 'font-bold text-emerald-800' : margem >= 0 ? 'text-amber-900' : 'text-red-700'}>
+        <p className={daOLucro(margem, taxas) ? 'font-bold text-emerald-800' : margem >= 0 ? 'text-amber-900' : 'text-red-700'}>
           {margem >= 0
             ? `Vendendo pela referência (${moeda(it.valorUnit)}), sobram ${(Math.round(margem * 1000) / 10).toLocaleString('pt-BR')}%`
             : `Pela referência (${moeda(it.valorUnit)}) dá prejuízo com essa compra`}
@@ -999,6 +1024,15 @@ function Duvidas() {
       </>,
     ],
     [
+      'Posso mudar as porcentagens de custo, lucro e imposto?',
+      <>
+        Pode, no passo 4, antes de criar. Elas já vêm com o seu padrão (custo {porcentagem(TAXAS_PADRAO.despesas)}, lucro {porcentagem(TAXAS_PADRAO.lucro)} e
+        imposto {porcentagem(TAXAS_PADRAO.imposto)}) e a mudança vale só para aquela planilha: a próxima começa do padrão de novo. Com a planilha já criada,
+        troque os números das células {CELULA_DA_TAXA.despesas} (custo), {CELULA_DA_TAXA.lucro} (lucro) e {CELULA_DA_TAXA.imposto} (imposto), à direita da
+        tabela, sem o sinal de %: os preços, o lance e o lucro se refazem sozinhos.
+      </>,
+    ],
+    [
       'Onde fica a licitação depois que eu crio a planilha?',
       <>
         Ela entra sozinha em{' '}
@@ -1034,8 +1068,8 @@ function Duvidas() {
       'E quando eu ganhar e a prefeitura pedir, meses depois?',
       <>
         Abra o pedido em Licitações Ágil › Pedidos: ao lado de cada item está o link que você salvou na planilha daquele pregão, a marca, quanto custava, até
-        quanto dá para pagar com 10% de lucro e a lista de compras para copiar. Por isso vale colar o link na coluna “referencia” na hora da pesquisa. Se o
-        anúncio tiver saído do ar, “Procurar outro” abre a busca do mesmo produto.
+        quanto dá para pagar para ter o lucro daquela planilha e a lista de compras para copiar. Por isso vale colar o link na coluna “referencia” na hora da
+        pesquisa. Se o anúncio tiver saído do ar, “Procurar outro” abre a busca do mesmo produto.
       </>,
     ],
   ];

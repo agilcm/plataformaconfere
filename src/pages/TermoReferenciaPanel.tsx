@@ -9,6 +9,8 @@ import { abasExcelTermo, blocosPdfTermo, detectarColunas, itensDoTermo, pesquisa
 import { baixarXlsx } from '../lib/xlsx.js';
 import CotacaoFluxo, { dadosOk, hojeIso, type DadosPlanilha } from './CotacaoFluxo.tsx';
 import { nomePlanilha } from '../lib/privado/planilhaCustos.js';
+import { taxasDigitadas } from '../lib/privado/taxas.js';
+import Porcentagens, { type TaxasDigitadas } from './Porcentagens.tsx';
 
 type Campo = 'numero' | 'produto' | 'especificacao' | 'unidade' | 'quantidade' | 'valor';
 interface Mapa {
@@ -107,6 +109,8 @@ export default function TermoReferenciaPanel() {
   const [comando, setComando] = useState<{ tipo: 'tudo' | 'editais' | 'planilhas' | 'planilha'; n: number } | null>(null);
   const [lendoPlanilhas, setLendoPlanilhas] = useState(false);
   const [dados, setDados] = useState<DadosPlanilha>({ orgao: '', processo: '', data: hojeIso() });
+  /** custo, lucro e imposto da planilha de custos; cada termo novo começa do padrão */
+  const [taxas, setTaxas] = useState<TaxasDigitadas>(taxasDigitadas);
   const pesquisarPor = (tipo: 'tudo' | 'editais' | 'planilhas' | 'planilha') => {
     if (tipo === 'planilhas') setResultado(null);
     setComando((c) => ({ tipo, n: (c?.n || 0) + 1 }));
@@ -127,6 +131,7 @@ export default function TermoReferenciaPanel() {
       setLinhas(l);
       setMapa(detectarColunas(l) as Mapa);
       setArquivo(f.name);
+      setTaxas(taxasDigitadas());
     } catch (e) {
       setArquivo('');
       setLinhas([]);
@@ -295,7 +300,8 @@ export default function TermoReferenciaPanel() {
             <p className="mt-5 pt-5 border-t border-slate-100 text-sm font-semibold text-slate-600">
               Planilha de custos no Google (nome "Órgão - Processo - Data")
             </p>
-            <div className="mt-2 grid grid-cols-1 sm:grid-cols-[1fr_1fr_11rem_auto] gap-3 items-end">
+            <Porcentagens valor={taxas} mudar={setTaxas} />
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-[1fr_1fr_11rem_auto] gap-3 items-end">
               <label className="block">
                 <span className="block text-sm text-slate-600 mb-1">Qual órgão?</span>
                 <input
@@ -373,6 +379,7 @@ export default function TermoReferenciaPanel() {
           comando={comando}
           dados={dados}
           setDados={setDados}
+          taxas={taxas}
           onOcupado={setLendoPlanilhas}
         >
           {progresso && (

@@ -19,8 +19,12 @@ import { pesquisasDaPlanilha, semCopias } from '../src/lib/privado/ondeComprar.j
 
 const LIDAS = `${PASTA_SELOS}/pesquisas-lidas.json`;
 
-/** Impressão digital do conteúdo da aba (12 letras): diz se mudou, sem dizer o que tem nela. */
-export const impressao = (aba) => createHash('sha256').update(JSON.stringify(aba.itens)).digest('hex').slice(0, 12);
+/** Impressão digital do conteúdo da aba (12 letras): diz se mudou (os itens ou as porcentagens), sem dizer o que tem nela. */
+export const impressao = (aba) =>
+  createHash('sha256')
+    .update(JSON.stringify(aba.taxas ? [aba.itens, aba.taxas] : aba.itens))
+    .digest('hex')
+    .slice(0, 12);
 
 /**
  * As abas que entram no selo: sem as que já foram seladas com o mesmo conteúdo e sem as cópias, cada uma com um id

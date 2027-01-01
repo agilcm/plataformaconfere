@@ -16,6 +16,8 @@ import { atualizar, atualizarPlanilhaGoogle, enviarComoPlanilhaGoogle, lixeira, 
 import { lerClientId } from '../lib/privado/googleLogin.ts';
 import { linkNaConta } from '../lib/privado/googleToken.js';
 import { criarPlanilhaCustos, nomePlanilha } from '../lib/privado/planilhaCustos.js';
+import { conferirTaxas, TAXAS_PADRAO } from '../lib/privado/taxas.js';
+import { irParaTaxa, PorcentagensEmLinha, type TaxasDigitadas } from './Porcentagens.tsx';
 
 export interface ItemCotacao {
   numero: string;
@@ -64,6 +66,7 @@ export default function CotacaoFluxo({
   onOcupado,
   dados,
   setDados,
+  taxas,
   children,
 }: {
   itens: ItemCotacao[];
@@ -77,6 +80,8 @@ export default function CotacaoFluxo({
   /** órgão, processo e data da planilha (os campos ficam no painel do termo e aqui embaixo) */
   dados: DadosPlanilha;
   setDados: (d: DadosPlanilha) => void;
+  /** custo, lucro e imposto da planilha, como a pessoa digitou no painel do termo */
+  taxas: TaxasDigitadas;
   /** progresso e resultado da busca em contratos (painel do termo) */
   children?: ReactNode;
 }) {
@@ -95,6 +100,8 @@ export default function CotacaoFluxo({
   // planilha já criada no Drive: as próximas gerações atualizam o mesmo arquivo (mesmo link)
   const [criado, setCriado] = useState<{ id: string; nome: string; link: string; quando: string } | null>(null);
   const [aviso, setAviso] = useState('');
+  const conferidas = conferirTaxas(taxas);
+  const bytesDaPlanilha = () => criarPlanilhaCustos({ ...form, itens: linhasPlanilha(), comContratos, taxas: conferidas.taxas || TAXAS_PADRAO }) as Uint8Array;
   // geração automática quando a pesquisa terminar ('editais'/'tudo' esperam a busca do PNCP começar e acabar)
   const auto = useRef<{ tipo: string; viuBusca: boolean } | null>(null);
   const progresso = (etapa: string, feito?: number, total?: number) => setProg({ etapa, feito, total });
@@ -163,17 +170,24 @@ export default function CotacaoFluxo({
   const comContratos = etapaContratos === 'sim' && !!contratos;
   const linhasPlanilha = () => itens.map((it, i) => ({ ...it, base: escolhas[i] || null, contrato: comContratos ? contratos?.[i] || null : null }));
 
+  /** Porcentagem pela metade não vira planilha: leva até o campo, com o que falta acertar escrito embaixo */
+  const taxasComErro = () => {
+    if (conferidas.erro) irParaTaxa(conferidas.campo);
+    return !!conferidas.erro;
+  };
+
   const gerar = async () => {
     setErro('');
     if (!dadosOk(form)) {
       setAviso('Preencha órgão, processo e data da planilha (no quadro 1, lá em cima) para eu criar a planilha Google.');
       return;
     }
+    if (taxasComErro()) return;
     setAviso('');
     const nome = nomePlanilha(form);
     try {
       const conta = await google.entrar();
-      const bytes = criarPlanilhaCustos({ ...form, itens: linhasPlanilha(), comContratos }) as Uint8Array;
+      const bytes = bytesDaPlanilha();
       const quando = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       if (criado) {
         progresso('Atualizando a planilha no Google Drive');
@@ -219,7 +233,8 @@ export default function CotacaoFluxo({
   }, [prog, etapaBase, buscandoContratos, contratos]);
 
   const baixarXlsx = () => {
-    const bytes = criarPlanilhaCustos({ ...form, itens: linhasPlanilha(), comContratos }) as Uint8Array;
+    if (taxasComErro()) return;
+    const bytes = bytesDaPlanilha();
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const a = document.createElement('a');
     a.href = url;
@@ -431,6 +446,9 @@ export default function CotacaoFluxo({
             ) : (
               'Preencha órgão, processo e data no quadro 1, lá em cima.'
             )}
+          </p>
+          <p className="mt-1 text-sm">
+            <PorcentagensEmLinha taxas={conferidas.taxas} />
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
             <button type="button" disabled={!formOk || ocupado} onClick={gerar} className={`${botao} bg-[#0E7A40] hover:bg-[#0B6535] text-white`}>
