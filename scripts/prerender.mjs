@@ -1,13 +1,13 @@
 // Pré-renderiza as páginas no build: o HTML completo vai para dist/,
 // assim buscadores e redes sociais leem o conteúdo sem executar JavaScript.
-// Também grava as páginas de serviço (/<slug>/index.html), as páginas Onde já atuamos, Diagnóstico de licitações e Política de
-// privacidade, o sitemap.xml e o llms.txt.
+// Também grava as páginas de serviço (/<slug>/index.html), as páginas Onde já atuamos, Diagnóstico de licitações, Política de
+// privacidade e Termos de uso, o sitemap.xml e o llms.txt.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const dist = path.resolve('dist');
-const { render, faqJsonLd, paginasServico, headServico, headOnde, headDiagnostico, headPrivacidade, sitemapXml, llmsTxt } = await import(
+const { render, faqJsonLd, paginasServico, headServico, headOnde, headDiagnostico, headPrivacidade, headTermos, sitemapXml, llmsTxt } = await import(
   pathToFileURL(path.resolve('dist-ssr/entry-server.js')).href
 );
 
@@ -36,12 +36,13 @@ for (const { slug } of paginasServico()) {
 fs.rmSync(path.join(dist, 'servico'), { recursive: true, force: true });
 
 // Páginas únicas, cada uma com o seu modelo: "Onde já atuamos" (src/data/ondeAtuamos.json, gerado por
-// scripts/onde-atuamos.mjs), "Diagnóstico de licitações" (os dados são carregados no navegador, de prospeccao/cnpj/) e
-// "Política de privacidade"
+// scripts/onde-atuamos.mjs), "Diagnóstico de licitações" (os dados são carregados no navegador, de prospeccao/cnpj/),
+// "Política de privacidade" e "Termos de uso"
 for (const [page, pasta, marca, head] of [
   ['onde', 'onde-atuamos', 'head-onde', headOnde],
   ['diagnostico', 'diagnostico-licitacoes', 'head-diagnostico', headDiagnostico],
   ['privacidade', 'privacidade', 'head-privacidade', headPrivacidade],
+  ['termos', 'termos', 'head-termos', headTermos],
 ]) {
   const alvo = path.join(dist, pasta, 'index.html');
   const MARCA = new RegExp(`<!--${marca}-->[\\s\\S]*?<!--/${marca}-->`);

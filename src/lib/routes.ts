@@ -9,6 +9,7 @@ type Routes = {
   diagnostico: string;
   consultaCnpj: string;
   privacidade: string;
+  termos: string;
 };
 
 const override: Partial<Routes> = (typeof window !== 'undefined' && (window as unknown as { __AGIL_ROUTES__?: Partial<Routes> }).__AGIL_ROUTES__) || {};
@@ -28,4 +29,5 @@ export const ROUTES: Routes = {
   diagnostico: override.diagnostico ?? `${import.meta.env.BASE_URL}diagnostico-licitacoes/`,
   consultaCnpj: override.consultaCnpj ?? `${import.meta.env.BASE_URL}consulta-cnpj/`,
   privacidade: override.privacidade ?? `${import.meta.env.BASE_URL}privacidade/`,
+  termos: override.termos ?? `${import.meta.env.BASE_URL}termos/`,
 };

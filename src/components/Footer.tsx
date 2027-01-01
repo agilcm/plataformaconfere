@@ -101,6 +101,11 @@ export default function Footer({ page = 'home' }: { page?: Pagina }) {
             </a>
           </p>
           <p>
+            <a href={ROUTES.termos} className="hover:text-white underline-offset-4 hover:underline">
+              Termos de uso
+            </a>
+          </p>
+          <p>
             <a href={ROUTES.privado} className="hover:text-white underline-offset-4 hover:underline">
               Privado · área da equipe
             </a>

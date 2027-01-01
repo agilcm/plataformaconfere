@@ -1,31 +1,21 @@
 // "Política de privacidade" (/privacidade/): o que o site faz com os dados de quem visita, em linguagem simples (LGPD,
 // Lei 13.709/2018). Tem de bater com o que o código faz: formulários (lib/sendEmail.ts), origem da visita (lib/origem.ts),
-// contador de visitas (vite.config.ts) e editais salvos (lib/meusEditais.ts). Mudou algum deles, revise aqui e a data.
-import type { ReactNode } from 'react';
-import Header from '../components/Header.tsx';
-import Footer from '../components/Footer.tsx';
-import WhatsAppFloatingButton from '../components/WhatsAppFloatingButton.tsx';
-import { Container } from '../components/ui.tsx';
+// contador de visitas (vite.config.ts), editais salvos (lib/meusEditais.ts) e login do Google (lib/privado/googleLogin.ts; esta
+// página é a que aparece na tela de permissão dele). Mudou algum deles, revise aqui e a data.
+import PaginaDeTexto, { EMAIL_NO_TEXTO, LINK_NO_TEXTO, type SecaoDeTexto } from '../components/PaginaDeTexto.tsx';
 import { COMPANY_PROFILE } from '../data/servicesData.ts';
-import { ROUTES } from '../lib/routes.ts';
 import { EMAIL_LIGADO } from '../lib/sendEmail.ts';
 
 /** Data da última revisão do texto (AAAA-MM-DD) */
-export const PRIVACIDADE_EM = '2026-12-26';
+export const PRIVACIDADE_EM = '2027-01-01';
 
-const email = (
-  <a href={`mailto:${COMPANY_PROFILE.email}`} className="font-bold text-[#0369B3] hover:text-[#03609F] underline underline-offset-4">
-    {COMPANY_PROFILE.email}
-  </a>
-);
-
-const SECOES: { titulo: string; texto: ReactNode[] }[] = [
+const SECOES: SecaoDeTexto[] = [
   {
     titulo: 'Quem cuida dos seus dados',
     texto: [
       <>
         A Ágil CM Soluções Integradas, CNPJ {COMPANY_PROFILE.cnpj}, com sede na {COMPANY_PROFILE.street}, {COMPANY_PROFILE.district},{' '}
-        {COMPANY_PROFILE.cityShort} - MG. Para falar sobre privacidade, escreva para {email}.
+        {COMPANY_PROFILE.cityShort} - MG. Para falar sobre privacidade, escreva para {EMAIL_NO_TEXTO}.
       </>,
     ],
   },
@@ -47,6 +37,25 @@ const SECOES: { titulo: string; texto: ReactNode[] }[] = [
       'De onde você veio (por exemplo, Instagram, Google ou o link de uma divulgação) fica guardado só enquanto a aba está aberta. Se você nos mandar uma mensagem, essa informação vai junto, para sabermos qual divulgação funcionou.',
       'No painel de licitações, os editais que você salva, as etapas, as anotações e os filtros ficam guardados no seu próprio navegador. Eles não chegam até nós. Para apagar, limpe os dados do site nas configurações do navegador.',
       'O CNPJ digitado no diagnóstico de licitações serve só para montar o resultado na sua tela. Não guardamos quem pesquisou.',
+    ],
+  },
+  {
+    titulo: 'Login com o Google',
+    texto: [
+      'Algumas ferramentas de licitação leem e criam planilhas no Google Drive. Elas só fazem isso quando você clica e permite, na janela do próprio Google. Não vemos a sua senha.',
+      'O acesso serve para ler as planilhas de cotação, criar as novas e organizar os arquivos das licitações na conta que você escolheu. Tudo acontece entre o seu navegador e o Google: não mandamos os seus arquivos para terceiros, não vendemos essas informações e não as usamos para propaganda.',
+      'No seu navegador ficam o e-mail da conta usada e uma autorização que vale cerca de uma hora.',
+      <>
+        Para cancelar a permissão quando quiser, abra{' '}
+        <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer" className={LINK_NO_TEXTO}>
+          myaccount.google.com/permissions
+        </a>
+        . O uso do que recebemos do Google segue a{' '}
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer" className={LINK_NO_TEXTO}>
+          Política de Dados do Usuário dos Serviços de API do Google
+        </a>
+        , incluindo os requisitos de uso limitado.
+      </>,
     ],
   },
   {
@@ -75,8 +84,8 @@ const SECOES: { titulo: string; texto: ReactNode[] }[] = [
     texto: [
       <>
         Pela Lei Geral de Proteção de Dados (Lei 13.709/2018), você pode perguntar quais dados temos seus, pedir uma cópia, corrigir, apagar ou parar de receber
-        contato. É só escrever para {email}. Se não ficar satisfeito com a resposta, você também pode procurar a Autoridade Nacional de Proteção de Dados
-        (ANPD).
+        contato. É só escrever para {EMAIL_NO_TEXTO}. Se não ficar satisfeito com a resposta, você também pode procurar a Autoridade Nacional de Proteção de
+        Dados (ANPD).
       </>,
     ],
   },
@@ -84,54 +93,12 @@ const SECOES: { titulo: string; texto: ReactNode[] }[] = [
 
 export default function PrivacidadePage() {
   return (
-    <>
-      <a
-        href="#conteudo"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:bg-[#0478CA] focus:text-white focus:rounded-lg focus:font-semibold"
-      >
-        Pular para o conteúdo
-      </a>
-      <Header page="privacidade" />
-      <main id="conteudo">
-        <section className="bg-gradient-to-br from-[#0F2053] via-[#13306f] to-[#0A1640] text-white">
-          <Container className="py-10 sm:py-14">
-            <nav aria-label="Você está em" className="text-sm text-white/75">
-              <ol className="flex flex-wrap items-center gap-2">
-                <li>
-                  <a href={ROUTES.home} className="hover:text-white underline-offset-2 hover:underline">
-                    Início
-                  </a>
-                </li>
-                <li aria-hidden="true">›</li>
-                <li aria-current="page" className="text-white">
-                  Política de privacidade
-                </li>
-              </ol>
-            </nav>
-            <h1 className="mt-5 text-3xl sm:text-5xl font-bold font-display tracking-tight">Política de privacidade</h1>
-            <p className="mt-4 max-w-3xl text-lg sm:text-xl text-white/90 leading-relaxed">
-              O que fazemos com os dados de quem visita o site ou fala com a gente, em poucas palavras.
-            </p>
-          </Container>
-        </section>
-        <Container className="py-10 sm:py-14">
-          <div className="max-w-3xl space-y-10">
-            {SECOES.map((s) => (
-              <section key={s.titulo} aria-label={s.titulo}>
-                <h2 className="text-xl sm:text-2xl font-bold font-display text-[#0F2053] tracking-tight">{s.titulo}</h2>
-                <div className="mt-3 space-y-3 text-lg text-slate-700 leading-relaxed">
-                  {s.texto.map((t, i) => (
-                    <p key={i}>{t}</p>
-                  ))}
-                </div>
-              </section>
-            ))}
-            <p className="text-[15px] text-slate-600">Atualizada em {PRIVACIDADE_EM.split('-').reverse().join('/')}.</p>
-          </div>
-        </Container>
-      </main>
-      <Footer page="privacidade" />
-      <WhatsAppFloatingButton />
-    </>
+    <PaginaDeTexto
+      page="privacidade"
+      titulo="Política de privacidade"
+      resumo="O que fazemos com os dados de quem visita o site ou fala com a gente, em poucas palavras."
+      secoes={SECOES}
+      em={PRIVACIDADE_EM}
+    />
   );
 }

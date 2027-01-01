@@ -7,6 +7,7 @@ import ServicoPage from './pages/ServicoPage.tsx';
 import OndeAtuamosPage, { ATUACAO, resumoEmFrase } from './pages/OndeAtuamosPage.tsx';
 import DiagnosticoPage from './pages/DiagnosticoPage.tsx';
 import PrivacidadePage, { PRIVACIDADE_EM } from './pages/PrivacidadePage.tsx';
+import TermosPage, { TERMOS_EM } from './pages/TermosPage.tsx';
 import { FAQ_ITEMS } from './data/faq.ts';
 import { COMPANY_PROFILE } from './data/servicesData.ts';
 import { PAGINAS_SERVICO, paginaServico } from './data/paginasServico.ts';
@@ -17,11 +18,13 @@ const urlServico = (slug: string) => `${SITE}/${slug}/`;
 const URL_ONDE = `${SITE}/onde-atuamos/`;
 const URL_DIAGNOSTICO = `${SITE}/diagnostico-licitacoes/`;
 const URL_PRIVACIDADE = `${SITE}/privacidade/`;
+const URL_TERMOS = `${SITE}/termos/`;
 
-export function render(page: 'home' | 'licitacoes' | 'servico' | 'onde' | 'diagnostico' | 'privacidade' = 'home', slug = '') {
+export function render(page: 'home' | 'licitacoes' | 'servico' | 'onde' | 'diagnostico' | 'privacidade' | 'termos' = 'home', slug = '') {
   if (page === 'onde') return renderToString(<OndeAtuamosPage />);
   if (page === 'diagnostico') return renderToString(<DiagnosticoPage />);
   if (page === 'privacidade') return renderToString(<PrivacidadePage />);
+  if (page === 'termos') return renderToString(<TermosPage />);
   if (page === 'servico') {
     const pagina = paginaServico(slug);
     if (!pagina) throw new Error(`Página de serviço desconhecida: ${slug}`);
@@ -252,8 +255,8 @@ export function headDiagnostico() {
   });
 }
 
-/** <head> da política de privacidade */
-export function headPrivacidade() {
+/** <head> de uma página só de texto (política de privacidade, termos de uso) */
+function headTexto({ nome, url, em, description }: { nome: string; url: string; em: string; description: string }) {
   const dados = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -261,28 +264,41 @@ export function headPrivacidade() {
         '@type': 'BreadcrumbList',
         itemListElement: [
           { '@type': 'ListItem', position: 1, name: 'Início', item: `${SITE}/` },
-          { '@type': 'ListItem', position: 2, name: 'Política de privacidade', item: URL_PRIVACIDADE },
+          { '@type': 'ListItem', position: 2, name: nome, item: url },
         ],
       },
       {
         '@type': 'WebPage',
-        '@id': `${URL_PRIVACIDADE}#pagina`,
-        url: URL_PRIVACIDADE,
-        name: 'Política de privacidade',
+        '@id': `${url}#pagina`,
+        url,
+        name: nome,
         inLanguage: 'pt-BR',
-        dateModified: PRIVACIDADE_EM,
+        dateModified: em,
         about: { '@id': `${SITE}/#empresa` },
       },
     ],
   };
-  return tagsHead({
-    title: 'Política de privacidade | Ágil CM',
+  return tagsHead({ title: `${nome} | Ágil CM`, description, url, dados });
+}
+
+/** <head> da política de privacidade */
+export const headPrivacidade = () =>
+  headTexto({
+    nome: 'Política de privacidade',
+    url: URL_PRIVACIDADE,
+    em: PRIVACIDADE_EM,
     description:
       'Como a Ágil CM usa os dados enviados pelos formulários do site, o que fica guardado no seu navegador e como pedir acesso, correção ou exclusão.',
-    url: URL_PRIVACIDADE,
-    dados,
   });
-}
+
+/** <head> dos termos de uso */
+export const headTermos = () =>
+  headTexto({
+    nome: 'Termos de uso',
+    url: URL_TERMOS,
+    em: TERMOS_EM,
+    description: 'As regras para usar o site da Ágil CM e as ferramentas gratuitas de licitações, CNPJ e cálculos, em linguagem simples.',
+  });
 
 /** sitemap.xml com as páginas públicas (as áreas internas ficam de fora) */
 export function sitemapXml(hoje: string) {
@@ -293,6 +309,7 @@ export function sitemapXml(hoje: string) {
     { loc: URL_ONDE, lastmod: ATUACAO.atualizadoEm || hoje },
     { loc: URL_DIAGNOSTICO, lastmod: hoje },
     { loc: URL_PRIVACIDADE, lastmod: PRIVACIDADE_EM },
+    { loc: URL_TERMOS, lastmod: TERMOS_EM },
   ];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

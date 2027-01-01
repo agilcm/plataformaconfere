@@ -1060,7 +1060,8 @@ function Duvidas() {
       <>
         Se for uma vez por semana, o acesso do site está em “modo de teste” no Google, que esquece a permissão a cada 7 dias. Para resolver de vez, entre em
         console.cloud.google.com › Google Auth Platform › Público-alvo, com a conta que criou o acesso, e clique em “Publicar app”. Se o botão estiver apagado,
-        preencha antes, em Branding, o endereço do site e o da política de privacidade. Se aparecer “Falta configurar o login do Google”, é outro navegador ou
+        faltam duas coisas: em Branding, os endereços do site, da política de privacidade (/privacidade/) e dos termos de uso (/termos/), sem logotipo; em
+        Clientes, apagar os endereços que começam com http://, deixando só os https://. Se aparecer “Falta configurar o login do Google”, é outro navegador ou
         os dados dele foram limpos: informe o Client ID em Licitações Ágil › Licitações, em "Ver a organização da pasta" (uma vez por navegador).
       </>,
     ],

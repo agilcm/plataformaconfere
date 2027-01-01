@@ -18,7 +18,7 @@ export const NAV_LINKS = [
 
 export const LICITACOES_PAGE = ROUTES.licitacoes;
 
-export type Pagina = 'home' | 'licitacoes' | 'servico' | 'privacidade' | 'privado' | 'dados' | 'docpref' | 'cnpj';
+export type Pagina = 'home' | 'licitacoes' | 'servico' | 'privacidade' | 'termos' | 'privado' | 'dados' | 'docpref' | 'cnpj';
 
 /**
  * Endereço de um item do menu na página atual. As páginas de serviço têm formulário de contato próprio, já com o
