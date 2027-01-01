@@ -1,17 +1,20 @@
 {
  "versao": 1,
  "sobre": "E-mails que já viraram pendência (SHA-256 do id; nada do conteúdo).",
- "lidasAte": "2026-12-31",
+ "lidasAte": "2027-01-01",
  "emails": [
   "12fa0fd1cf32bd96793a",
   "272cc58fbc154cb4ef60",
+  "294e6bd3bd8f38edac0b",
   "2c48eff187aa3f19a6f3",
   "2f5ae1e31ec95cbff0f5",
   "341a20804bdf7896f0f7",
+  "4cbbf6a96c781003b49f",
   "75d29745c6985aaa9043",
   "7be0c0ccdca4ffc05c3c",
   "8845f1c515b51eb572ba",
   "bb8cc6b5e5f272ace260",
+  "c00cbbf1f5b2605e4f12",
   "d266bfa1773c48519bcc",
   "f63eade393a4634cefe3",
   "fce334396711e1192213"
