@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import Header from '../components/Header.tsx';
 import { BarraPrivado, InicioPrivado, Portao } from '../components/AreaPrivada.tsx';
 import { Container } from '../components/ui.tsx';
+import { receberClientId } from '../lib/privado/googleLogin.ts';
 import LicitacoesAgil from './LicitacoesAgil.tsx';
 import PlanilhaCustosArea from './PlanilhaCustosArea.tsx';
 import PossiveisClientes from './PossiveisClientesArea.tsx';
@@ -38,6 +39,8 @@ export default function PrivadoPage() {
 
 function Privado() {
   const [vista, setVista] = useState<Vista>(vistaDoEndereco);
+  // o acesso do Google fica pronto neste navegador assim que a pessoa entra
+  useEffect(() => void receberClientId(), []);
   useEffect(() => {
     const aoMudar = () => {
       setVista(vistaDoEndereco());

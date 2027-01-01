@@ -3,6 +3,8 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+import { gzipSync } from 'node:zlib';
+import { chaveDoTexto, cifrar } from '../src/lib/cofre.js';
 
 // cada aba do navegador (ou página recarregada) tem a sua cópia dos módulos: import('...?aba=2') vale também para o que ele importa
 registerHooks({
@@ -33,11 +35,13 @@ const por = (nome, valor) => Object.defineProperty(globalThis, nome, { value: va
 const LOGIN_A = '11'.repeat(32);
 const LOGIN_B = '22'.repeat(32);
 let janelas; // o que foi pedido em cada janela do Google
+let apps; // com qual Client ID cada janela abriu
 let google; // o que o Google responde
 const entrouNoPrivado = (chave) => sessionStorage.setItem('agilcm:privado:chave-login', chave);
 
 beforeEach(() => {
   janelas = [];
+  apps = [];
   google = { conta: 'compras@example.com', permitiu: true, erro: '', validos: new Set(), n: 0 };
   por('localStorage', armazem());
   por('sessionStorage', armazem());
@@ -50,6 +54,7 @@ beforeEach(() => {
           initTokenClient: (cfg) => ({
             requestAccessToken: () => {
               janelas.push({ prompt: cfg.prompt, conta: cfg.login_hint });
+              apps.push(cfg.client_id);
               setTimeout(() => {
                 if (google.erro) return cfg.error_callback({ type: google.erro });
                 const t = `token-secreto-${++google.n}`;
@@ -198,10 +203,80 @@ test('Google: janela bloqueada ou fechada diz o que fazer; dois pedidos juntos a
   assert.equal(janelas.length, 1);
 });
 
-test('Google: sem o Client ID neste navegador, explica onde informar', async () => {
+test('Google: sem o Client ID neste navegador, diz para entrar no Privado', async () => {
   localStorage.removeItem('agilcm:privado:clientId');
-  await assert.rejects((await abrirAba()).garantirGoogle(), /Falta configurar o login do Google/);
+  await assert.rejects((await abrirAba()).garantirGoogle(), /Falta o login do Google neste navegador\. Entre no Privado/);
   assert.equal(janelas.length, 0);
+});
+
+// a lista da equipe com o Client ID (prospeccao/google.bin), cifrada como a publicação grava
+const LISTAS = 'cd'.repeat(32);
+const ID_1 = '111111111111-aaaa1111.apps.googleusercontent.com';
+const ID_2 = '222222222222-bbbb2222.apps.googleusercontent.com';
+const CLIENT = 'agilcm:privado:clientId';
+async function publicarClientId(clientId, chave = LISTAS) {
+  const bin = await cifrar(gzipSync(JSON.stringify({ versao: 1, clientId })), await chaveDoTexto(chave));
+  const doGoogle = globalThis.fetch;
+  const pedidos = [];
+  por('fetch', async (url, o) => {
+    if (!/\/prospeccao\//.test(url)) return doGoogle(url, o);
+    pedidos.push(String(url).replace(/\?.*/, ''));
+    return new Response(bin);
+  });
+  return pedidos;
+}
+
+test('Google: quem entra no Privado recebe o Client ID da equipe, sem colar nada, e a janela já abre com ele', async () => {
+  localStorage.removeItem(CLIENT);
+  sessionStorage.setItem('agilcm:prospeccao:chave', LISTAS);
+  const pedidos = await publicarClientId(ID_1);
+  const { receberClientId, garantirGoogle } = await abrirAba();
+  assert.deepEqual(await Promise.all([receberClientId(), receberClientId()]), [ID_1, ID_1]);
+  assert.deepEqual(pedidos, ['/prospeccao/google.bin'], 'baixa uma vez só');
+  assert.equal(localStorage.getItem(CLIENT), ID_1);
+  assert.equal(await garantirGoogle(), 'compras@example.com');
+  assert.deepEqual(apps, [ID_1]);
+  // e o próprio clique busca, se a pessoa clicar antes de ele chegar
+  localStorage.removeItem(CLIENT);
+  await (await abrirAba()).garantirGoogle({ trocar: true });
+  assert.deepEqual(apps, [ID_1, ID_1]);
+});
+
+test('Google: o app mudou na lista, o navegador troca sozinho; o Client ID digitado à mão fica', async () => {
+  localStorage.removeItem(CLIENT);
+  sessionStorage.setItem('agilcm:prospeccao:chave', LISTAS);
+  await publicarClientId(ID_1);
+  await (await abrirAba()).receberClientId();
+  await publicarClientId(ID_2);
+  assert.equal(await (await abrirAba()).receberClientId(), ID_2);
+  (await abrirAba()).salvarClientId('333333333333-cccc.apps.googleusercontent.com');
+  assert.equal(await (await abrirAba()).receberClientId(), '333333333333-cccc.apps.googleusercontent.com');
+  // apagou o dele: volta o da equipe
+  (await abrirAba()).salvarClientId('');
+  assert.equal(await (await abrirAba()).receberClientId(), ID_2);
+  // quem já tinha colado o mesmo da equipe também passa a acompanhar a lista
+  localStorage.removeItem('agilcm:privado:clientId-equipe');
+  await (await abrirAba()).receberClientId();
+  await publicarClientId(ID_1);
+  assert.equal(await (await abrirAba()).receberClientId(), ID_1);
+});
+
+test('Google: fora do Privado não baixa nada; com outra chave ou com um código que não é do Google, não guarda', async () => {
+  localStorage.removeItem(CLIENT);
+  sessionStorage.removeItem('agilcm:privado:chave-login');
+  const pedidos = await publicarClientId(ID_1);
+  assert.equal(await (await abrirAba()).receberClientId(), '');
+  assert.deepEqual(pedidos, []);
+  sessionStorage.setItem('agilcm:prospeccao:chave', 'ab'.repeat(32));
+  assert.equal(await (await abrirAba()).receberClientId(), '');
+  sessionStorage.setItem('agilcm:prospeccao:chave', LISTAS);
+  await publicarClientId('https://site.exemplo/qualquer');
+  const aba = await abrirAba();
+  assert.equal(await aba.receberClientId(), '');
+  assert.equal(localStorage.getItem(CLIENT), null);
+  // não veio agora: tenta de novo na mesma página
+  await publicarClientId(ID_1);
+  assert.equal(await aba.receberClientId(), ID_1);
 });
 
 test('Google: conta sem acesso à pasta recebe um aviso claro, não o código do erro', async () => {

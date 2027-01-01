@@ -277,11 +277,11 @@ export default function CotacaoFluxo({
           )}
           {!lerClientId() && (
             <p className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">
-              Para entrar com o Google neste navegador, configure antes o Client ID na{' '}
+              Para usar o Google neste navegador, entre antes uma vez na{' '}
               <a href={ROUTES.privado} className="font-bold underline">
                 área Privado
-              </a>{' '}
-              (Licitações Ágil → aba "Pasta do Drive").
+              </a>
+              : o acesso vem pronto.
             </p>
           )}
         </div>

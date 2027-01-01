@@ -29,7 +29,7 @@ import { ContaGoogle, useLoginGoogle } from '../components/ContaGoogle.tsx';
 import { Icon } from '../components/ui.tsx';
 import { PASTA_LICITACOES_ID } from '../data/privadoConfig.ts';
 import { baixarHistorico, salvarHistorico } from '../lib/historicoVitorias.js';
-import { lerClientId, salvarClientId } from '../lib/privado/googleLogin.ts';
+import { lerClientId, receberClientId, salvarClientId } from '../lib/privado/googleLogin.ts';
 import type { Leitura as LeituraDrive } from '../lib/privado/organizar.ts';
 import {
   avisosDaCentral,
@@ -5865,6 +5865,15 @@ function PastaDrive({ leitura, recarregar }: { leitura: Leitura; recarregar: () 
   const google = useLoginGoogle();
   const [clientId, setClientId] = useState(lerClientId());
   const [editarId, setEditarId] = useState(!lerClientId());
+  // o Client ID vem pronto com o login; se ainda estava chegando quando a tela abriu, entra agora
+  useEffect(() => {
+    if (!lerClientId())
+      receberClientId().then((id) => {
+        if (!id) return;
+        setClientId(id);
+        setEditarId(false);
+      });
+  }, []);
   const [prog, setProg] = useState<Prog>(null);
   const [erro, setErro] = useState('');
   const [plano, setPlano] = useState<LeituraDrive | null>(null);
@@ -5997,8 +6006,9 @@ function PastaDrive({ leitura, recarregar }: { leitura: Leitura; recarregar: () 
                 className="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-[15px] focus:outline-none focus:border-[#0478CA]"
               />
               <span className="mt-1 block text-xs text-slate-500">
-                Fica só neste navegador. É o mesmo da Cotação e da Super Sugestão (Google Cloud → APIs e serviços → Credenciais, com a Google Drive API ativa e
-                https://www.agilcm.com.br nas origens autorizadas).
+                Já vem pronto para quem entra no Privado. Digite outro só se o app do Google mudar: vale neste navegador, para todas as telas que usam o Google
+                (Google Auth Platform › Clientes, com a Google Drive API ativa e https://www.agilcm.com.br nas origens autorizadas). Vazio, volta o da equipe no
+                próximo login.
               </span>
             </label>
             <button type="submit" className={`${botao} bg-[#0F2053] hover:bg-[#1a2f6e] text-white`}>

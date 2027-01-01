@@ -1060,8 +1060,8 @@ function Duvidas() {
       <>
         É só permitir. Desde 01/01/2027 o acesso do site está publicado no Google e a permissão é pedida uma vez por conta; a que foi dada antes disso ainda
         pode vencer uma última vez. Se aparecer “O Google não verificou este app” e o nome na tela for agilcm, pode seguir, porque o app é da própria Ágil:
-        clique em “Avançado” e em “Acessar agilcm”. Se aparecer “Falta configurar o login do Google”, é outro navegador ou os dados dele foram limpos: informe o
-        Client ID em Licitações Ágil › Licitações, em "Ver a organização da pasta" (uma vez por navegador).
+        clique em “Avançado” e em “Acessar agilcm”. Em outro computador ou navegador, entre no Privado: o acesso vem pronto, e o Google só pergunta a conta na
+        primeira vez.
       </>,
     ],
     [

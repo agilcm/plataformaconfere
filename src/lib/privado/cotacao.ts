@@ -4,11 +4,9 @@
 //   - o Google Drive, com o login de quem tem acesso às planilhas: as da pasta PLANILHAS PARA LICITAÇÕES e as que
 //     seguem o molde fora dela (o arquivo de cada cidade fica na conta da empresa, compartilhado). Só baixa o que mudou
 //     depois da lista publicada, e guarda neste navegador, cifrado com a chave do login.
-import { chaveDoTexto } from '../cofre.js';
 import { lerXlsxAbas } from '../planilhaLeitura.js';
-import { CHAVE_PROSPECCAO, chavePeloLogin } from './auth.ts';
 import { cotacoesDe } from './baseCustos.js';
-import { abrirJson, chaveDaSessao, fecharJson } from './cofreDaSessao.ts';
+import { abrirJson, abrirListaDaEquipe, chaveDaSessao, fecharJson } from './cofreDaSessao.ts';
 import { juntarPesquisas, pesquisasDaPlanilha } from './ondeComprar.js';
 import { baixar, exportar, listarFilhos, PASTA, PLANILHA_GOOGLE, procurarArquivos, XLSX, type ArquivoDrive } from './drive.ts';
 import type { Taxas } from './taxas.js';
@@ -155,18 +153,7 @@ export async function abasGuardadas(): Promise<AbaPesquisada[]> {
 // ---------------------------------------------------------------- a lista publicada
 
 /** A lista publicada, para quem está no Privado (null: ainda não publicada, ou sem o login). */
-export async function pesquisasPublicadas(): Promise<PesquisasDados | null> {
-  try {
-    let texto = sessionStorage.getItem(CHAVE_PROSPECCAO) || '';
-    if (!texto) texto = await chavePeloLogin('');
-    if (!texto) return null;
-    const r = await fetch(`${import.meta.env.BASE_URL}prospeccao/pesquisas.bin?t=${Date.now()}`, { cache: 'no-store' });
-    if (!r.ok) return null;
-    return await abrirJson<PesquisasDados>(new Uint8Array(await r.arrayBuffer()), await chaveDoTexto(texto));
-  } catch {
-    return null;
-  }
-}
+export const pesquisasPublicadas = (): Promise<PesquisasDados | null> => abrirListaDaEquipe<PesquisasDados>('pesquisas');
 
 // ---------------------------------------------------------------- leitura do Drive
 

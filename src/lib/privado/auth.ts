@@ -4,12 +4,10 @@
 // que o GitHub sela para a chave pública do login (dados/privado/logins.json). Assim o login basta, sem outra senha.
 import { LOGIN } from '../../data/privadoConfig.ts';
 import { abrirSelo, chaveDaSenha, chaveDoTexto, chaveParaTexto, deBase64, decifrar, paraBase64, parDoLogin } from '../cofre.js';
-// CHAVE_LOGIN: chave tirada da senha com que a pessoa entrou (sessão); abre a ponte do login e o acesso guardado do Google
-import { CHAVE_LOGIN, esquecerGoogle } from './googleToken.js';
+import { CHAVE_LOGIN, CHAVE_PROSPECCAO } from './chaves.js';
+import { esquecerGoogle } from './googleToken.js';
 
 const CHAVE = 'agilcm:privado:sessao';
-/** Chave das listas da equipe (cifradas com a senha do PRIVADO_SENHA), guardada só enquanto a aba do navegador estiver aberta */
-export const CHAVE_PROSPECCAO = 'agilcm:prospeccao:chave';
 /** Onde ficava a senha das listas guardada no computador (versão antiga): apagada no login */
 const LEMBRADA_ANTIGA = 'agilcm:privado:listas';
 const BASE = import.meta.env.BASE_URL;

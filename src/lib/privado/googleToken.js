@@ -4,9 +4,8 @@
 //     (Painel de Licitações), fica só na própria aba;
 //   - o e-mail da última conta usada, para o Google não perguntar de novo qual é.
 import { chaveDoTexto, cifrar, deBase64, decifrar, paraBase64 } from '../cofre.js';
+import { CHAVE_LOGIN } from './chaves.js';
 
-/** Chave tirada da senha com que a pessoa entrou no Privado, só na sessão da aba (auth.ts) */
-export const CHAVE_LOGIN = 'agilcm:privado:chave-login';
 const GUARDA = 'agilcm:privado:google';
 const CONTA = 'agilcm:privado:google-conta';
 

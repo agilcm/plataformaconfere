@@ -1,9 +1,6 @@
 // Configuração da área Privado (/privado/).
 // Nada aqui é segredo: os documentos só abrem para quem entrar com uma conta Google que tenha acesso à pasta.
 
-/** Client ID OAuth (Google Cloud → APIs e serviços → Credenciais). Pode ser informado também na própria tela. */
-export const GOOGLE_CLIENT_ID = '';
-
 /** Pasta "Meu Drive / AGIL CM PRODUTOS ALIMENTICIOS LTDA / Licitacoes - Agil" */
 export const PASTA_LICITACOES_ID = '1GZGf7vTgQtPFCb0KO5TFGQ3iapXDKfFB';
 

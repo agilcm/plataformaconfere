@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { chaveDoTexto, decifrar } from '../lib/cofre.js';
 import { conectarEquipe, equipe, type MeuEdital } from '../lib/meusEditais.ts';
-import { CHAVE_PROSPECCAO, chavePeloLogin } from '../lib/privado/auth.ts';
+import { chavePeloLogin } from '../lib/privado/auth.ts';
+import { CHAVE_PROSPECCAO } from '../lib/privado/chaves.js';
 import { Icon } from '../components/ui.tsx';
 import { CodigoDasListas } from '../components/CodigoListas.tsx';
 
