@@ -90,7 +90,7 @@ export default function Footer({ page = 'home' }: { page?: Pagina }) {
           </div>
         </div>
 
-        <div className="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row justify-between gap-3 text-sm text-white/60">
+        <div className="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row sm:flex-wrap sm:justify-between gap-x-6 gap-y-3 text-sm text-white/60 sm:[&>p]:whitespace-nowrap">
           <p>
             © {new Date().getFullYear()} Ágil CM Soluções Integradas · CNPJ {COMPANY_PROFILE.cnpj}
           </p>
